@@ -215,6 +215,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		req.Configure(cmd)
 	}
 
+	// DHF-REQ: keel/requirement-192
 	logger := req.Logger
 	if logsink.Absent(logger) {
 		// A library handed no sink stays silent: reaching for slog.Default()
@@ -574,7 +575,7 @@ type failureTailLogger interface {
 // DHF-REQ: keel/requirement-193
 func resolveFailureTailLines(logger processLogger) int {
 	if configured, ok := logger.(failureTailLogger); ok {
-		if lines := configured.FailureTailLines(); lines > 0 {
+		if lines := configured.FailureTailLines(); lines >= 1 && lines <= 1000 {
 			return lines
 		}
 	}
@@ -744,45 +745,47 @@ func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool
 		}
 		parts = append(parts, shellQuote(arg))
 	}
-	return capCommandLine(redactedString(strings.Join(parts, " ")))
+	return capCommandLine(parts)
 }
 
 const commandLineLimit = 2048
 
-// capCommandLine bounds the already-redacted rendering without cutting a
-// shell-quoted argument when a separator fits inside the limit.
+// capCommandLine redacts the complete rendering before deciding whether it
+// needs a cap. When it does, it searches prefixes made only of complete
+// rendered arguments, so redaction cannot erase quoting syntax and turn a
+// real argument boundary into apparent quoted content.
 //
 // DHF-REQ: keel/requirement-191
-func capCommandLine(line string) string {
+func capCommandLine(parts []string) string {
+	line := redactedCommandLine(parts)
 	if len(line) <= commandLineLimit {
 		return line
 	}
 
 	const suffix = "..."
-	lastBoundary := -1
-	inQuote := false
-	escaped := false
-	for i := 0; i <= commandLineLimit-len(suffix); i++ {
-		switch {
-		case escaped:
-			escaped = false
-		case inQuote && line[i] == '\\':
-			escaped = true
-		case line[i] == '"':
-			inQuote = !inQuote
-		case !inQuote && line[i] == ' ':
-			lastBoundary = i
+	prefixLimit := commandLineLimit - len(suffix)
+	lo, hi := 0, len(parts)+1
+	for lo+1 < hi {
+		mid := lo + (hi-lo)/2
+		if len(redactedCommandLine(parts[:mid])) <= prefixLimit {
+			lo = mid
+		} else {
+			hi = mid
 		}
 	}
-	if lastBoundary >= 0 {
-		return line[:lastBoundary] + suffix
+	if lo > 0 {
+		return redactedCommandLine(parts[:lo]) + suffix
 	}
 
-	cut := commandLineLimit - len(suffix)
+	cut := prefixLimit
 	for cut > 0 && !utf8.RuneStart(line[cut]) {
 		cut--
 	}
 	return line[:cut] + suffix
+}
+
+func redactedCommandLine(parts []string) string {
+	return redactedString(strings.Join(parts, " "))
 }
 
 func redactedString(s string) string {

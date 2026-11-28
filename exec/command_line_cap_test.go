@@ -49,6 +49,21 @@ func TestCommandLineCapKeepsWholeArguments(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-191 (keel/ac-839)
+func TestCommandLineCapKeepsBoundariesWhenRedactionRemovesQuote(t *testing.T) {
+	args := []string{"?password=secret"}
+	for i := 0; i < 80; i++ {
+		args = append(args, fmt.Sprintf("arg-%02d-%s", i, strings.Repeat("x", 40)))
+	}
+
+	start, _, _ := runCommandLine(t, procexec.Request{Program: "true", Args: args})
+	got := start["command_line"].(string)
+	want := `true "?password=*** ` + strings.Join(args[1:43], " ") + "..."
+	if got != want {
+		t.Fatalf("command_line = %q, want last eligible argument boundary %q", got, want)
+	}
+}
+
 // DHF-TEST: keel/requirement-191 (keel/ac-840)
 func TestCommandLineAtOrUnderLimitIsUnchanged(t *testing.T) {
 	for _, size := range []int{61, 2043} {

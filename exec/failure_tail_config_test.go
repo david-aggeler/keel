@@ -18,6 +18,12 @@ type testProcessLogger interface {
 	InfoContext(context.Context, string, ...any)
 }
 
+type oversizedFailureTailLogger struct {
+	testProcessLogger
+}
+
+func (oversizedFailureTailLogger) FailureTailLines() int { return 1001 }
+
 func thirtyLineFailureScript() string {
 	return "i=1; while [ $i -le 30 ]; do echo line-$i; i=$((i+1)); done; exit 1"
 }
@@ -81,5 +87,21 @@ func TestFailureTailDefaultsForUnsetAndPlainLoggers(t *testing.T) {
 				t.Fatalf("tail records = %d, want default %d", got, procexec.FailureTailLines)
 			}
 		})
+	}
+}
+
+// DHF-TEST: keel/requirement-193 (keel/ac-847, keel/ac-848)
+func TestFailureTailDefaultsForOutOfRangeLoggerCapability(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := oversizedFailureTailLogger{testProcessLogger: slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Logger: logger, Program: "sh", Args: []string{"-c", thirtyLineFailureScript()},
+	})
+	if err != nil {
+		t.Fatalf("ProcessStart: %v", err)
+	}
+	_, _ = proc.Wait()
+	if got := len(recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")); got != procexec.FailureTailLines {
+		t.Fatalf("tail records = %d, want default %d", got, procexec.FailureTailLines)
 	}
 }
