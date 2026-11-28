@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	redaction "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
 )
 
@@ -124,11 +125,12 @@ type LineClass struct {
 	Declared slog.Leveler
 }
 
-// FailureTailLines is the number of most recent child output lines, across
-// both streams, that [Process.Wait] replays when the child exits non-zero, at
-// Error unless [Request.FailureLevel] says otherwise.
+// FailureTailLines is the default number of most recent child output lines,
+// across both streams, that [Process.Wait] replays when the child exits
+// non-zero, at Error unless [Request.FailureLevel] says otherwise. A keel/log
+// Logger can override it through Config.FailureTailLines.
 //
-// DHF-REQ: keel/requirement-24
+// DHF-REQ: keel/requirement-24, keel/requirement-193
 const FailureTailLines = 20
 
 // failureTailLineBytes caps one replayed tail line; the full line stays in the
@@ -214,6 +216,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		req.Configure(cmd)
 	}
 
+	// DHF-REQ: keel/requirement-192
 	logger := req.Logger
 	if logsink.Absent(logger) {
 		// A library handed no sink stays silent: reaching for slog.Default()
@@ -249,7 +252,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	// of the same bytes. The buffer still fills either way: MaxOutputBytes
 	// accounting and the line-wise logging read it and must stay unaffected.
 	// DHF-REQ: keel/requirement-150
-	tail := &outputTail{}
+	tail := &outputTail{capacity: resolveFailureTailLines(logger)}
 	stdout := &captureWriter{stream: req.Stdout, logger: logger, program: req.Program, processID: processID, streamName: "stdout", limit: outputLimit,
 		suppressCapture: req.Stdout != nil && !req.CaptureWithTee, classify: req.Classify, tail: tail}
 	stderr := &captureWriter{stream: req.Stderr, logger: logger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
@@ -564,6 +567,22 @@ type childLevelLogger interface {
 	ChildOutputLevel() slog.Leveler
 }
 
+// failureTailLogger is the optional logger capability that carries
+// keel/log's Config.FailureTailLines.
+type failureTailLogger interface {
+	FailureTailLines() int
+}
+
+// DHF-REQ: keel/requirement-193
+func resolveFailureTailLines(logger processLogger) int {
+	if configured, ok := logger.(failureTailLogger); ok {
+		if lines := configured.FailureTailLines(); lines >= 1 && lines <= 1000 {
+			return lines
+		}
+	}
+	return FailureTailLines
+}
+
 // levelLogger is the optional logger capability to emit at an arbitrary
 // level. keel/log's Logger and *slog.Logger both provide it.
 type levelLogger interface {
@@ -590,10 +609,11 @@ func logAt(logger processLogger, level slog.Level, msg string, args ...any) {
 // outputTail is a bounded ring of the most recent child output lines across
 // both streams, in arrival order.
 type outputTail struct {
-	mu   sync.Mutex
-	buf  []tailLine
-	next int
-	full bool
+	mu       sync.Mutex
+	buf      []tailLine
+	next     int
+	full     bool
+	capacity int
 }
 
 type tailLine struct {
@@ -618,11 +638,15 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	capacity := t.capacity
+	if capacity <= 0 {
+		capacity = FailureTailLines
+	}
 	if t.buf == nil {
-		t.buf = make([]tailLine, FailureTailLines)
+		t.buf = make([]tailLine, capacity)
 	}
 	t.buf[t.next] = line
-	t.next = (t.next + 1) % FailureTailLines
+	t.next = (t.next + 1) % capacity
 	if t.next == 0 {
 		t.full = true
 	}
@@ -722,7 +746,49 @@ func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool
 		}
 		parts = append(parts, shellQuote(arg))
 	}
-	return redactedString(strings.Join(parts, " "))
+	return capCommandLine(parts)
+}
+
+const commandLineLimit = 2048
+
+// capCommandLine redacts the complete rendering before deciding whether it
+// needs a cap. When it does, it searches prefixes made only of complete
+// rendered arguments, so redaction cannot erase quoting syntax and turn a
+// real argument boundary into apparent quoted content.
+//
+// DHF-REQ: keel/requirement-191
+func capCommandLine(parts []string) string {
+	var rendered strings.Builder
+	boundaries := make([]int, 0, len(parts)-1)
+	for i, part := range parts {
+		if i > 0 {
+			boundaries = append(boundaries, rendered.Len())
+			rendered.WriteByte(' ')
+		}
+		rendered.WriteString(part)
+	}
+	line, boundaries := redaction.StringWithOffsets(rendered.String(), boundaries)
+	if len(line) <= commandLineLimit {
+		return line
+	}
+
+	const suffix = "..."
+	prefixLimit := commandLineLimit - len(suffix)
+	lastBoundary := -1
+	for _, boundary := range boundaries {
+		if boundary >= 0 && boundary <= prefixLimit {
+			lastBoundary = boundary
+		}
+	}
+	if lastBoundary >= 0 {
+		return line[:lastBoundary] + suffix
+	}
+
+	cut := prefixLimit
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut] + suffix
 }
 
 func redactedString(s string) string {

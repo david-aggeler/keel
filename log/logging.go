@@ -10,13 +10,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	redaction "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -99,6 +99,12 @@ type Config struct {
 	// process's output lines, on both of the child's streams. Nil → Debug on
 	// both. Read it back with [Logger.ChildOutputLevel].
 	ChildOutputLevel slog.Leveler
+	// FailureTailLines is the number of recent child output lines keel/exec
+	// replays when a child fails. Zero uses keel/exec's default of 20. Values
+	// from 1 through 1000 are accepted; [New] rejects all other values.
+	//
+	// DHF-REQ: keel/requirement-193
+	FailureTailLines int
 }
 
 // Logger is keel/log's public logger. It wraps slog while owning any file sinks
@@ -114,6 +120,7 @@ type Logger struct {
 	runLog        *lineCountingWriteCloser
 	sourceInFiles bool
 	childLevel    slog.Leveler
+	failureTail   int
 }
 
 // ctxKey is the context key for storing a *slog.Logger.
@@ -273,6 +280,9 @@ func keyWords(key string) []string {
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {
+	if cfg.FailureTailLines < 0 || cfg.FailureTailLines > 1000 {
+		return nil, fmt.Errorf("keel/log: FailureTailLines must be between 0 and 1000: %d", cfg.FailureTailLines)
+	}
 	consoleVerbosity := cfg.ConsoleVerbosity
 	if consoleVerbosity == nil {
 		consoleVerbosity = slog.LevelInfo
@@ -357,7 +367,7 @@ func New(cfg Config) (*Logger, error) {
 	if len(handlers) > 1 || hasInjectedHandler || split {
 		h = multiHandler{handlers: handlers}
 	}
-	return &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel}, nil
+	return &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}, nil
 }
 
 // newConsoleSink builds the console handler for one destination, or nil for
@@ -482,6 +492,17 @@ func (l *Logger) ChildOutputLevel() slog.Leveler {
 	return l.childLevel
 }
 
+// FailureTailLines returns Config.FailureTailLines as given to [New]. Zero
+// means keel/exec uses its default of 20 lines.
+//
+// DHF-REQ: keel/requirement-193
+func (l *Logger) FailureTailLines() int {
+	if l == nil {
+		return 0
+	}
+	return l.failureTail
+}
+
 // Log emits a record at level with ctx.
 func (l *Logger) Log(ctx context.Context, level slog.Level, msg string, args ...any) {
 	l.slog().Log(ctx, level, msg, l.argsWithAutoSource(args)...)
@@ -521,12 +542,12 @@ func (l *Logger) ErrorContext(ctx context.Context, msg string, args ...any) {
 
 // With returns a logger carrying the supplied attrs.
 func (l *Logger) With(args ...any) *Logger {
-	return &Logger{base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel}
+	return &Logger{base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // WithGroup returns a logger that groups subsequent attrs under name.
 func (l *Logger) WithGroup(name string) *Logger {
-	return &Logger{base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel}
+	return &Logger{base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // Event emits an INFO record with event_type set to verb.
@@ -1709,54 +1730,10 @@ func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 
 // --- Error redaction ---
 
-// dsnRegex matches postgres://user:password@host patterns (classic user:pass@host form).
-var dsnRegex = regexp.MustCompile(`://([^:@]+):([^@]+)@`)
-
-// tokenUserRegex matches a userinfo user that is a known token form (GitHub
-// classic/fine-grained PATs and app tokens, GitLab PATs), which redactString
-// masks together with the password.
-var tokenUserRegex = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-
-// tokenUserinfoRegex matches token-only userinfo: ://<token>@host where the
-// token contains no colon (finding #11: bare PAT in userinfo without a username).
-// Example: https://ghp_abc123@github.com/org/repo.git
-var tokenUserinfoRegex = regexp.MustCompile(`://([^:@/]+)@`)
-
-// credParamRegex matches password-bearing key=value credential forms outside
-// the userinfo position: query params (?password=…, &sslpassword=…) and libpq
-// keyword DSNs (password=… host=…). Deliberately unanchored at the start so
-// suffix keys (user_password=) redact too — over-redaction is the safe
-// direction. (issue-0111)
-var credParamRegex = regexp.MustCompile(`(password|sslpassword)=[^\s&]+`)
-
-// tokenParamRegex matches token-bearing query parameters (finding #11: PAT in
-// ?token= or ?access_token= query forms).
-// Example: https://gitea/repo.git?token=ghp_abc123
-var tokenParamRegex = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
-
-// bearerRegex matches Bearer tokens.
-var bearerRegex = regexp.MustCompile(`Bearer\s+[A-Za-z0-9\-_.]+`)
-
 // redactString strips DSN passwords and bearer tokens from a rendered string.
 // The single shared implementation behind both RedactErr and RedactString. (KD7.)
 func redactString(s string) string {
-	// user:pass@host form — mask the password only; the user survives unless
-	// it is itself a token (ghp_…:x-oauth-basic@). (keel/requirement-177)
-	s = dsnRegex.ReplaceAllStringFunc(s, func(m string) string {
-		user := dsnRegex.FindStringSubmatch(m)[1]
-		if tokenUserRegex.MatchString(user) {
-			user = "***"
-		}
-		return "://" + user + ":***@"
-	})
-	// token-only userinfo (no colon) — must run AFTER dsnRegex which handles user:pass.
-	// After dsnRegex, remaining ://xxx@ patterns have no colon in xxx → PAT.
-	s = tokenUserinfoRegex.ReplaceAllString(s, "://***@")
-	s = credParamRegex.ReplaceAllString(s, "$1=***")
-	// token= / access_token= query params.
-	s = tokenParamRegex.ReplaceAllString(s, "${1}***")
-	s = bearerRegex.ReplaceAllString(s, "Bearer [REDACTED]")
-	return s
+	return redaction.String(s)
 }
 
 // RedactString strips DSN passwords and bearer tokens from a rendered string.
