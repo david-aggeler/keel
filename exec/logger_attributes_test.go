@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"path/filepath"
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
@@ -55,7 +56,7 @@ func TestRequestLoggerAttributesReachLaunchFailureRecords(t *testing.T) {
 	var logBuf bytes.Buffer
 	_, err := procexec.ProcessStart(context.Background(), procexec.Request{
 		Logger:  loggerWithTask(&logBuf),
-		Program: "/nonexistent/keel-cr-317",
+		Program: filepath.Join(t.TempDir(), "missing-program"),
 	})
 	if err == nil {
 		t.Fatal("ProcessStart returned nil error for missing program")
