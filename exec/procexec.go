@@ -124,11 +124,12 @@ type LineClass struct {
 	Declared slog.Leveler
 }
 
-// FailureTailLines is the number of most recent child output lines, across
-// both streams, that [Process.Wait] replays when the child exits non-zero, at
-// Error unless [Request.FailureLevel] says otherwise.
+// FailureTailLines is the default number of most recent child output lines,
+// across both streams, that [Process.Wait] replays when the child exits
+// non-zero, at Error unless [Request.FailureLevel] says otherwise. A keel/log
+// Logger can override it through Config.FailureTailLines.
 //
-// DHF-REQ: keel/requirement-24
+// DHF-REQ: keel/requirement-24, keel/requirement-193
 const FailureTailLines = 20
 
 // failureTailLineBytes caps one replayed tail line; the full line stays in the
@@ -249,7 +250,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	// of the same bytes. The buffer still fills either way: MaxOutputBytes
 	// accounting and the line-wise logging read it and must stay unaffected.
 	// DHF-REQ: keel/requirement-150
-	tail := &outputTail{}
+	tail := &outputTail{capacity: resolveFailureTailLines(logger)}
 	stdout := &captureWriter{stream: req.Stdout, logger: logger, program: req.Program, processID: processID, streamName: "stdout", limit: outputLimit,
 		suppressCapture: req.Stdout != nil && !req.CaptureWithTee, classify: req.Classify, tail: tail}
 	stderr := &captureWriter{stream: req.Stderr, logger: logger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
@@ -564,6 +565,22 @@ type childLevelLogger interface {
 	ChildOutputLevel() slog.Leveler
 }
 
+// failureTailLogger is the optional logger capability that carries
+// keel/log's Config.FailureTailLines.
+type failureTailLogger interface {
+	FailureTailLines() int
+}
+
+// DHF-REQ: keel/requirement-193
+func resolveFailureTailLines(logger processLogger) int {
+	if configured, ok := logger.(failureTailLogger); ok {
+		if lines := configured.FailureTailLines(); lines > 0 {
+			return lines
+		}
+	}
+	return FailureTailLines
+}
+
 // levelLogger is the optional logger capability to emit at an arbitrary
 // level. keel/log's Logger and *slog.Logger both provide it.
 type levelLogger interface {
@@ -590,10 +607,11 @@ func logAt(logger processLogger, level slog.Level, msg string, args ...any) {
 // outputTail is a bounded ring of the most recent child output lines across
 // both streams, in arrival order.
 type outputTail struct {
-	mu   sync.Mutex
-	buf  []tailLine
-	next int
-	full bool
+	mu       sync.Mutex
+	buf      []tailLine
+	next     int
+	full     bool
+	capacity int
 }
 
 type tailLine struct {
@@ -618,11 +636,15 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler) {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	capacity := t.capacity
+	if capacity <= 0 {
+		capacity = FailureTailLines
+	}
 	if t.buf == nil {
-		t.buf = make([]tailLine, FailureTailLines)
+		t.buf = make([]tailLine, capacity)
 	}
 	t.buf[t.next] = line
-	t.next = (t.next + 1) % FailureTailLines
+	t.next = (t.next + 1) % capacity
 	if t.next == 0 {
 		t.full = true
 	}

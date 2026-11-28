@@ -99,6 +99,12 @@ type Config struct {
 	// process's output lines, on both of the child's streams. Nil → Debug on
 	// both. Read it back with [Logger.ChildOutputLevel].
 	ChildOutputLevel slog.Leveler
+	// FailureTailLines is the number of recent child output lines keel/exec
+	// replays when a child fails. Zero uses keel/exec's default of 20. Values
+	// from 1 through 1000 are accepted; [New] rejects all other values.
+	//
+	// DHF-REQ: keel/requirement-193
+	FailureTailLines int
 }
 
 // Logger is keel/log's public logger. It wraps slog while owning any file sinks
@@ -114,6 +120,7 @@ type Logger struct {
 	runLog        *lineCountingWriteCloser
 	sourceInFiles bool
 	childLevel    slog.Leveler
+	failureTail   int
 }
 
 // ctxKey is the context key for storing a *slog.Logger.
@@ -273,6 +280,9 @@ func keyWords(key string) []string {
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {
+	if cfg.FailureTailLines < 0 || cfg.FailureTailLines > 1000 {
+		return nil, fmt.Errorf("keel/log: FailureTailLines must be between 0 and 1000: %d", cfg.FailureTailLines)
+	}
 	consoleVerbosity := cfg.ConsoleVerbosity
 	if consoleVerbosity == nil {
 		consoleVerbosity = slog.LevelInfo
@@ -357,7 +367,7 @@ func New(cfg Config) (*Logger, error) {
 	if len(handlers) > 1 || hasInjectedHandler || split {
 		h = multiHandler{handlers: handlers}
 	}
-	return &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel}, nil
+	return &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}, nil
 }
 
 // newConsoleSink builds the console handler for one destination, or nil for
@@ -482,6 +492,17 @@ func (l *Logger) ChildOutputLevel() slog.Leveler {
 	return l.childLevel
 }
 
+// FailureTailLines returns Config.FailureTailLines as given to [New]. Zero
+// means keel/exec uses its default of 20 lines.
+//
+// DHF-REQ: keel/requirement-193
+func (l *Logger) FailureTailLines() int {
+	if l == nil {
+		return 0
+	}
+	return l.failureTail
+}
+
 // Log emits a record at level with ctx.
 func (l *Logger) Log(ctx context.Context, level slog.Level, msg string, args ...any) {
 	l.slog().Log(ctx, level, msg, l.argsWithAutoSource(args)...)
@@ -521,12 +542,12 @@ func (l *Logger) ErrorContext(ctx context.Context, msg string, args ...any) {
 
 // With returns a logger carrying the supplied attrs.
 func (l *Logger) With(args ...any) *Logger {
-	return &Logger{base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel}
+	return &Logger{base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // WithGroup returns a logger that groups subsequent attrs under name.
 func (l *Logger) WithGroup(name string) *Logger {
-	return &Logger{base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel}
+	return &Logger{base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // Event emits an INFO record with event_type set to verb.
