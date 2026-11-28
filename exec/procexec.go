@@ -722,7 +722,45 @@ func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool
 		}
 		parts = append(parts, shellQuote(arg))
 	}
-	return redactedString(strings.Join(parts, " "))
+	return capCommandLine(redactedString(strings.Join(parts, " ")))
+}
+
+const commandLineLimit = 2048
+
+// capCommandLine bounds the already-redacted rendering without cutting a
+// shell-quoted argument when a separator fits inside the limit.
+//
+// DHF-REQ: keel/requirement-191
+func capCommandLine(line string) string {
+	if len(line) <= commandLineLimit {
+		return line
+	}
+
+	const suffix = "..."
+	lastBoundary := -1
+	inQuote := false
+	escaped := false
+	for i := 0; i <= commandLineLimit-len(suffix); i++ {
+		switch {
+		case escaped:
+			escaped = false
+		case inQuote && line[i] == '\\':
+			escaped = true
+		case line[i] == '"':
+			inQuote = !inQuote
+		case !inQuote && line[i] == ' ':
+			lastBoundary = i
+		}
+	}
+	if lastBoundary >= 0 {
+		return line[:lastBoundary] + suffix
+	}
+
+	cut := commandLineLimit - len(suffix)
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return line[:cut] + suffix
 }
 
 func redactedString(s string) string {
