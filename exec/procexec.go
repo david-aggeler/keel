@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	redaction "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
 )
 
@@ -757,24 +758,30 @@ const commandLineLimit = 2048
 //
 // DHF-REQ: keel/requirement-191
 func capCommandLine(parts []string) string {
-	line := redactedCommandLine(parts)
+	var rendered strings.Builder
+	boundaries := make([]int, 0, len(parts)-1)
+	for i, part := range parts {
+		if i > 0 {
+			boundaries = append(boundaries, rendered.Len())
+			rendered.WriteByte(' ')
+		}
+		rendered.WriteString(part)
+	}
+	line, boundaries := redaction.StringWithOffsets(rendered.String(), boundaries)
 	if len(line) <= commandLineLimit {
 		return line
 	}
 
 	const suffix = "..."
 	prefixLimit := commandLineLimit - len(suffix)
-	lo, hi := 0, len(parts)+1
-	for lo+1 < hi {
-		mid := lo + (hi-lo)/2
-		if len(redactedCommandLine(parts[:mid])) <= prefixLimit {
-			lo = mid
-		} else {
-			hi = mid
+	lastBoundary := -1
+	for _, boundary := range boundaries {
+		if boundary >= 0 && boundary <= prefixLimit {
+			lastBoundary = boundary
 		}
 	}
-	if lo > 0 {
-		return redactedCommandLine(parts[:lo]) + suffix
+	if lastBoundary >= 0 {
+		return line[:lastBoundary] + suffix
 	}
 
 	cut := prefixLimit
@@ -782,10 +789,6 @@ func capCommandLine(parts []string) string {
 		cut--
 	}
 	return line[:cut] + suffix
-}
-
-func redactedCommandLine(parts []string) string {
-	return redactedString(strings.Join(parts, " "))
 }
 
 func redactedString(s string) string {

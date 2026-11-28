@@ -62,9 +62,13 @@ func TestFailureTailDefaultsForUnsetAndPlainLoggers(t *testing.T) {
 		logger func(*bytes.Buffer) testProcessLogger
 	}{
 		{
-			name: "keel logger with zero config",
+			name: "keel CLI profile",
 			logger: func(buf *bytes.Buffer) testProcessLogger {
-				return mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleVerbosity: slog.LevelDebug, Writer: buf})
+				cfg := logging.CLIProfile("failure-tail-profile-test")
+				cfg.Console = logging.ConsoleJSON
+				cfg.ConsoleVerbosity = slog.LevelDebug
+				cfg.Writer = buf
+				return mustLogger(t, cfg)
 			},
 		},
 		{

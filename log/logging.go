@@ -10,13 +10,13 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
+	redaction "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -1730,54 +1730,10 @@ func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 
 // --- Error redaction ---
 
-// dsnRegex matches postgres://user:password@host patterns (classic user:pass@host form).
-var dsnRegex = regexp.MustCompile(`://([^:@]+):([^@]+)@`)
-
-// tokenUserRegex matches a userinfo user that is a known token form (GitHub
-// classic/fine-grained PATs and app tokens, GitLab PATs), which redactString
-// masks together with the password.
-var tokenUserRegex = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-
-// tokenUserinfoRegex matches token-only userinfo: ://<token>@host where the
-// token contains no colon (finding #11: bare PAT in userinfo without a username).
-// Example: https://ghp_abc123@github.com/org/repo.git
-var tokenUserinfoRegex = regexp.MustCompile(`://([^:@/]+)@`)
-
-// credParamRegex matches password-bearing key=value credential forms outside
-// the userinfo position: query params (?password=…, &sslpassword=…) and libpq
-// keyword DSNs (password=… host=…). Deliberately unanchored at the start so
-// suffix keys (user_password=) redact too — over-redaction is the safe
-// direction. (issue-0111)
-var credParamRegex = regexp.MustCompile(`(password|sslpassword)=[^\s&]+`)
-
-// tokenParamRegex matches token-bearing query parameters (finding #11: PAT in
-// ?token= or ?access_token= query forms).
-// Example: https://gitea/repo.git?token=ghp_abc123
-var tokenParamRegex = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
-
-// bearerRegex matches Bearer tokens.
-var bearerRegex = regexp.MustCompile(`Bearer\s+[A-Za-z0-9\-_.]+`)
-
 // redactString strips DSN passwords and bearer tokens from a rendered string.
 // The single shared implementation behind both RedactErr and RedactString. (KD7.)
 func redactString(s string) string {
-	// user:pass@host form — mask the password only; the user survives unless
-	// it is itself a token (ghp_…:x-oauth-basic@). (keel/requirement-177)
-	s = dsnRegex.ReplaceAllStringFunc(s, func(m string) string {
-		user := dsnRegex.FindStringSubmatch(m)[1]
-		if tokenUserRegex.MatchString(user) {
-			user = "***"
-		}
-		return "://" + user + ":***@"
-	})
-	// token-only userinfo (no colon) — must run AFTER dsnRegex which handles user:pass.
-	// After dsnRegex, remaining ://xxx@ patterns have no colon in xxx → PAT.
-	s = tokenUserinfoRegex.ReplaceAllString(s, "://***@")
-	s = credParamRegex.ReplaceAllString(s, "$1=***")
-	// token= / access_token= query params.
-	s = tokenParamRegex.ReplaceAllString(s, "${1}***")
-	s = bearerRegex.ReplaceAllString(s, "Bearer [REDACTED]")
-	return s
+	return redaction.String(s)
 }
 
 // RedactString strips DSN passwords and bearer tokens from a rendered string.

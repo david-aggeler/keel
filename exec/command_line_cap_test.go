@@ -64,6 +64,37 @@ func TestCommandLineCapKeepsBoundariesWhenRedactionRemovesQuote(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-191 (keel/ac-839)
+func TestCommandLineCapKeepsBoundariesAfterCrossArgumentRedaction(t *testing.T) {
+	args := []string{"postgres://user:cross-argument-secret"}
+	for i := 0; i < 30; i++ {
+		args = append(args, fmt.Sprintf("secret-part-%02d", i))
+	}
+	args = append(args, "@db.example/repo")
+	for i := 0; i < 80; i++ {
+		args = append(args, fmt.Sprintf("visible-%02d-%s", i, strings.Repeat("x", 40)))
+	}
+
+	start, _, _ := runCommandLine(t, procexec.Request{Program: "true", Args: args})
+	got := start["command_line"].(string)
+	if strings.Contains(got, "cross-argument-secret") || strings.Contains(got, "secret-part") {
+		t.Fatalf("command_line leaked a credential spanning arguments: %q", got)
+	}
+
+	wantPrefix := "true postgres://user:***@db.example/repo"
+	for _, arg := range args[32:] {
+		candidate := wantPrefix + " " + arg
+		if len(candidate)+len("...") > 2048 {
+			break
+		}
+		wantPrefix = candidate
+	}
+	want := wantPrefix + "..."
+	if got != want {
+		t.Fatalf("command_line = %q, want last surviving argument boundary %q", got, want)
+	}
+}
+
 // DHF-TEST: keel/requirement-191 (keel/ac-840)
 func TestCommandLineAtOrUnderLimitIsUnchanged(t *testing.T) {
 	for _, size := range []int{61, 2043} {
