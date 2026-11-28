@@ -38,6 +38,10 @@ turn_budgets:
   # Optional max turns for merge sessions.
   merge: null
 
+# Blocking reviews a run-queue unit may route back to dev before the runner
+# halts at rework_exhausted. Positive integer; absent means 1 (keel/issue-280).
+max_rework_rounds: 10
+
 # openbrain-client log file retention. Required since openbrain-client 1.7.8;
 # 365 matches openbrain's committed config.
 log:
