@@ -2755,12 +2755,20 @@ func TestVSCodeRunGoRootSelectionSettlesEveryStartedIDExactlyOnce(t *testing.T) 
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
+	mkdirAllFixture(t, root, "log", "vscode")
+	writeFile(t, root, "log/log_test.go", "package log\n\nimport \"testing\"\n\nfunc TestLog(t *testing.T) {}\n")
+	writeFile(t, root, "vscode/helpers_test.go", "package vscode\n\nimport \"testing\"\n\nfunc TestHelpers(t *testing.T) {}\n")
 
 	bin := t.TempDir()
 	callsFile := filepath.Join(bin, "calls.log")
+	stub(t, bin, callsFile, "git", `
+case "$*" in
+  "ls-files -z") printf '%s\0' "go.mod" "go.sum" "log/log_test.go" "vscode/helpers_test.go" ;;
+esac
+exit 0`)
 	stub(t, bin, callsFile, "go", `
-case "$1 $2" in
-  "test ./...")
+case "$*" in
+  "test ./log ./vscode -json")
     printf '{"Action":"run","Package":"github.com/david-aggeler/keel/log","Test":"TestLog"}\n'
     printf '{"Action":"pass","Package":"github.com/david-aggeler/keel/log","Test":"TestLog","Elapsed":0.01}\n'
     printf '{"Action":"pass","Package":"github.com/david-aggeler/keel/log","Elapsed":0.02}\n'

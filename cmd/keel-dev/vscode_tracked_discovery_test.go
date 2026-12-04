@@ -31,8 +31,6 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 		}
 	}
 	writeFile(t, root, filepath.Join("tracked", "tracked_test.go"), "package tracked\n\nimport \"testing\"\n\nfunc TestTracked(t *testing.T) {}\n")
-	writeFile(t, root, filepath.Join("tracked", " quoted_test.go"), "package tracked\n\nimport \"testing\"\n\nfunc TestLeadingSpace(t *testing.T) {}\n")
-	writeFile(t, root, filepath.Join("tracked", "quoted\"edge_test.go"), "package tracked\n\nimport \"testing\"\n\nfunc TestQuotedName(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join("excluded", "excluded_test.go"), "package excluded\n\nimport \"testing\"\n\nfunc TestExcluded(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join("nested", "go.mod"), "module example.com/nested\n\ngo 1.25\n")
 	writeFile(t, root, filepath.Join("nested", "nested_test.go"), "package nested\n\nimport \"testing\"\n\nfunc TestNested(t *testing.T) {}\n")
@@ -65,11 +63,7 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 			}
 		}
 	}
-	wantTestIDs := []string{
-		"go::test::tracked::TestLeadingSpace",
-		"go::test::tracked::TestQuotedName",
-		"go::test::tracked::TestTracked",
-	}
+	wantTestIDs := []string{"go::test::tracked::TestTracked"}
 	if !stringSlicesEqual(goTestIDs, wantTestIDs) {
 		t.Fatalf("discovered Go tests = %v, want %v", goTestIDs, wantTestIDs)
 	}
@@ -88,6 +82,28 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 	}
 	if got := capture.buf.String(); goProcessLogContains(got, "scratchpad") || goProcessLogContains(got, "excluded") {
 		t.Fatalf("excluded package reached go process logging:\n%s", got)
+	}
+}
+
+// DHF-TEST: keel/requirement-85
+func TestListTrackedFilesPreservesEdgeNames(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	root := t.TempDir()
+	want := []string{" leading-space.go", "quoted\"name.go", "regular.go"}
+	for _, name := range want {
+		writeFile(t, root, name, "package fixture\n")
+	}
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+
+	got, err := listTrackedFiles(context.Background(), logging.Discard(), root)
+	if err != nil {
+		t.Fatalf("list tracked files: %v", err)
+	}
+	if !stringSlicesEqual(got, want) {
+		t.Fatalf("tracked files = %q, want exact paths %q", got, want)
 	}
 }
 
