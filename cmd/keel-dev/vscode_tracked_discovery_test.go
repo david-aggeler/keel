@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,11 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 	writeFile(t, root, "go.mod", "module example.com/discovery-fixture\n\ngo 1.25\n")
 	writeFile(t, root, ".gitignore", "scratchpad/\n")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
+	for _, dir := range []string{"tracked", "excluded", "nested", filepath.Join("vendor", "vendored"), filepath.Join("tracked", "testdata"), ".vscode"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	writeFile(t, root, filepath.Join("tracked", "tracked_test.go"), "package tracked\n\nimport \"testing\"\n\nfunc TestTracked(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join("excluded", "excluded_test.go"), "package excluded\n\nimport \"testing\"\n\nfunc TestExcluded(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join("nested", "go.mod"), "module example.com/nested\n\ngo 1.25\n")
