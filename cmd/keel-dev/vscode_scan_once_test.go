@@ -42,6 +42,9 @@ func writeScanOnceFixture(t *testing.T) string {
   ]
 }
 `)
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
 	return root
 }
 

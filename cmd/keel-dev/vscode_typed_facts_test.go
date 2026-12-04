@@ -29,7 +29,7 @@ func TestVSCodeDiscoveryCarriesTypedFindingsAndScalarDescription(t *testing.T) {
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"),
 		`{"version":1,"lanes":[{"id":"go-absent","label":"absent","order":"b.40","description":"the lane's own prose","members":[{"go":"./absent/..."}]}]}`+"\n")
 
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestVSCodeDiagnosticItemsCarryScalarDescription(t *testing.T) {
 	// parse error on the persistent-condition channel (keel/ac-557).
 	writeFile(t, root, filepath.Join("broken", "broken_test.go"), "package broken\n\nfunc TestX(t *testing.T {\n")
 
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
