@@ -249,3 +249,45 @@ func reportWait(options Options, name string) {
 		"holder_run_id", holder.RunID,
 	)
 }
+
+type waitReporter struct {
+	requests chan struct{}
+	done     chan struct{}
+}
+
+func newWaitReporter(options Options, name string) *waitReporter {
+	if options.Logger == nil {
+		return nil
+	}
+	reporter := &waitReporter{
+		requests: make(chan struct{}, 1),
+		done:     make(chan struct{}),
+	}
+	go func() {
+		for {
+			select {
+			case <-reporter.done:
+				return
+			case <-reporter.requests:
+				reportWait(options, name)
+			}
+		}
+	}()
+	return reporter
+}
+
+func (r *waitReporter) report() {
+	if r == nil {
+		return
+	}
+	select {
+	case r.requests <- struct{}{}:
+	default:
+	}
+}
+
+func (r *waitReporter) stop() {
+	if r != nil {
+		close(r.done)
+	}
+}

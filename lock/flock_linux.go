@@ -40,6 +40,8 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		defer reportTicker.Stop()
 		reports = reportTicker.C
 	}
+	reporter := newWaitReporter(options, name)
+	defer reporter.stop()
 	for {
 		if err := ctx.Err(); err != nil {
 			_ = file.Close()
@@ -70,7 +72,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 			_ = file.Close()
 			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
 		case <-reports:
-			reportWait(options, name)
+			reporter.report()
 		case <-time.After(retryInterval):
 		}
 	}

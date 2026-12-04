@@ -107,6 +107,48 @@ func TestWaitReportsHolderAtConfiguredInterval(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-776)
+func TestBlockingReportHandlerDoesNotExtendMaxWait(t *testing.T) {
+	dir := t.TempDir()
+	startHolderHelper(t, dir, "a", lock.Exclusive)
+
+	handler := &blockingHandler{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	opts := testOptions(dir, 100*time.Millisecond)
+	opts.ReportInterval = 20 * time.Millisecond
+	opts.Logger = slog.New(handler)
+	result := make(chan error, 1)
+	started := time.Now()
+	go func() {
+		_, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+		result <- err
+	}()
+
+	select {
+	case <-handler.started:
+	case <-time.After(time.Second):
+		close(handler.release)
+		t.Fatal("report handler was not called")
+	}
+	select {
+	case err := <-result:
+		close(handler.release)
+		var timeout *lock.WaitTimeoutError
+		if !errors.As(err, &timeout) {
+			t.Fatalf("error = %T %v, want *WaitTimeoutError", err, err)
+		}
+		if elapsed := time.Since(started); elapsed >= 500*time.Millisecond {
+			t.Fatalf("blocking report handler extended max wait to %s", elapsed)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(handler.release)
+		<-result
+		t.Fatal("blocking report handler prevented max-wait return")
+	}
+}
+
 // DHF-TEST: keel/requirement-180 (keel/ac-777)
 func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	dir := t.TempDir()
@@ -447,6 +489,21 @@ func runAcquireHelper(t *testing.T, dir, name, runID, token string, maxWait time
 type captureHandler struct {
 	mu      sync.Mutex
 	records []map[string]any
+}
+
+type blockingHandler struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (h *blockingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *blockingHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *blockingHandler) WithGroup(string) slog.Handler            { return h }
+func (h *blockingHandler) Handle(context.Context, slog.Record) error {
+	h.once.Do(func() { close(h.started) })
+	<-h.release
+	return nil
 }
 
 func (h *captureHandler) Enabled(context.Context, slog.Level) bool { return true }
