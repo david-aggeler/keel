@@ -3,6 +3,7 @@ package otel_test
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"testing"
 
 	logging "github.com/david-aggeler/keel/log"
@@ -28,6 +29,139 @@ func (e *captureExporter) Export(_ context.Context, records []sdklog.Record) err
 func (e *captureExporter) ForceFlush(context.Context) error { return nil }
 
 func (e *captureExporter) Shutdown(context.Context) error { return nil }
+
+// DHF-TEST: keel/requirement-196
+func TestHandlerBoundsCyclicAnyValue(t *testing.T) {
+	oldMaxStack := debug.SetMaxStack(64 << 20)
+	defer debug.SetMaxStack(oldMaxStack)
+
+	value := map[string]any{}
+	value["self"] = value
+
+	got := exportAnyValue(t, value)
+	depth, hasMarker := valueDepthAndMarker(got)
+	if depth > 100 {
+		t.Fatalf("attribute depth = %d, want at most 100", depth)
+	}
+	if !hasMarker {
+		t.Fatalf("attribute = %v, want %q marker", got.AsInterface(), "<max-depth-exceeded>")
+	}
+}
+
+// DHF-TEST: keel/requirement-196
+func TestHandlerBoundsDeeplyNestedAnyValue(t *testing.T) {
+	var value any = "leaf"
+	for range 150 {
+		value = []any{value}
+	}
+
+	got := exportAnyValue(t, value)
+	depth, hasMarker := valueDepthAndMarker(got)
+	if depth > 100 {
+		t.Fatalf("attribute depth = %d, want at most 100", depth)
+	}
+	if !hasMarker {
+		t.Fatalf("attribute = %v, want %q marker", got.AsInterface(), "<max-depth-exceeded>")
+	}
+}
+
+// DHF-TEST: keel/requirement-196
+func TestHandlerPreservesNormalNestedAnyValue(t *testing.T) {
+	got := exportAnyValue(t, map[string]any{
+		"a": 1,
+		"b": []any{"x", true},
+	})
+
+	if got.Type() != attribute.MAP {
+		t.Fatalf("attribute type = %v, want MAP", got.Type())
+	}
+	values := make(map[string]attribute.Value)
+	for _, kv := range got.AsMap() {
+		values[string(kv.Key)] = kv.Value
+	}
+	if got := values["a"]; got.Type() != attribute.INT64 || got.AsInt64() != 1 {
+		t.Fatalf("attribute a = %v, want integer 1", got.AsInterface())
+	}
+	b := values["b"]
+	if b.Type() != attribute.SLICE || len(b.AsSlice()) != 2 {
+		t.Fatalf("attribute b = %v, want [x true]", b.AsInterface())
+	}
+	if got := b.AsSlice()[0]; got.Type() != attribute.STRING || got.AsString() != "x" {
+		t.Fatalf("attribute b[0] = %v, want x", got.AsInterface())
+	}
+	if got := b.AsSlice()[1]; got.Type() != attribute.BOOL || !got.AsBool() {
+		t.Fatalf("attribute b[1] = %v, want true", got.AsInterface())
+	}
+	if _, hasMarker := valueDepthAndMarker(got); hasMarker {
+		t.Fatalf("attribute = %v, unexpectedly contains %q", got.AsInterface(), "<max-depth-exceeded>")
+	}
+}
+
+func exportAnyValue(t *testing.T, value any) attribute.Value {
+	t.Helper()
+
+	exporter := &captureExporter{}
+	handler, shutdown, err := logotel.NewHandler(context.Background(), logotel.Config{Exporter: exporter})
+	if err != nil {
+		t.Fatalf("NewHandler: %v", err)
+	}
+	logger, err := logging.New(logging.Config{
+		Console:  logging.ConsoleNone,
+		Handlers: []slog.Handler{handler},
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	logger.Info("sent", slog.Any("v", value))
+	if err := shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
+	}
+	if len(exporter.records) != 1 {
+		t.Fatalf("exported records = %d, want 1", len(exporter.records))
+	}
+
+	var got attribute.Value
+	found := false
+	exporter.records[0].WalkAttributes(func(kv attribute.KeyValue) bool {
+		if kv.Key == "v" {
+			got = kv.Value
+			found = true
+			return false
+		}
+		return true
+	})
+	if !found {
+		t.Fatal("exported record has no v attribute")
+	}
+	return got
+}
+
+func valueDepthAndMarker(value attribute.Value) (int, bool) {
+	switch value.Type() {
+	case attribute.STRING:
+		return 1, value.AsString() == "<max-depth-exceeded>"
+	case attribute.SLICE:
+		maxDepth := 1
+		hasMarker := false
+		for _, child := range value.AsSlice() {
+			depth, marker := valueDepthAndMarker(child)
+			maxDepth = max(maxDepth, depth+1)
+			hasMarker = hasMarker || marker
+		}
+		return maxDepth, hasMarker
+	case attribute.MAP:
+		maxDepth := 1
+		hasMarker := false
+		for _, child := range value.AsMap() {
+			depth, marker := valueDepthAndMarker(child.Value)
+			maxDepth = max(maxDepth, depth+1)
+			hasMarker = hasMarker || marker
+		}
+		return maxDepth, hasMarker
+	default:
+		return 1, false
+	}
+}
 
 // DHF-TEST: keel/requirement-22
 func TestHandlerExportsResourceAndActiveSpanCorrelation(t *testing.T) {
