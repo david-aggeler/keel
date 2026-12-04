@@ -1956,6 +1956,7 @@ func TestVSCodeSystemGateLanesDiscoverPrepareAndRun(t *testing.T) {
 	bin := t.TempDir()
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "go", "exit 0")
+	stubTrackedGoFiles(t, bin, callsFile, "go.mod", "go.sum", "root_test.go")
 	t.Setenv("PATH", bin)
 	var protocol bytes.Buffer
 	err := dispatchTestBridgeRun(contextWithVSCodeTestState(root, &protocol), "keel::lane::vsix-ci")
