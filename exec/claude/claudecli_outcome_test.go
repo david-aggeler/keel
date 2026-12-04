@@ -22,7 +22,7 @@ var successStream = strings.Join([]string{
 //
 // DHF-TEST: keel/requirement-135
 func TestRun_PermissionDenialFailsAndStaysInspectable(t *testing.T) {
-	stub := writeStub(t, `{"type":"result","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_123","tool_input":{"command":"touch probe.txt"}}]}`, 0)
+	stub := writeStub(t, `{"type":"result","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{"command":"touch probe.txt"}}]}`, 0)
 
 	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
 	if err == nil || !strings.Contains(err.Error(), "1 denied action") {
@@ -32,8 +32,8 @@ func TestRun_PermissionDenialFailsAndStaysInspectable(t *testing.T) {
 		t.Fatalf("Result = %+v, want one denial", res)
 	}
 	denial := res.Denials[0]
-	if denial.ToolName != "Bash" || denial.ToolUseID != "toolu_123" {
-		t.Errorf("Denial = %+v, want Bash/toolu_123", denial)
+	if denial.ToolName != "Bash" || denial.ToolUseID != "tool-use-123" {
+		t.Errorf("Denial = %+v, want Bash/tool-use-123", denial)
 	}
 	if string(denial.ToolInput) != `{"command":"touch probe.txt"}` {
 		t.Errorf("ToolInput = %s, want verbatim stub object", denial.ToolInput)
@@ -66,7 +66,7 @@ func TestRun_EmptyOrAbsentPermissionDenialsSucceeds(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-135
 func TestRun_PermissionDenialAndResultFailureReportBothFacts(t *testing.T) {
-	stub := writeStub(t, `{"type":"result","is_error":true,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"toolu_123","tool_input":{}}]}`, 0)
+	stub := writeStub(t, `{"type":"result","is_error":true,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{}}]}`, 0)
 
 	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
 	if err == nil || !strings.Contains(err.Error(), "terminal event reported failure") || !strings.Contains(err.Error(), "1 denied action") {
