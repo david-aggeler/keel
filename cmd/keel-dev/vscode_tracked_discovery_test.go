@@ -99,6 +99,9 @@ func TestBridgeTrackedDiscoveryMatchesExistingGoGolden(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module example.com/discovery-golden\n\ngo 1.25\n")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
+	if err := os.MkdirAll(filepath.Join(root, "log"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, root, filepath.Join("log", "logging_test.go"), `package log
 
 import "testing"
