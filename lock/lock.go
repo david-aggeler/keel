@@ -91,6 +91,9 @@ func Acquire(ctx context.Context, options Options, name string, mode Mode) (*Han
 	if err := validate(options, name, mode); err != nil {
 		return nil, err
 	}
+	if err := checkPlatform(); err != nil {
+		return nil, err
+	}
 	if tokenMatches(os.Getenv(options.TokenEnv), name, options.Holder.RunID) {
 		return &Handle{name: name, runID: options.Holder.RunID}, nil
 	}

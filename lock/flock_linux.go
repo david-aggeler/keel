@@ -14,6 +14,10 @@ import (
 
 const retryInterval = 10 * time.Millisecond
 
+func checkPlatform() error {
+	return nil
+}
+
 func acquirePlatform(ctx context.Context, options Options, name string, mode Mode) (*Handle, error) {
 	if err := os.MkdirAll(options.Dir, 0o755); err != nil {
 		return nil, fmt.Errorf("keel/lock: create lock directory: %w", err)
