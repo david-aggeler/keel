@@ -8,9 +8,9 @@
 // structured `claude -p` calls, and shelling out ad hoc loses the usage metrics
 // the JSON output format carries. The wrapper pins stream-json output, curates
 // progress events into "claude progress" log records, parses the final result
-// event, and surfaces tokens, cost, turns, and duration as the typed fields of
-// [Result], with the whole decoded stream and a pointer to the terminal event
-// alongside them.
+// event, and surfaces tokens, cost, turns, duration, and permission denials as
+// typed fields of [Result], with the whole decoded stream and a pointer to the
+// terminal event alongside them.
 //
 // Whether a run succeeded is not decided here. This adapter supplies the
 // child's exit code, the terminal result event's is_error flag, and its
