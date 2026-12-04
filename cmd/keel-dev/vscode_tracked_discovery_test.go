@@ -23,7 +23,7 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 	writeFile(t, root, "go.mod", "module example.com/discovery-fixture\n\ngo 1.25\n")
 	writeFile(t, root, ".gitignore", "scratchpad/\n")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
-	for _, dir := range []string{"tracked", "excluded", "nested", filepath.Join("vendor", "vendored"), filepath.Join("tracked", "testdata"), ".vscode"} {
+	for _, dir := range []string{"tracked", "excluded", "nested", filepath.Join("vendor", "vendored"), filepath.Join("tracked", "testdata"), "scratchpad", ".vscode"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
