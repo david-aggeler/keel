@@ -214,6 +214,16 @@ func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
 			want:  "postgres://user:pa ss@db/x",
 		},
 		{
+			name:  "Unicode whitespace in password",
+			input: "postgres://user:pa\u00a0ss@db/x",
+			want:  "postgres://user:pa\u00a0ss@db/x",
+		},
+		{
+			name:  "URL then Unicode whitespace and email",
+			input: "see https://example.com\u00a0and mail ops@corp.io",
+			want:  "see https://example.com\u00a0and mail ops@corp.io",
+		},
+		{
 			name:  "percent-encoded slash in password",
 			input: "postgres://user:pa%2Fss@db/x",
 			want:  "postgres://user:***@db/x",
