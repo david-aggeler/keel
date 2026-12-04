@@ -96,15 +96,17 @@ func ciSteps(ctx context.Context, logger *slog.Logger, dir string) []step {
 //
 // DHF-REQ: keel/requirement-136 (keel/ac-544)
 type gateInputs struct {
-	scripts      []string
-	gofmtFiles   []string
-	gofmtErr     error
-	cspellFiles  []string
-	cspellErr    error
-	cspellRemedy string
-	lintFiles    []string
-	lintErr      error
-	pins         map[string]toolPin
+	scripts       []string
+	goPackages    []string
+	goPackagesErr error
+	gofmtFiles    []string
+	gofmtErr      error
+	cspellFiles   []string
+	cspellErr     error
+	cspellRemedy  string
+	lintFiles     []string
+	lintErr       error
+	pins          map[string]toolPin
 }
 
 func collectGateInputs(ctx context.Context, logger *slog.Logger, dir string, cfg keelDevConfig) gateInputs {
@@ -112,6 +114,7 @@ func collectGateInputs(ctx context.Context, logger *slog.Logger, dir string, cfg
 	// Shell scripts are enumerated up front so shellcheck/shfmt receive explicit
 	// paths (no shell is involved to expand a glob). Sorted for stable output.
 	in.scripts, _ = filepath.Glob(filepath.Join(dir, "scripts", "*.sh"))
+	in.goPackages, in.goPackagesErr = trackedGoPackages(ctx, logger, dir)
 	in.gofmtFiles, in.gofmtErr = trackedFilesWithExt(ctx, logger, dir, cfg.Gate.Excludes, ".go")
 	in.cspellFiles, in.cspellErr = trackedFilesWithExt(ctx, logger, dir, cfg.Gate.Excludes, ".go", ".md")
 	in.lintFiles, in.lintErr = trackedLintFiles(ctx, logger, dir, cfg.Gate.Excludes)
@@ -134,6 +137,7 @@ func noopGateStage(context.Context, *slog.Logger, string) error { return nil }
 // surface are all derived from this one slice.
 func ciStepsFrom(in gateInputs) []step {
 	scripts, gofmtFiles, gofmtListErr := in.scripts, in.gofmtFiles, in.gofmtErr
+	goPackages, goPackagesErr := in.goPackages, in.goPackagesErr
 	cspellFiles, cspellListErr := in.cspellFiles, in.cspellErr
 	lintFiles, lintListErr := in.lintFiles, in.lintErr
 	gofmtStep := step{
@@ -172,6 +176,21 @@ func ciStepsFrom(in gateInputs) []step {
 	if lintListErr != nil {
 		lintStep = step{name: "lint", fn: func(context.Context, *slog.Logger, string) error { return lintListErr }}
 	}
+	buildStep := step{name: "build", program: "go", args: append([]string{"build"}, goPackages...)}
+	vetStep := step{name: "vet", program: "go", args: append([]string{"vet"}, goPackages...)}
+	golangciLintStep := step{name: "golangci-lint", tool: "golangci-lint", program: "golangci-lint", args: append([]string{"run"}, goPackages...), stderr: reinterpretChildStderr(golangciLintStderrFilter())}
+	govulncheckStep := step{name: "govulncheck", tool: "govulncheck", program: "govulncheck", args: append([]string(nil), goPackages...), stderr: reinterpretChildStderr(govulncheckStderrFilter())}
+	deadcodeStep := step{name: "deadcode", tool: "deadcode", program: "deadcode", args: append([]string{"-test"}, goPackages...), advisory: true, stderr: reinterpretChildStderr(emptyChildStderrFilter())}
+	if goPackagesErr != nil {
+		packageErrorStep := func(name string) step {
+			return step{name: name, fn: func(context.Context, *slog.Logger, string) error { return goPackagesErr }}
+		}
+		buildStep = packageErrorStep("build")
+		vetStep = packageErrorStep("vet")
+		golangciLintStep = packageErrorStep("golangci-lint")
+		govulncheckStep = packageErrorStep("govulncheck")
+		deadcodeStep = packageErrorStep("deadcode")
+	}
 
 	steps := []step{
 		{name: "command-tree", fn: func(ctx context.Context, logger *slog.Logger, dir string) error {
@@ -184,8 +203,10 @@ func ciStepsFrom(in gateInputs) []step {
 		// DHF-REQ: keel/requirement-141 (keel/ac-569, keel/ac-571)
 		{name: "version-parity", fn: runVersionParity},
 		gofmtStep,
-		{name: "build", program: "go", args: []string{"build", "./..."}},
-		{name: "vet", program: "go", args: []string{"vet", "./..."}},
+		// DHF-REQ: keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874, keel/ac-875)
+		buildStep,
+		// DHF-REQ: keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874, keel/ac-875)
+		vetStep,
 		lintStep,
 		// DHF-REQ: keel/requirement-22
 		{name: "log-core-deps", fn: runLogCoreDependencyQuarantine},
@@ -201,10 +222,10 @@ func ciStepsFrom(in gateInputs) []step {
 		// DHF-REQ: keel/requirement-123 (keel/ac-495, keel/ac-496)
 		{name: "sbom-convergence", fn: runSBOMConvergence},
 		// --- static-tool battery (keel/requirement-12) ---
-		// DHF-REQ: keel/requirement-12 (keel/ac-38)
-		{name: "golangci-lint", tool: "golangci-lint", program: "golangci-lint", args: []string{"run", "./..."}, stderr: reinterpretChildStderr(golangciLintStderrFilter())},
-		// DHF-REQ: keel/requirement-12 (keel/ac-39)
-		{name: "govulncheck", tool: "govulncheck", program: "govulncheck", args: []string{"./..."}, stderr: reinterpretChildStderr(govulncheckStderrFilter())},
+		// DHF-REQ: keel/requirement-12 (keel/ac-38), keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874, keel/ac-875)
+		golangciLintStep,
+		// DHF-REQ: keel/requirement-12 (keel/ac-39), keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874, keel/ac-875)
+		govulncheckStep,
 		// DHF-REQ: keel/requirement-12 (keel/ac-40)
 		cspellStep,
 		// gitleaks scans the git history + working tree for committed secrets and
@@ -244,13 +265,13 @@ func ciStepsFrom(in gateInputs) []step {
 	}
 	steps = append(steps, shellcheckStep, shfmtStep)
 
-	// DHF-REQ: keel/requirement-12 (keel/ac-41) — advisory: reported, never fatal.
+	// DHF-REQ: keel/requirement-12 (keel/ac-41), keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874, keel/ac-875) — advisory: reported, never fatal.
 	// -test counts each package's tests as reachability roots (keel/issue-9): keel
 	// is a library module with one binary (keel-dev), so log/ and exec/ public API
 	// that keel-dev's main never calls — but the packages' own tests and external
 	// consumers (vela, openbrain) do — is not genuinely dead. A function is reported
 	// only when unused by main AND untested.
-	steps = append(steps, step{name: "deadcode", tool: "deadcode", program: "deadcode", args: []string{"-test", "./..."}, advisory: true, stderr: reinterpretChildStderr(emptyChildStderrFilter())})
+	steps = append(steps, deadcodeStep)
 
 	// The coverage-floored test suite runs last: it is the most expensive step
 	// and the fast static checks should fail before it does.
