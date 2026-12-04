@@ -7,11 +7,15 @@ import (
 	"strings"
 )
 
-// DHF-REQ: keel/requirement-195
+// Go's regexp \s is ASCII-only. Together, these classes match every rune for
+// which unicode.IsSpace reports true.
+const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
+
+// DHF-REQ: keel/requirement-177, keel/requirement-195
 var (
-	dsnRegex           = regexp.MustCompile(`://([^:@]*):([^@]+)@`)
+	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/]+)@`)
+	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
 	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)

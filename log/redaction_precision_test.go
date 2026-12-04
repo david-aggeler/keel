@@ -167,6 +167,79 @@ func TestRedactString_MasksOnlySecretSpan(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-177
+func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "port URL then email",
+			input: "http://host:8080/x contact admin@example.com",
+			want:  "http://host:8080/x contact admin@example.com",
+		},
+		{
+			name:  "port URL then prose and email",
+			input: "see https://example.com:443/a and mail ops@corp.io",
+			want:  "see https://example.com:443/a and mail ops@corp.io",
+		},
+		{
+			name:  "URL then email",
+			input: "see https://example.com and mail ops@corp.io",
+			want:  "see https://example.com and mail ops@corp.io",
+		},
+		{
+			name:  "query contains at sign",
+			input: "http://host:8080?x@y",
+			want:  "http://host:8080?x@y",
+		},
+		{
+			name:  "non-empty userinfo",
+			input: "postgres://user:secret@db/x",
+			want:  "postgres://user:***@db/x",
+		},
+		{
+			name:  "empty userinfo",
+			input: "postgres://:secret@db/x",
+			want:  "postgres://:***@db/x",
+		},
+		{
+			name:  "literal slash in password",
+			input: "postgres://user:pa/ss@db/x",
+			want:  "postgres://user:pa/ss@db/x",
+		},
+		{
+			name:  "space in password",
+			input: "postgres://user:pa ss@db/x",
+			want:  "postgres://user:pa ss@db/x",
+		},
+		{
+			name:  "Unicode whitespace in password",
+			input: "postgres://user:pa\u00a0ss@db/x",
+			want:  "postgres://user:pa\u00a0ss@db/x",
+		},
+		{
+			name:  "URL then Unicode whitespace and email",
+			input: "see https://example.com\u00a0and mail ops@corp.io",
+			want:  "see https://example.com\u00a0and mail ops@corp.io",
+		},
+		{
+			name:  "percent-encoded slash in password",
+			input: "postgres://user:pa%2Fss@db/x",
+			want:  "postgres://user:***@db/x",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := logging.RedactString(tc.input); got != tc.want {
+				t.Fatalf("RedactString(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-177
 func TestRedaction_AttrKeyClassificationBothDirections(t *testing.T) {
 	// ac-766
 	const value = "v-4c1b"
