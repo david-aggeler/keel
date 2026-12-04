@@ -84,6 +84,32 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-85
+func TestBridgeGoDiscoveryDoesNotAdvertiseEmptyGoRootAsRunnable(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	root := t.TempDir()
+	writeFile(t, root, "go.mod", "module example.com/empty-discovery-fixture\n\ngo 1.25\n")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
+
+	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, io.Discard)
+	doc, err := (keelTestBridge{}).Discover(ctx)
+	if err != nil {
+		t.Fatalf("discover empty tracked test-package set: %v", err)
+	}
+	goRoot, ok := discoveryItemByID(doc, "go::root")
+	if !ok {
+		t.Fatal("discovery missing go::root")
+	}
+	if goRoot.Runnable {
+		t.Fatalf("empty go::root is advertised as runnable: %+v", goRoot)
+	}
+}
+
+// DHF-TEST: keel/requirement-85
 func TestListTrackedFilesPreservesEdgeNames(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")

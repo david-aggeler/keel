@@ -1258,6 +1258,7 @@ type discoveredGoTest struct {
 //
 // DHF-REQ: keel/requirement-49
 // DHF-REQ: keel/requirement-43, keel/requirement-46
+// DHF-REQ: keel/requirement-85
 func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 	items := []vscode.TestItem{{
 		ID:                "go::root",
@@ -1267,7 +1268,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 		Framework:         "go",
 		Runner:            "go-test",
 		RunnerLabel:       "Go test",
-		Runnable:          true,
+		Runnable:          len(packages) > 0,
 		Profiles:          []string{"run"},
 		RequiredResources: []string{"go-toolchain", "keel-module-root"},
 	}}
