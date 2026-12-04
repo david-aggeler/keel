@@ -129,12 +129,14 @@ func TestVSCodeTestFastLaneUsesTrackedNonExcludedPackages(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
-	mkdirAllFixture(t, root, "tracked", "excluded")
+	mkdirAllFixture(t, root, "alpha", "tracked", "excluded")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
+	writeFile(t, root, "alpha/alpha.go", "package alpha\n")
 	writeFile(t, root, "tracked/tracked.go", "package tracked\n")
 	writeFile(t, root, "excluded/excluded.go", "package excluded\n")
 	mustRun(t, root, "git", "init", "-q")
 	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
 
 	bin := t.TempDir()
 	callsFile := filepath.Join(bin, "calls.log")
@@ -144,8 +146,8 @@ func TestVSCodeTestFastLaneUsesTrackedNonExcludedPackages(t *testing.T) {
 		t.Fatalf("test-fast lane = code %d err %v, want success", code, err)
 	}
 	got := calls(t, callsFile)
-	if !strings.Contains(got, "go test ./tracked") || strings.Contains(got, "./excluded") || strings.Contains(got, "./...") {
-		t.Fatalf("test-fast lane calls = %s, want exactly tracked non-excluded package ./tracked", got)
+	if want := "go test ./alpha ./tracked\n"; got != want {
+		t.Fatalf("test-fast lane calls = %q, want complete argv %q", got, want)
 	}
 }
 

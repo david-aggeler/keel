@@ -20,6 +20,13 @@ var directProcessProgramArg = map[string]int{
 	"streamWithMaxOutput":     5,
 }
 
+var goProcessPrograms = map[string]bool{
+	"go":            true,
+	"golangci-lint": true,
+	"govulncheck":   true,
+	"deadcode":      true,
+}
+
 // DHF-TEST: keel/requirement-85 (keel/ac-878)
 func TestGoProcessInvocationsRejectRecursivePackagePatterns(t *testing.T) {
 	root := filepath.Join(repoRootForTest(t), "cmd", "keel-dev")
@@ -47,16 +54,23 @@ func TestRecursiveGoPackageArgsNegativeControls(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
+		want int
 	}{
-		{name: "step", src: `package fixture; var _ = step{program: "go", args: []string{"test", "./..."}}`},
-		{name: "direct call", src: `package fixture; func f() { captureWithMaxOutput(nil, nil, ".", 1, "go", "test", "./bad/...") }`},
-		{name: "keel exec request", src: `package fixture; var _ = procexec.Request{Program: "govulncheck", Args: []string{"./..."}}`},
+		{name: "go step", src: `package fixture; var _ = step{program: "go", args: []string{"test", "./..."}}`, want: 1},
+		{name: "go direct call", src: `package fixture; func f() { captureWithMaxOutput(nil, nil, ".", 1, "go", "test", "./bad/...") }`, want: 1},
+		{name: "go analysis request", src: `package fixture; var _ = procexec.Request{Program: "govulncheck", Args: []string{"./..."}}`, want: 1},
+		{name: "non-go step", src: `package fixture; var _ = step{program: "pnpm", args: []string{"test", "./packages/..."}}`},
+		{name: "non-go direct call", src: `package fixture; func f() { captureWithMaxOutput(nil, nil, ".", 1, "git", "show", "refs/heads/...") }`},
+		{name: "non-go request", src: `package fixture; var _ = procexec.Request{Program: "cspell", Args: []string{"docs/..."}}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			violations := recursiveGoPackageArgs("fixture.go", []byte(test.src))
-			if len(violations) != 1 || !strings.Contains(violations[0], "fixture.go:1") {
-				t.Fatalf("violations = %v, want one named fixture.go:1 violation", violations)
+			if len(violations) != test.want {
+				t.Fatalf("violations = %v, want %d", violations, test.want)
+			}
+			if test.want == 1 && !strings.Contains(violations[0], "fixture.go:1") {
+				t.Fatalf("violations = %v, want named fixture.go:1 violation", violations)
 			}
 		})
 	}
@@ -102,16 +116,18 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 				return true
 			}
 			argsKey := "args"
+			programKey := "program"
 			if typeName == "Request" {
 				argsKey = "Args"
+				programKey = "Program"
 			}
 			fields := keyedCompositeFields(n)
-			if args := fields[argsKey]; args != nil {
+			if args := fields[argsKey]; args != nil && isGoProcessProgram(fields[programKey]) {
 				report(args)
 			}
 		case *ast.CallExpr:
 			programIndex, ok := directProcessProgramArg[expressionName(n.Fun)]
-			if !ok || len(n.Args) <= programIndex {
+			if !ok || len(n.Args) <= programIndex || !isGoProcessProgram(n.Args[programIndex]) {
 				return true
 			}
 			for _, arg := range n.Args[programIndex+1:] {
@@ -121,6 +137,15 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 		return true
 	})
 	return violations
+}
+
+func isGoProcessProgram(expr ast.Expr) bool {
+	literal, ok := expr.(*ast.BasicLit)
+	if !ok || literal.Kind != token.STRING {
+		return false
+	}
+	program, err := strconv.Unquote(literal.Value)
+	return err == nil && goProcessPrograms[program]
 }
 
 // cspell:ignore Elts
