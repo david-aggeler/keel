@@ -2050,7 +2050,7 @@ func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
-	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
 	if err := os.MkdirAll(filepath.Join(root, "log"), 0o755); err != nil {
 		t.Fatal(err)
 	}
