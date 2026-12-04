@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -242,8 +243,8 @@ type keelTestBridge struct{}
 
 // DHF-REQ: keel/requirement-63
 func (keelTestBridge) Discover(ctx context.Context) (vscode.DiscoveryDocument, error) {
-	root := stateFrom(ctx).root
-	return buildVSCodeDiscoveryFrom(root, goPackageIndexFor(ctx, root))
+	state := stateFrom(ctx)
+	return buildVSCodeDiscoveryFrom(state.root, goPackageIndexFor(ctx, state.logger, state.root))
 }
 
 // DHF-REQ: keel/requirement-63, keel/requirement-75
@@ -329,7 +330,7 @@ func (keelTestBridge) Lanes(ctx context.Context) ([]vscode.TestItem, error) {
 			root = rt.Root
 		}
 	}
-	families, err := detectGoFamilies(goPackageIndexFor(ctx, root))
+	families, err := detectGoFamilies(goPackageIndexFor(ctx, stateFrom(ctx).logger, root))
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +350,7 @@ func (keelTestBridge) LaneFile(ctx context.Context) (testbridge.LaneFile, error)
 			root = rt.Root
 		}
 	}
-	families, err := detectGoFamilies(goPackageIndexFor(ctx, root))
+	families, err := detectGoFamilies(goPackageIndexFor(ctx, stateFrom(ctx).logger, root))
 	if err != nil {
 		return testbridge.LaneFile{}, err
 	}
@@ -380,11 +381,6 @@ func (keelTestBridge) Workspace() testbridge.Workspace {
 // DHF-REQ: keel/requirement-63
 func (keelTestBridge) Metadata() vscode.DevtoolMetadata {
 	return vscode.DevtoolMetadata{Name: "keel-dev", Version: versionString(), Commit: buildCommit(), BuiltAt: buildTime()}
-}
-
-// DHF-REQ: keel/requirement-39, keel/requirement-43, keel/requirement-46, keel/requirement-48, keel/requirement-51, keel/requirement-65, keel/requirement-69
-func buildVSCodeDiscovery(root string) (vscode.DiscoveryDocument, error) {
-	return buildVSCodeDiscoveryFrom(root, newGoPackageIndex(root))
 }
 
 // buildVSCodeDiscoveryFrom assembles the discovery document with every Go
@@ -665,7 +661,7 @@ func ldconfigSharedLibraryCache(ctx context.Context, logger *slog.Logger) (strin
 // DHF-REQ: keel/requirement-51, keel/requirement-54, keel/requirement-65
 // DHF-REQ: keel/requirement-51, keel/requirement-73
 func loadLanesState(root string) (lanesState, error) {
-	return loadLanesStateWith(root, newGoPackageIndex(root))
+	return loadLanesStateWith(root, newGoPackageIndex(context.Background(), logging.Discard(), root))
 }
 
 // loadLanesStateWith loads the lanes file and expands it against index, so one
@@ -1262,6 +1258,7 @@ type discoveredGoTest struct {
 //
 // DHF-REQ: keel/requirement-49
 // DHF-REQ: keel/requirement-43, keel/requirement-46
+// DHF-REQ: keel/requirement-85
 func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 	items := []vscode.TestItem{{
 		ID:                "go::root",
@@ -1271,7 +1268,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 		Framework:         "go",
 		Runner:            "go-test",
 		RunnerLabel:       "Go test",
-		Runnable:          true,
+		Runnable:          len(packages) > 0,
 		Profiles:          []string{"run"},
 		RequiredResources: []string{"go-toolchain", "keel-module-root"},
 	}}
@@ -1336,8 +1333,8 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 	return items
 }
 
-// goPackageIndex is one invocation's scan of the module's Go test packages. The
-// scan runs on first use and its result (packages or error) is served to every
+// goPackageIndex is one invocation's selection of the module's tracked Go test
+// packages. The selection runs on first use and its result (packages or error) is served to every
 // later consumer, so a bridge invocation walks the module at most once
 // (keel/ac-800). It is never package-global: each invocation, and each
 // standalone lanes load, owns its own index, so a later invocation sees file
@@ -1346,23 +1343,31 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 // DHF-REQ: keel/requirement-66
 type goPackageIndex struct {
 	root     string
+	ctx      context.Context
+	logger   *slog.Logger
 	once     sync.Once
 	packages []discoveredGoPackage
 	err      error
 }
 
-func newGoPackageIndex(root string) *goPackageIndex {
-	return &goPackageIndex{root: root}
+func newGoPackageIndex(ctx context.Context, logger *slog.Logger, root string) *goPackageIndex {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if logger == nil {
+		logger = logging.Discard()
+	}
+	return &goPackageIndex{root: root, ctx: ctx, logger: logger}
 }
 
 // load returns the index's packages. A nil index has no memory: it scans root
 // on every call, which keeps a zero lanesState usable.
 func (x *goPackageIndex) load(root string) ([]discoveredGoPackage, error) {
 	if x == nil {
-		return parseGoTestPackages(root)
+		return parseGoTestPackages(context.Background(), logging.Discard(), root)
 	}
 	x.once.Do(func() {
-		x.packages, x.err = parseGoTestPackages(x.root)
+		x.packages, x.err = parseGoTestPackages(x.ctx, x.logger, x.root)
 	})
 	return x.packages, x.err
 }
@@ -1370,14 +1375,14 @@ func (x *goPackageIndex) load(root string) ([]discoveredGoPackage, error) {
 // goPackageIndexFor returns the invocation's index when it covers root, and a
 // fresh index otherwise (a run request may name a root other than the
 // invocation's).
-func goPackageIndexFor(ctx context.Context, root string) *goPackageIndex {
+func goPackageIndexFor(ctx context.Context, logger *slog.Logger, root string) *goPackageIndex {
 	if index := stateFrom(ctx).packages; index != nil && filepath.Clean(index.root) == filepath.Clean(root) {
 		return index
 	}
-	return newGoPackageIndex(root)
+	return newGoPackageIndex(ctx, logger, root)
 }
 
-// goTestPackageScans counts parseGoTestPackages walks per root. It is the
+// goTestPackageScans counts parseGoTestPackages selections per root. It is the
 // observation seam for keel/ac-800: one bridge invocation scans at most once.
 var goTestPackageScans = struct {
 	sync.Mutex
@@ -1390,27 +1395,27 @@ func countGoTestPackageScan(root string) {
 	goTestPackageScans.byRoot[root]++
 }
 
-func parseGoTestPackages(root string) ([]discoveredGoPackage, error) {
+// DHF-REQ: keel/requirement-85
+func parseGoTestPackages(ctx context.Context, logger *slog.Logger, root string) ([]discoveredGoPackage, error) {
 	countGoTestPackageScan(root)
+	cfg, err := loadKeelDevConfig(root)
+	if err != nil {
+		return nil, err
+	}
+	files, err := trackedFilesWithExt(ctx, logger, root, cfg.Gate.Excludes, ".go")
+	if err != nil {
+		return nil, err
+	}
+	return parseGoTestPackagesFromFiles(root, files), nil
+}
+
+func parseGoTestPackagesFromFiles(root string, files []string) []discoveredGoPackage {
 	byPackage := map[string]*discoveredGoPackage{}
-	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			if path != root && goDiscoverySkipDir(path, entry.Name()) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(entry.Name(), "_test.go") {
-			return nil
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
+	for _, rel := range files {
 		rel = filepath.ToSlash(rel)
+		if !strings.HasSuffix(path.Base(rel), "_test.go") || !goDiscoveryTrackedDir(root, path.Dir(rel)) {
+			continue
+		}
 		match, err := goTestFileMatchesBuild(root, rel)
 		if err != nil {
 			file := discoveredGoFile{
@@ -1424,12 +1429,12 @@ func parseGoTestPackages(root string) ([]discoveredGoPackage, error) {
 			}
 			byPackage[file.packageRel] = pkg
 			pkg.files = append(pkg.files, file)
-			return nil
+			continue
 		}
 		if !match {
-			return nil
+			continue
 		}
-		file := parseGoTestFile(path, rel)
+		file := parseGoTestFile(filepath.Join(root, filepath.FromSlash(rel)), rel)
 		pkg := byPackage[file.packageRel]
 		if pkg == nil {
 			pkg = &discoveredGoPackage{rel: file.packageRel}
@@ -1438,17 +1443,10 @@ func parseGoTestPackages(root string) ([]discoveredGoPackage, error) {
 		if len(file.tests) > 0 || file.parseErr != nil {
 			pkg.files = append(pkg.files, file)
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, fmt.Errorf("vscode discover go parser walk: %w", err)
 	}
 
 	packages := make([]discoveredGoPackage, 0, len(byPackage))
 	for _, pkg := range byPackage {
-		if len(pkg.files) == 0 {
-			continue
-		}
 		if err := goPackageBuildDiagnostic(root, pkg.rel); err != nil {
 			for i := range pkg.files {
 				if pkg.files[i].parseErr == nil {
@@ -1461,7 +1459,7 @@ func parseGoTestPackages(root string) ([]discoveredGoPackage, error) {
 		packages = append(packages, *pkg)
 	}
 	sort.Slice(packages, func(i, j int) bool { return packages[i].rel < packages[j].rel })
-	return packages, nil
+	return packages
 }
 
 // DHF-REQ: keel/requirement-54
@@ -1600,16 +1598,21 @@ func vsixFileTestEntries(path string) []vsixTestEntry {
 	return entries
 }
 
-func goDiscoverySkipDir(path, name string) bool {
-	switch name {
-	case "vendor", "testdata", "node_modules":
-		return true
+func goDiscoveryTrackedDir(root, dir string) bool {
+	if !toolchainPackageDir(dir) {
+		return false
 	}
-	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
-		return true
+	for _, segment := range strings.Split(dir, "/") {
+		if segment == "vendor" {
+			return false
+		}
 	}
-	_, err := os.Stat(filepath.Join(path, "go.mod"))
-	return err == nil
+	for current := dir; current != "."; current = path.Dir(current) {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(current), "go.mod")); err == nil {
+			return false
+		}
+	}
+	return true
 }
 
 func goTestFileMatchesBuild(root, rel string) (bool, error) {
@@ -1910,7 +1913,7 @@ func runVSCodeLane(ctx context.Context, logger *slog.Logger, root, laneID, runID
 
 // DHF-REQ: keel/requirement-51
 func runVSCodeFileLane(ctx context.Context, logger *slog.Logger, root, laneID, runID string, maxOutputBytes int, writer vscode.RunEventWriter) error {
-	lanes, err := loadLanesStateWith(root, goPackageIndexFor(ctx, root))
+	lanes, err := loadLanesStateWith(root, goPackageIndexFor(ctx, logger, root))
 	if err != nil {
 		return err
 	}
@@ -2308,6 +2311,7 @@ func clearVSCodeDevtoolsState(root string) error {
 }
 
 // DHF-REQ: keel/requirement-50
+// DHF-REQ: keel/requirement-85 (keel/ac-880)
 func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.GoSelection, maxOutputBytes int, writer vscode.RunEventWriter) error {
 	if selection.Kind == "file" {
 		names, err := goTestNamesInFile(root, selection.File)
@@ -2316,7 +2320,22 @@ func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, select
 		}
 		selection.TestNames = names
 	}
-	args := []string{"test", vscode.GoPackageArg(selection.Pkg), "-json"}
+	args := []string{"test"}
+	if selection.Kind == "root" {
+		packages, err := goPackageIndexFor(ctx, logger, root).load(root)
+		if err != nil {
+			return err
+		}
+		if len(packages) == 0 {
+			return fmt.Errorf("vscode run go root: no tracked test packages")
+		}
+		for _, pkg := range packages {
+			args = append(args, vscode.GoPackageArg(pkg.rel))
+		}
+	} else {
+		args = append(args, vscode.GoPackageArg(selection.Pkg))
+	}
+	args = append(args, "-json")
 	if selection.TestName != "" {
 		args = append(args, "-run="+vscode.GoTestNamePattern([]string{selection.TestName}))
 	} else if len(selection.TestNames) > 0 {

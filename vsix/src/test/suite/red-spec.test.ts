@@ -8,6 +8,7 @@ import { applyReconcileResultsCapability, applyRunEvent, invalidateClearedResult
 import { configRelativePath, currentConfigVersion, discoverTests, runTests } from '../../bridgeAdapter';
 import { DiscoveryDocument, DiscoveryItem, ReconcileResult, RunEvent } from '../../protocol';
 import { publishDiscovery } from '../../tree';
+import { initializeTrackedFixture } from './gitFixture';
 
 suite('Keel Test Bridge expected-red specs', () => {
   // DHF-TEST: keel/requirement-69, keel/requirement-70, keel/requirement-71, keel/requirement-72
@@ -550,6 +551,7 @@ function createRealBridgeWorkspace(prefix: string): string {
     args: [],
     displayName: 'Keel'
   }, null, 2) + '\n');
+  initializeTrackedFixture(root);
   return root;
 }
 

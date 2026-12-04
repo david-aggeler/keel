@@ -65,7 +65,7 @@ func declarePayload(spec *cli.CommandSpec) *cli.CommandSpec {
 }
 
 func withRunStateProtocol(ctx context.Context, logger *slog.Logger, runLog *logging.Logger, root string, protocol io.Writer) context.Context {
-	return bindRunState(ctx, runState{logger: logger, runLog: runLog, root: root, protocol: protocol, packages: newGoPackageIndex(root)})
+	return bindRunState(ctx, runState{logger: logger, runLog: runLog, root: root, protocol: protocol, packages: newGoPackageIndex(ctx, logger, root)})
 }
 
 // bindRunState binds state as the invocation's run state and bridge runtime.

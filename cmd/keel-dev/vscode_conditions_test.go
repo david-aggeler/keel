@@ -17,7 +17,7 @@ import (
 // field the producer never wrote cannot be hidden behind a zero value.
 func rawDiscoveryItems(t *testing.T, root string) []map[string]any {
 	t.Helper()
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}

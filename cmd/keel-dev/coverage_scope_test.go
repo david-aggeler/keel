@@ -22,7 +22,7 @@ func stubTrackedGoFiles(t *testing.T, bin, callsFile string, files ...string) {
 	t.Helper()
 	stub(t, bin, callsFile, "git", `
 case "$*" in
-  "ls-files") printf '%s\n' `+shellQuoteAll(files)+` ;;
+  "ls-files -z") printf '%s\0' `+shellQuoteAll(files)+` ;;
 esac
 exit 0`)
 }

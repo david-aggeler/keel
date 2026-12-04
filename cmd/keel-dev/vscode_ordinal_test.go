@@ -34,7 +34,7 @@ func TestDiscoveryLabelsCarryNoOrdinalPrefix(t *testing.T) {
 			`{"id":"second","label":"c.10 second lane","description":"second","members":[{"root":"go"}]}`+
 			`]}`+"\n")
 
-	doc, err := buildVSCodeDiscovery(root)
+	doc, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
@@ -88,7 +88,7 @@ func TestAuthoredLaneLabelOrdinalIsDroppedAndReported(t *testing.T) {
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"),
 		`{"version":1,"lanes":[{"id":"legacy","label":"c.10 legacy lane","description":"prose","members":[{"root":"go"}]}]}`+"\n")
 
-	doc, err := buildVSCodeDiscovery(root)
+	doc, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}

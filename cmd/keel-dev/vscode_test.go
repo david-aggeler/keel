@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,7 +74,7 @@ func TestVSCodeHandlersDispatchDiscoveryDesiredStateAndLintRun(t *testing.T) {
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "git", `
 case "$*" in
-  "ls-files") printf '%s\n' "go.mod" "go.sum" "p.go" ;;
+  "ls-files -z") printf '%s\0' "go.mod" "go.sum" "p.go" ;;
 esac
 exit 0`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -211,7 +212,7 @@ func TestDetectLanesProducesFileBackedLaneTree(t *testing.T) {
 	}
 	writeFile(t, root, filepath.Join("exec", "exec_test.go"), "package exec\n\nimport \"testing\"\n\nfunc TestExec(t *testing.T) {}\n")
 
-	before, err := buildVSCodeDiscovery(root)
+	before, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery before detect: %v", err)
 	}
@@ -243,7 +244,7 @@ func TestDetectLanesProducesFileBackedLaneTree(t *testing.T) {
 		}
 	}
 
-	after, err := buildVSCodeDiscovery(root)
+	after, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery after detect: %v", err)
 	}
@@ -300,7 +301,7 @@ func TestKeelTestBridgeLaneProvidersUseBridgeRuntimeRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, root, filepath.Join("exec", "exec_test.go"), "package exec\n\nimport \"testing\"\n\nfunc TestExec(t *testing.T) {}\n")
-	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root})
+	ctx := contextWithVSCodeTestState(root, io.Discard)
 
 	file, err := (keelTestBridge{}).LaneFile(ctx)
 	if err != nil {
@@ -344,7 +345,7 @@ func TestDetectedGateLanesExposeCoversFromFileMembers(t *testing.T) {
 	writeFile(t, root, filepath.Join("vsix", "src", "test", "suite", "extension.test.ts"), "suite('x', () => {});\n")
 	seedDetectedLanes(t, root)
 
-	discovery, err := buildVSCodeDiscovery(root)
+	discovery, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
@@ -519,7 +520,45 @@ func TestVSIXChangelogSignalsDemoWireRemoval(t *testing.T) {
 }
 
 func contextWithVSCodeTestState(root string, protocol io.Writer) context.Context {
-	return withRunStateProtocol(context.Background(), logging.Discard(), nil, root, protocol)
+	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, protocol)
+	state := stateFrom(ctx)
+	state.packages = vscodeTestPackageIndex(root)
+	return bindRunState(ctx, state)
+}
+
+func vscodeTestPackageIndex(root string) *goPackageIndex {
+	var files []string
+	err := filepath.WalkDir(root, func(file string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(root, file)
+		if err != nil {
+			return err
+		}
+		files = append(files, filepath.ToSlash(rel))
+		return nil
+	})
+	index := newGoPackageIndex(context.Background(), logging.Discard(), root)
+	if err != nil {
+		index.err = err
+	} else {
+		index.packages = parseGoTestPackagesFromFiles(root, files)
+	}
+	index.once.Do(func() {})
+	countGoTestPackageScan(root)
+	return index
+}
+
+func buildVSCodeTestDiscovery(root string) (vscode.DiscoveryDocument, error) {
+	return buildVSCodeDiscoveryFrom(root, vscodeTestPackageIndex(root))
+}
+
+func loadVSCodeTestLanesState(root string) (lanesState, error) {
+	return loadLanesStateWith(root, vscodeTestPackageIndex(root))
 }
 
 func dispatchTestBridgeConfigInit(ctx context.Context) error {
@@ -575,7 +614,7 @@ func TestVSCodeDiscoveryAndDesiredStateExposeKeelLaneSet(t *testing.T) {
 	}
 	writeFile(t, root, filepath.Join("log", "logging_test.go"), "package log\n\nimport \"testing\"\n\nfunc TestLog(t *testing.T) {}\n")
 
-	built0, buildErr0 := buildVSCodeDiscovery(root)
+	built0, buildErr0 := buildVSCodeTestDiscovery(root)
 	if buildErr0 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr0)
 	}
@@ -867,7 +906,7 @@ func TestVSCodeDiscoveryRendersFileLanesAndDiagnostics(t *testing.T) {
   ]
 }`)
 
-	built3, buildErr3 := buildVSCodeDiscovery(root)
+	built3, buildErr3 := buildVSCodeTestDiscovery(root)
 	if buildErr3 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr3)
 	}
@@ -1040,6 +1079,8 @@ func TestVSCodeLanesListAndDetect(t *testing.T) {
 	writeFile(t, root, filepath.Join("exec", "exec_test.go"), "package exec\n\nimport \"testing\"\n\nfunc TestExec(t *testing.T) {}\n")
 	lanesPath := filepath.Join(root, ".vscode", "test-lanes.json")
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[{"id":"go-log","label":"edited log","order":"b.40","description":"legacy","members":[{"go":"./log/..."}]},{"id":"manual","label":"manual","order":"b.41","members":[{"go":"./manual/..."}]}]}`+"\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
 	before, err := os.ReadFile(lanesPath)
 	if err != nil {
 		t.Fatal(err)
@@ -1216,7 +1257,7 @@ func TestVSCodeDiscoveryAppendsExactLaneDurationHint(t *testing.T) {
 		`{"version":1,"event":"run_finished","time":"2026-07-12T10:20:09.800Z","run_id":"new","exit_code":1}`,
 	}, "\n")+"\n")
 
-	built5, buildErr5 := buildVSCodeDiscovery(root)
+	built5, buildErr5 := buildVSCodeTestDiscovery(root)
 	if buildErr5 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr5)
 	}
@@ -1300,7 +1341,7 @@ func TestVSCodeDiscoveryOmitsLastRunWithoutAnAttributableStream(t *testing.T) {
 				writeFile(t, root, filepath.Join(".devtools", "vscode-runs", name), body)
 			}
 
-			built, err := buildVSCodeDiscovery(root)
+			built, err := buildVSCodeTestDiscovery(root)
 			if err != nil {
 				t.Fatalf("buildVSCodeDiscovery: %v", err)
 			}
@@ -1347,7 +1388,7 @@ func TestVSCodeDiscoveryEmitsLaneCoversAndVSIXFileItems(t *testing.T) {
   ]
 }`+"\n")
 
-	built6, buildErr6 := buildVSCodeDiscovery(root)
+	built6, buildErr6 := buildVSCodeTestDiscovery(root)
 	if buildErr6 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr6)
 	}
@@ -1419,7 +1460,7 @@ func TestVSCodeCoversAliasesCarryCanonicalLocation(t *testing.T) {
   ]
 }`+"\n")
 
-	built, buildErr := buildVSCodeDiscovery(root)
+	built, buildErr := buildVSCodeTestDiscovery(root)
 	if buildErr != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr)
 	}
@@ -1657,7 +1698,7 @@ func TestVSCodeDiscoveredRunnableVSIXItemsAreAcceptedByRunDispatcher(t *testing.
 	writeFile(t, root, filepath.Join("vsix", "src", "test", "suite", "tree.test.ts"), "suite('y', () => {});\n")
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[]}`+"\n")
 
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
@@ -1710,7 +1751,7 @@ func TestVSCodeLaneEdgeCases(t *testing.T) {
 	}
 
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":2,"lanes":[]}`+"\n")
-	lanes, err := loadLanesState(root)
+	lanes, err := loadVSCodeTestLanesState(root)
 	if err != nil {
 		t.Fatalf("load versioned lanes: %v", err)
 	}
@@ -1719,7 +1760,7 @@ func TestVSCodeLaneEdgeCases(t *testing.T) {
 	}
 
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[{"id":"a","label":"a","order":"b.40","members":[{"lane":"b"}]},{"id":"b","label":"b","order":"b.41","members":[{"lane":"a"}]}]}`+"\n")
-	lanes, err = loadLanesState(root)
+	lanes, err = loadVSCodeTestLanesState(root)
 	if err != nil {
 		t.Fatalf("load cyclic lanes: %v", err)
 	}
@@ -1775,7 +1816,7 @@ func TestVSCodeLaneAdditionalErrorBranches(t *testing.T) {
 	}
 
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), "{")
-	lanes, err := loadLanesState(root)
+	lanes, err := loadVSCodeTestLanesState(root)
 	if err != nil {
 		t.Fatalf("load malformed lanes: %v", err)
 	}
@@ -1792,7 +1833,7 @@ func TestVSCodeLaneAdditionalErrorBranches(t *testing.T) {
 	}
 
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[{"id":"dup","label":"one","order":"b.40","members":[{"root":"go"}]},{"id":"dup","label":"two","order":"b.41","members":[{"root":"go"}]},{"id":"empty","label":"empty","order":"b.42","members":[]},{"id":"root-vsix","label":"vsix","order":"b.43","members":[{"root":"vsix"},{"lane":"vsix-ci"}]}]}`+"\n")
-	lanes, err = loadLanesState(root)
+	lanes, err = loadVSCodeTestLanesState(root)
 	if err != nil {
 		t.Fatalf("load duplicate lanes: %v", err)
 	}
@@ -1928,7 +1969,7 @@ func TestVSCodeSystemGateLanesDiscoverPrepareAndRun(t *testing.T) {
 	writeFile(t, root, "go.sum", "")
 
 	seedDetectedLanes(t, root)
-	built8, buildErr8 := buildVSCodeDiscovery(root)
+	built8, buildErr8 := buildVSCodeTestDiscovery(root)
 	if buildErr8 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr8)
 	}
@@ -2004,11 +2045,12 @@ func TestVSCodeSystemGateLanesDiscoverPrepareAndRun(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-43, keel/requirement-49
+// DHF-TEST: keel/requirement-43, keel/requirement-49, keel/requirement-85 (keel/ac-882)
 func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
 	if err := os.MkdirAll(filepath.Join(root, "log"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2018,8 +2060,12 @@ func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "go", "printf 'discovery must not invoke go subprocesses\\n' >&2\nexit 99")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
 
-	built9, buildErr9 := buildVSCodeDiscovery(root)
+	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, io.Discard)
+	built9, buildErr9 := (keelTestBridge{}).Discover(ctx)
 	if buildErr9 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", buildErr9, calls(t, callsFile))
 	}
@@ -2032,26 +2078,23 @@ func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 		t.Fatalf("discovery JSON: %v\n%s", err, discover.String())
 	}
 
-	want := map[string]struct {
-		parent   string
-		label    string
-		kind     string
-		runnable bool
-	}{
-		"go::root":                      {parent: "keel::frameworks", label: "Go", kind: "root", runnable: true},
-		"go::pkg::log":                  {parent: "go::root", label: "log", kind: "package", runnable: true},
-		"go::file::log/logging_test.go": {parent: "go::pkg::log", label: "logging_test.go", kind: "file", runnable: true},
-		"go::test::log::TestLog":        {parent: "go::file::log/logging_test.go", label: "TestLog", kind: "test", runnable: true},
-		"go::test::log::TestMetrics":    {parent: "go::file::log/logging_test.go", label: "TestMetrics", kind: "test", runnable: true},
+	var gotGoItems []vscode.TestItem
+	for _, item := range doc.Items {
+		if item.Framework == "go" {
+			gotGoItems = append(gotGoItems, item)
+		}
 	}
-	for id, wantItem := range want {
-		item, ok := discoveryItemByID(doc, id)
-		if !ok {
-			t.Fatalf("discovery missing %s in %+v\ncalls:\n%s", id, doc.Items, calls(t, callsFile))
-		}
-		if item.ParentID != wantItem.parent || item.Label != wantItem.label || item.Kind != wantItem.kind || item.Runnable != wantItem.runnable {
-			t.Fatalf("item %s = %+v, want parent=%q label=%q kind=%q runnable=%v", id, item, wantItem.parent, wantItem.label, wantItem.kind, wantItem.runnable)
-		}
+	runProfile := []string{"run"}
+	resources := []string{"go-toolchain", "keel-module-root"}
+	wantGoItems := []vscode.TestItem{
+		{ID: "go::root", ParentID: "keel::frameworks", Label: "Go", Kind: "root", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::pkg::log", ParentID: "go::root", Label: "log", Kind: "package", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::file::log/logging_test.go", ParentID: "go::pkg::log", Label: "logging_test.go", Kind: "file", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::test::log::TestLog", ParentID: "go::file::log/logging_test.go", Label: "TestLog", Kind: "test", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Range: &vscode.Range{StartLine: 4, EndLine: 4, EndColumn: 29}, Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::test::log::TestMetrics", ParentID: "go::file::log/logging_test.go", Label: "TestMetrics", Kind: "test", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Range: &vscode.Range{StartLine: 5, EndLine: 5, EndColumn: 33}, Runnable: true, Profiles: runProfile, RequiredResources: resources},
+	}
+	if !reflect.DeepEqual(gotGoItems, wantGoItems) {
+		t.Fatalf("tracked discovery Go items changed\n got: %+v\nwant: %+v\ncalls:\n%s", gotGoItems, wantGoItems, calls(t, callsFile))
 	}
 	if got := strings.TrimSpace(calls(t, callsFile)); got != "" {
 		t.Fatalf("discovery spawned go subprocesses:\n%s", got)
@@ -2082,7 +2125,7 @@ func TestMetrics(t *testing.T) {}
 	stub(t, bin, callsFile, "go", "printf 'discovery must not invoke go subprocesses\\n' >&2\nexit 99")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	reBuilt0, reBuiltErr0 := buildVSCodeDiscovery(root)
+	reBuilt0, reBuiltErr0 := buildVSCodeTestDiscovery(root)
 	if reBuiltErr0 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", reBuiltErr0, calls(t, callsFile))
 	}
@@ -2180,7 +2223,7 @@ esac
 exit 0`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	built10, buildErr10 := buildVSCodeDiscovery(root)
+	built10, buildErr10 := buildVSCodeTestDiscovery(root)
 	if buildErr10 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", buildErr10, calls(t, callsFile))
 	}
@@ -2232,7 +2275,7 @@ func TestVSCodeDiscoverySkipsInactiveGoFilesAndIgnoredDirs(t *testing.T) {
 	writeFile(t, root, filepath.Join("nested", "go.mod"), "module nested.example\n\ngo 1.25\n")
 	writeFile(t, root, filepath.Join("nested", "nested_test.go"), "package nested\n\nimport \"testing\"\n\nfunc TestNested(t *testing.T) {}\n")
 
-	built11, buildErr11 := buildVSCodeDiscovery(root)
+	built11, buildErr11 := buildVSCodeTestDiscovery(root)
 	if buildErr11 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr11)
 	}
@@ -2277,7 +2320,7 @@ func TestVSCodeDiscoveryReportsGoParseErrorsAsDiagnosticFileItems(t *testing.T) 
 	stub(t, bin, callsFile, "go", "printf 'discovery must not invoke go subprocesses\\n' >&2\nexit 99")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	reBuilt1, reBuiltErr1 := buildVSCodeDiscovery(root)
+	reBuilt1, reBuiltErr1 := buildVSCodeTestDiscovery(root)
 	if reBuiltErr1 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", reBuiltErr1, calls(t, callsFile))
 	}
@@ -2318,7 +2361,7 @@ func TestVSCodeDiscoveryReportsPackageParseErrorsAsDiagnosticFileItems(t *testin
 	writeFile(t, root, filepath.Join("broken", "broken.go"), "package broken\n\nfunc Broken(\n")
 	writeFile(t, root, filepath.Join("broken", "ok_test.go"), "package broken\n\nimport \"testing\"\n\nfunc TestOK(t *testing.T) {}\n")
 
-	built12, buildErr12 := buildVSCodeDiscovery(root)
+	built12, buildErr12 := buildVSCodeTestDiscovery(root)
 	if buildErr12 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr12)
 	}
@@ -2715,12 +2758,20 @@ func TestVSCodeRunGoRootSelectionSettlesEveryStartedIDExactlyOnce(t *testing.T) 
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
+	mkdirAllFixture(t, root, "log", "vscode")
+	writeFile(t, root, "log/log_test.go", "package log\n\nimport \"testing\"\n\nfunc TestLog(t *testing.T) {}\n")
+	writeFile(t, root, "vscode/helpers_test.go", "package vscode\n\nimport \"testing\"\n\nfunc TestHelpers(t *testing.T) {}\n")
 
 	bin := t.TempDir()
 	callsFile := filepath.Join(bin, "calls.log")
+	stub(t, bin, callsFile, "git", `
+case "$*" in
+  "ls-files -z") printf '%s\0' "go.mod" "go.sum" "log/log_test.go" "vscode/helpers_test.go" ;;
+esac
+exit 0`)
 	stub(t, bin, callsFile, "go", `
-case "$1 $2" in
-  "test ./...")
+case "$*" in
+  "test ./log ./vscode -json")
     printf '{"Action":"run","Package":"github.com/david-aggeler/keel/log","Test":"TestLog"}\n'
     printf '{"Action":"pass","Package":"github.com/david-aggeler/keel/log","Test":"TestLog","Elapsed":0.01}\n'
     printf '{"Action":"pass","Package":"github.com/david-aggeler/keel/log","Elapsed":0.02}\n'
@@ -2993,7 +3044,7 @@ func TestVSCodeDiscoveryDoesNotRequireGoToolchain(t *testing.T) {
 	stub(t, bin, callsFile, "go", "printf 'go subprocess should not run during discovery\\n' >&2\nexit 7")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	if _, err := buildVSCodeDiscovery(root); err != nil {
+	if _, err := buildVSCodeTestDiscovery(root); err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", err, calls(t, callsFile))
 	}
 	if got := strings.TrimSpace(calls(t, callsFile)); got != "" {
@@ -3009,7 +3060,7 @@ func TestVSCodeCoverageLaneEmitsPersistedCoverageArtifact(t *testing.T) {
 	writeFile(t, root, "main_test.go", "package p\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) {}\n")
 	seedDetectedLanes(t, root)
 
-	built15, buildErr15 := buildVSCodeDiscovery(root)
+	built15, buildErr15 := buildVSCodeTestDiscovery(root)
 	if buildErr15 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", buildErr15)
 	}
@@ -3590,7 +3641,7 @@ func TestVSCodeVSIXGateReadinessRequiresCompleteToolchain(t *testing.T) {
 	}
 
 	seedDetectedLanes(t, root)
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
@@ -3770,7 +3821,7 @@ func TestExcluded(t *testing.T) {}
 	}
 	writeFile(t, root, filepath.Join("pkg", "testdata", "ignored_test.go"), "package testdata\n\nimport \"testing\"\n\nfunc TestIgnored(t *testing.T) {}\n")
 
-	packages, err := parseGoTestPackages(root)
+	packages, err := vscodeTestPackageIndex(root).load(root)
 	if err != nil {
 		t.Fatalf("parseGoTestPackages: %v", err)
 	}
@@ -3847,7 +3898,10 @@ func TestVSCodeRunKeepsStdoutProtocolAndConsoleOnStderr(t *testing.T) {
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
 	t.Chdir(root)
-	t.Setenv("PATH", t.TempDir())
+	bin := t.TempDir()
+	callsFile := filepath.Join(bin, "calls.log")
+	stubTrackedGoFiles(t, bin, callsFile, "go.mod", "go.sum")
+	t.Setenv("PATH", bin)
 
 	stdout, stderr := captureProcessStreams(t, func() {
 		if code := run([]string{"--no-header", "-v", "test-bridge", "run", "--id", "keel::lane::test-fast"}); code == 0 {
@@ -3981,7 +4035,7 @@ func TestVSCodeDiscoveryEmitsVSIXTestItemsFromStaticScan(t *testing.T) {
 		"});\n")
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[]}`+"\n")
 
-	built, err := buildVSCodeDiscovery(root)
+	built, err := buildVSCodeTestDiscovery(root)
 	if err != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v", err)
 	}
