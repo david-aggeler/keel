@@ -105,8 +105,11 @@ type Event struct {
 //
 // DHF-REQ: keel/requirement-135
 type Denial struct {
-	ToolName  string          `json:"tool_name"`
-	ToolUseID string          `json:"tool_use_id"`
+	// ToolName is the claude tool whose invocation was denied.
+	ToolName string `json:"tool_name"`
+	// ToolUseID correlates the denial with the tool-use event in the stream.
+	ToolUseID string `json:"tool_use_id"`
+	// ToolInput is the verbatim JSON value claude supplied for the tool input.
 	ToolInput json.RawMessage `json:"tool_input"`
 }
 
