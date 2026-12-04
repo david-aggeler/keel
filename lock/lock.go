@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -68,9 +67,11 @@ type Handle struct {
 	runID    string
 	file     *os.File
 	once     sync.Once
-	released atomic.Bool
+	released bool
 	relErr   error
 }
+
+var handleStateMu sync.Mutex
 
 // Release releases an owning handle. It is safe to call more than once.
 func (h *Handle) Release() error {
@@ -78,7 +79,9 @@ func (h *Handle) Release() error {
 		return nil
 	}
 	h.once.Do(func() {
-		h.released.Store(true)
+		handleStateMu.Lock()
+		defer handleStateMu.Unlock()
+		h.released = true
 		if h.file != nil {
 			h.relErr = h.file.Close()
 		}
@@ -134,9 +137,11 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 // RenderToken renders owning handles for use as the value of Options.TokenEnv
 // in a child process. Handles without a run ID are omitted.
 func RenderToken(handles ...*Handle) string {
+	handleStateMu.Lock()
+	defer handleStateMu.Unlock()
 	entries := make([]tokenEntry, 0, len(handles))
 	for _, handle := range handles {
-		if handle != nil && handle.file != nil && !handle.released.Load() && handle.name != "" && handle.runID != "" {
+		if handle != nil && handle.file != nil && !handle.released && handle.name != "" && handle.runID != "" {
 			entries = append(entries, tokenEntry{Name: handle.name, RunID: handle.runID})
 		}
 	}
@@ -254,14 +259,35 @@ func reportHolderWriteFailure(options Options, name string, err error) {
 	if options.Logger == nil {
 		return
 	}
-	// Holder publication is diagnostic. A caller-controlled handler must not
-	// delay returning the acquired handle or retain its flock indefinitely.
-	go options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
+	dispatchDiagnostic(func() {
+		options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
+	})
 }
 
 type waitReporter struct {
-	requests chan struct{}
-	done     chan struct{}
+	options Options
+	name    string
+	done    chan struct{}
+	once    sync.Once
+}
+
+const diagnosticQueueSize = 1
+
+var diagnosticQueue = make(chan func(), diagnosticQueueSize)
+
+func init() {
+	go func() {
+		for diagnostic := range diagnosticQueue {
+			diagnostic()
+		}
+	}()
+}
+
+func dispatchDiagnostic(diagnostic func()) {
+	select {
+	case diagnosticQueue <- diagnostic:
+	default:
+	}
 }
 
 func newWaitReporter(options Options, name string) *waitReporter {
@@ -269,19 +295,10 @@ func newWaitReporter(options Options, name string) *waitReporter {
 		return nil
 	}
 	reporter := &waitReporter{
-		requests: make(chan struct{}, 1),
-		done:     make(chan struct{}),
+		options: options,
+		name:    name,
+		done:    make(chan struct{}),
 	}
-	go func() {
-		for {
-			select {
-			case <-reporter.done:
-				return
-			case <-reporter.requests:
-				reportWait(options, name)
-			}
-		}
-	}()
 	return reporter
 }
 
@@ -289,14 +306,18 @@ func (r *waitReporter) report() {
 	if r == nil {
 		return
 	}
-	select {
-	case r.requests <- struct{}{}:
-	default:
-	}
+	dispatchDiagnostic(func() {
+		select {
+		case <-r.done:
+			return
+		default:
+			reportWait(r.options, r.name)
+		}
+	})
 }
 
 func (r *waitReporter) stop() {
 	if r != nil {
-		close(r.done)
+		r.once.Do(func() { close(r.done) })
 	}
 }

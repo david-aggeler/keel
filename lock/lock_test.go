@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -146,6 +147,45 @@ func TestBlockingReportHandlerDoesNotExtendMaxWait(t *testing.T) {
 		close(handler.release)
 		<-result
 		t.Fatal("blocking report handler prevented max-wait return")
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-776)
+func TestQueuedWaitReportIsDiscardedAfterAcquisition(t *testing.T) {
+	dir := t.TempDir()
+	holder := startHolderHelper(t, dir, "a", lock.Exclusive)
+	handler := &countingBlockingHandler{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	opts := optionsWithHolder(dir, time.Second, lock.Holder{PID: os.Getpid(), RunID: "waiter-run"})
+	opts.ReportInterval = 10 * time.Millisecond
+	opts.Logger = slog.New(handler)
+	result := make(chan helperResult, 1)
+	go func() {
+		handle, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+		result <- helperResult{handle: handle, err: err}
+	}()
+
+	select {
+	case <-handler.started:
+	case <-time.After(time.Second):
+		t.Fatal("wait report handler was not called")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if err := holder.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = holder.Wait()
+	acquired := <-result
+	if acquired.err != nil {
+		t.Fatal(acquired.err)
+	}
+	t.Cleanup(func() { _ = acquired.handle.Release() })
+	close(handler.release)
+	time.Sleep(50 * time.Millisecond)
+	if got := handler.calls.Load(); got != 1 {
+		t.Fatalf("wait reports after acquisition = %d, want only the in-flight report", got)
 	}
 }
 
@@ -306,6 +346,30 @@ func TestReleasedHandleDoesNotRenderChildAuthorization(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-779)
+func TestConcurrentReleaseAndRenderTokenAreRaceFree(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 100; i++ {
+		handle, err := lock.Acquire(context.Background(), optionsWithHolder(dir, time.Second, lock.Holder{RunID: "parent-run"}), "a", lock.Exclusive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		released := make(chan struct{})
+		go func() {
+			<-start
+			_ = handle.Release()
+			close(released)
+		}()
+		close(start)
+		_ = lock.RenderToken(handle)
+		<-released
+		if token := lock.RenderToken(handle); token != "" {
+			t.Fatalf("iteration %d: released handle rendered token %q", i, token)
+		}
+	}
+}
+
 // DHF-TEST: keel/requirement-180 (keel/ac-780)
 func TestHolderSidecarIsDiagnosticAndAtomicallyReplaced(t *testing.T) {
 	dir := t.TempDir()
@@ -438,6 +502,39 @@ func TestBlockingSidecarFailureHandlerDoesNotRetainAcquiredLock(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-780)
+func TestBlockedDiagnosticHandlerHasBoundedWorkers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "a.holder.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handler := &countingBlockingHandler{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	opts := testOptions(dir, time.Second)
+	opts.Logger = slog.New(handler)
+	for i := 0; i < 20; i++ {
+		handle, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := handle.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	select {
+	case <-handler.started:
+	case <-time.After(time.Second):
+		t.Fatal("diagnostic handler was not called")
+	}
+	time.Sleep(50 * time.Millisecond)
+	if got := handler.calls.Load(); got != 1 {
+		t.Fatalf("concurrent blocked diagnostic workers = %d, want 1", got)
+	}
+	close(handler.release)
+}
+
 func TestLockHelperProcess(t *testing.T) {
 	if os.Getenv("KEEL_LOCK_HELPER") != "1" {
 		return
@@ -551,10 +648,27 @@ type blockingHandler struct {
 	once    sync.Once
 }
 
+type countingBlockingHandler struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	calls   atomic.Int32
+}
+
 func (h *blockingHandler) Enabled(context.Context, slog.Level) bool { return true }
 func (h *blockingHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
 func (h *blockingHandler) WithGroup(string) slog.Handler            { return h }
 func (h *blockingHandler) Handle(context.Context, slog.Record) error {
+	h.once.Do(func() { close(h.started) })
+	<-h.release
+	return nil
+}
+
+func (h *countingBlockingHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *countingBlockingHandler) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *countingBlockingHandler) WithGroup(string) slog.Handler            { return h }
+func (h *countingBlockingHandler) Handle(context.Context, slog.Record) error {
+	h.calls.Add(1)
 	h.once.Do(func() { close(h.started) })
 	<-h.release
 	return nil
