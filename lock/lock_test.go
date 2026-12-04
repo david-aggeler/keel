@@ -385,6 +385,59 @@ func TestHolderSidecarWriteFailureDoesNotDenyAcquisition(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-780)
+func TestBlockingSidecarFailureHandlerDoesNotRetainAcquiredLock(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "a.holder.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handler := &blockingHandler{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	opts := testOptions(dir, time.Second)
+	opts.Logger = slog.New(handler)
+	result := make(chan helperResult, 1)
+	go func() {
+		handle, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+		result <- helperResult{handle: handle, err: err}
+	}()
+
+	select {
+	case <-handler.started:
+	case <-time.After(time.Second):
+		close(handler.release)
+		t.Fatal("sidecar failure handler was not called")
+	}
+	select {
+	case acquired := <-result:
+		if acquired.err != nil {
+			close(handler.release)
+			t.Fatalf("diagnostic sidecar failure denied lock: %v", acquired.err)
+		}
+		if err := acquired.handle.Release(); err != nil {
+			close(handler.release)
+			t.Fatal(err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		close(handler.release)
+		acquired := <-result
+		if acquired.handle != nil {
+			_ = acquired.handle.Release()
+		}
+		t.Fatal("blocking sidecar failure handler prevented Acquire from returning")
+	}
+
+	probe, err := lock.Acquire(context.Background(), testOptions(dir, time.Second), "a", lock.Exclusive)
+	close(handler.release)
+	if err != nil {
+		t.Fatalf("blocking sidecar failure handler retained lock: %v", err)
+	}
+	if err := probe.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLockHelperProcess(t *testing.T) {
 	if os.Getenv("KEEL_LOCK_HELPER") != "1" {
 		return
@@ -476,6 +529,7 @@ func startHolderHelper(t *testing.T, dir, name string, mode lock.Mode) *exec.Cmd
 
 type helperResult struct {
 	output []byte
+	handle *lock.Handle
 	err    error
 }
 

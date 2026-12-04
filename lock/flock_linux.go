@@ -54,9 +54,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		err = syscall.Flock(int(file.Fd()), operation)
 		if err == nil {
 			if err := writeHolder(options, name); err != nil {
-				if options.Logger != nil {
-					options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
-				}
+				reportHolderWriteFailure(options, name, err)
 			}
 			return &Handle{name: name, runID: options.Holder.RunID, file: file}, nil
 		}

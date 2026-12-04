@@ -250,6 +250,15 @@ func reportWait(options Options, name string) {
 	)
 }
 
+func reportHolderWriteFailure(options Options, name string, err error) {
+	if options.Logger == nil {
+		return
+	}
+	// Holder publication is diagnostic. A caller-controlled handler must not
+	// delay returning the acquired handle or retain its flock indefinitely.
+	go options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
+}
+
 type waitReporter struct {
 	requests chan struct{}
 	done     chan struct{}
