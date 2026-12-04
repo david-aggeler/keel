@@ -99,8 +99,22 @@ type Event struct {
 	Raw json.RawMessage
 }
 
-// Result is a completed claude -p run: the terminal result event's fields, the
-// child's exit code, and the full decoded event stream behind them.
+// Denial is one action claude reports it could not get permission to execute.
+// ToolInput preserves the wire JSON so callers can inspect CLI-specific input
+// without this adapter guessing its schema.
+//
+// DHF-REQ: keel/requirement-135
+type Denial struct {
+	// ToolName is the claude tool whose invocation was denied.
+	ToolName string `json:"tool_name"`
+	// ToolUseID correlates the denial with the tool-use event in the stream.
+	ToolUseID string `json:"tool_use_id"`
+	// ToolInput is the verbatim JSON value claude supplied for the tool input.
+	ToolInput json.RawMessage `json:"tool_input"`
+}
+
+// Result is a completed claude -p run: the terminal result event's fields and
+// permission denials, the child's exit code, and the full decoded event stream.
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-134
 type Result struct {
@@ -111,6 +125,7 @@ type Result struct {
 	CostUSD    float64         // total_cost_usd
 	Usage      Usage           // token accounting
 	Raw        json.RawMessage // the verbatim result event for anything not surfaced
+	Denials    []Denial        // actions claude could not get permission to execute
 	// ExitCode is the child's process exit status (-1 if it never produced one).
 	ExitCode int
 	// Events is every decoded event, in arrival order.
@@ -131,22 +146,22 @@ type Result struct {
 // resultEvent is the wire shape of the final JSON object emitted by
 // `claude -p --output-format stream-json --verbose`.
 type resultEvent struct {
-	Type       string  `json:"type"`
-	IsError    bool    `json:"is_error"`
-	Result     string  `json:"result"`
-	NumTurns   int     `json:"num_turns"`
-	DurationMS int64   `json:"duration_ms"`
-	CostUSD    float64 `json:"total_cost_usd"`
-	Usage      Usage   `json:"usage"`
+	Type              string   `json:"type"`
+	IsError           bool     `json:"is_error"`
+	Result            string   `json:"result"`
+	NumTurns          int      `json:"num_turns"`
+	DurationMS        int64    `json:"duration_ms"`
+	CostUSD           float64  `json:"total_cost_usd"`
+	Usage             Usage    `json:"usage"`
+	PermissionDenials []Denial `json:"permission_denials"`
 }
 
 // Run executes one claude -p call and returns the parsed result.
 //
 // The outcome is not decided here: Run supplies the shared contract in
-// [procexec.DecideCLIOutcome] with claude's two per-CLI facts — the child's
-// exit code and the terminal result event's is_error flag — and reports what it
-// returns. A non-zero exit OR an is_error result therefore fails the run, and
-// neither fact can mask the other.
+// [procexec.DecideCLIOutcome] with claude's per-CLI facts — the child's exit
+// code, the terminal result event's is_error flag, and its denied-action count
+// — and reports what it returns. No failing fact can mask another.
 //
 // A failed run whose stream carried a decodable result event returns the Result
 // alongside the error, so callers can still inspect the metrics. A failure with
@@ -262,6 +277,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		CostUSD:    ev.CostUSD,
 		Usage:      ev.Usage,
 		Raw:        json.RawMessage(append([]byte(nil), out...)),
+		Denials:    ev.PermissionDenials,
 		ExitCode:   exitCode,
 		Events:     stdout.Events(),
 		Limit:      limit,
@@ -269,11 +285,11 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	res.Final = terminalEvent(res.Events)
 
 	// The success-or-failure decision belongs to keel/exec, not here: this
-	// adapter only supplies claude's two per-CLI facts and reports the verdict.
+	// adapter only supplies claude's per-CLI facts and reports the verdict.
 	// The Result travels with the error so a failed run stays inspectable.
 	//
 	// DHF-REQ: keel/requirement-134
-	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError); outcome.Failed {
+	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError, len(ev.PermissionDenials)); outcome.Failed {
 		return res, attributeQuota(fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
 			bin, outcome.Reason, bytes.TrimSpace(stderr.Bytes())), res.Limit)
 	}

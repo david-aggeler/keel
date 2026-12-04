@@ -108,10 +108,9 @@ type Request struct {
 // Run executes one `codex exec --json` call, streaming events as they arrive.
 //
 // The outcome is not decided here: Run supplies the shared contract in
-// [procexec.DecideCLIOutcome] with codex's two per-CLI facts — the child's exit
-// code and the terminal event's own verdict — and reports what it returns. A
-// non-zero exit OR a terminal event reporting failure therefore fails the run,
-// and neither fact can mask the other.
+// [procexec.DecideCLIOutcome] with codex's per-CLI facts — the child's exit
+// code, the terminal event's own verdict, and zero denied actions because codex
+// has no verified denial signal — and reports what it returns.
 //
 // A failed run whose stream was decodable returns the Result alongside the
 // error, so callers can still inspect ExitCode and the events. A failure with
@@ -206,12 +205,12 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 			scanErr, strings.TrimSpace(processResult.Stderr))
 	}
 	// The success-or-failure decision belongs to keel/exec, not here: this
-	// adapter only supplies codex's two per-CLI facts and reports the verdict.
+	// adapter only supplies codex's per-CLI facts and reports the verdict.
 	// A decodable stream is handed back with the error so a failed run stays
 	// inspectable; with no events there is nothing to hand back.
 	//
 	// DHF-REQ: keel/requirement-134
-	if outcome := procexec.DecideCLIOutcome(res.ExitCode, terminalEventFailed(res.Final)); outcome.Failed {
+	if outcome := procexec.DecideCLIOutcome(res.ExitCode, terminalEventFailed(res.Final), 0); outcome.Failed {
 		err := attributeQuota(fmt.Errorf("keel/exec/codex: %s %s — stderr: %s",
 			bin, outcome.Reason, strings.TrimSpace(processResult.Stderr)), res.Limit)
 		if len(res.Events) == 0 {

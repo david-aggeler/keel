@@ -17,6 +17,66 @@ var successStream = strings.Join([]string{
 	`{"type":"result","is_error":false,"result":"done","num_turns":2,"duration_ms":3456,"total_cost_usd":0.0042,"usage":{"input_tokens":5,"output_tokens":7}}`,
 }, "\n")
 
+// TestRun_PermissionDenialFailsAndStaysInspectable proves a denied action is
+// both an outcome fact and typed diagnostic data on the returned Result.
+//
+// DHF-TEST: keel/requirement-135
+func TestRun_PermissionDenialFailsAndStaysInspectable(t *testing.T) {
+	stub := writeStub(t, `{"type":"result","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{"command":"touch probe.txt"}}]}`, 0)
+
+	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	if err == nil || !strings.Contains(err.Error(), "1 denied action") {
+		t.Fatalf("Run err = %v, want denied-action failure", err)
+	}
+	if res == nil || len(res.Denials) != 1 {
+		t.Fatalf("Result = %+v, want one denial", res)
+	}
+	denial := res.Denials[0]
+	if denial.ToolName != "Bash" || denial.ToolUseID != "tool-use-123" {
+		t.Errorf("Denial = %+v, want Bash/tool-use-123", denial)
+	}
+	if string(denial.ToolInput) != `{"command":"touch probe.txt"}` {
+		t.Errorf("ToolInput = %s, want verbatim stub object", denial.ToolInput)
+	}
+}
+
+// TestRun_EmptyOrAbsentPermissionDenialsSucceeds proves both clean wire shapes
+// count as zero denied actions.
+//
+// DHF-TEST: keel/requirement-135
+func TestRun_EmptyOrAbsentPermissionDenialsSucceeds(t *testing.T) {
+	for name, result := range map[string]string{
+		"empty":  `{"type":"result","is_error":false,"result":"done","permission_denials":[]}`,
+		"absent": `{"type":"result","is_error":false,"result":"done"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := Run(context.Background(), Request{Prompt: "x", Bin: writeStub(t, result, 0)})
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			if len(res.Denials) != 0 {
+				t.Fatalf("Denials = %+v, want none", res.Denials)
+			}
+		})
+	}
+}
+
+// TestRun_PermissionDenialAndResultFailureReportBothFacts proves neither
+// terminal fact masks the other.
+//
+// DHF-TEST: keel/requirement-135
+func TestRun_PermissionDenialAndResultFailureReportBothFacts(t *testing.T) {
+	stub := writeStub(t, `{"type":"result","is_error":true,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{}}]}`, 0)
+
+	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	if err == nil || !strings.Contains(err.Error(), "terminal event reported failure") || !strings.Contains(err.Error(), "1 denied action") {
+		t.Fatalf("Run err = %v, want terminal-event and denied-action failures", err)
+	}
+	if res == nil || !res.IsError || len(res.Denials) != 1 {
+		t.Fatalf("Result = %+v, want IsError and one denial", res)
+	}
+}
+
 // TestRun_NonZeroExitFailsTheRunDespiteASuccessfulResultEvent proves the shared
 // outcome contract's exit-code clause reaches exec/claude: the adapter used to
 // discard the wait error outright, so a child that emitted a clean result event
