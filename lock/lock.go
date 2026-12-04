@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -63,11 +64,12 @@ func (e *WaitTimeoutError) Error() string {
 // Handle represents an acquired lock. Release closes an owning handle's file
 // descriptor. A token-reentered handle is non-owning, so Release is a no-op.
 type Handle struct {
-	name   string
-	runID  string
-	file   *os.File
-	once   sync.Once
-	relErr error
+	name     string
+	runID    string
+	file     *os.File
+	once     sync.Once
+	released atomic.Bool
+	relErr   error
 }
 
 // Release releases an owning handle. It is safe to call more than once.
@@ -76,6 +78,7 @@ func (h *Handle) Release() error {
 		return nil
 	}
 	h.once.Do(func() {
+		h.released.Store(true)
 		if h.file != nil {
 			h.relErr = h.file.Close()
 		}
@@ -97,6 +100,17 @@ func Acquire(ctx context.Context, options Options, name string, mode Mode) (*Han
 // AcquireSet obtains requests in caller order. If any acquisition fails, every
 // handle already acquired by this call is released before the error returns.
 func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Handle, error) {
+	names := make(map[string]struct{}, len(requests))
+	for _, request := range requests {
+		if err := validate(options, request.Name, request.Mode); err != nil {
+			return nil, err
+		}
+		if _, duplicate := names[request.Name]; duplicate {
+			return nil, fmt.Errorf("keel/lock: duplicate lock name %q in set", request.Name)
+		}
+		names[request.Name] = struct{}{}
+	}
+
 	handles := make([]*Handle, 0, len(requests))
 	for _, request := range requests {
 		handle, err := Acquire(ctx, options, request.Name, request.Mode)
@@ -119,7 +133,7 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 func RenderToken(handles ...*Handle) string {
 	entries := make([]tokenEntry, 0, len(handles))
 	for _, handle := range handles {
-		if handle != nil && handle.name != "" && handle.runID != "" {
+		if handle != nil && handle.file != nil && !handle.released.Load() && handle.name != "" && handle.runID != "" {
 			entries = append(entries, tokenEntry{Name: handle.name, RunID: handle.runID})
 		}
 	}

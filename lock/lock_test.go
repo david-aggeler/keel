@@ -163,6 +163,30 @@ func TestAcquireSetReleasesEarlierLocksOnFailure(t *testing.T) {
 	_ = probe.Release()
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-778)
+func TestAcquireSetRejectsDuplicateNamesWithoutRetainingLock(t *testing.T) {
+	dir := t.TempDir()
+	started := time.Now()
+	handles, err := lock.AcquireSet(context.Background(), testOptions(dir, 200*time.Millisecond), []lock.Request{
+		{Name: "a", Mode: lock.Exclusive},
+		{Name: "a", Mode: lock.Exclusive},
+	})
+	if err == nil {
+		for _, handle := range handles {
+			_ = handle.Release()
+		}
+		t.Fatal("duplicate set acquisition succeeded")
+	}
+	if elapsed := time.Since(started); elapsed >= 100*time.Millisecond {
+		t.Fatalf("duplicate set rejection took %s, want less than 100ms", elapsed)
+	}
+	probe, err := lock.Acquire(context.Background(), testOptions(dir, time.Second), "a", lock.Exclusive)
+	if err != nil {
+		t.Fatalf("duplicate set retained lock a: %v", err)
+	}
+	_ = probe.Release()
+}
+
 // DHF-TEST: keel/requirement-180 (keel/ac-779)
 func TestMatchingInheritedTokenReturnsNonOwningHandle(t *testing.T) {
 	dir := t.TempDir()
@@ -211,6 +235,32 @@ func TestRenderedTokenDoesNotAuthorizeAnotherValidLockName(t *testing.T) {
 	output, err := runAcquireHelper(t, dir, "b", "parent-run", lock.RenderToken(parent), 200*time.Millisecond)
 	if err != nil || !strings.HasPrefix(string(output), "timeout\n") {
 		t.Fatalf("delimiter-containing token result = %v, %q", err, output)
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-779)
+func TestReleasedHandleDoesNotRenderChildAuthorization(t *testing.T) {
+	dir := t.TempDir()
+	parentOptions := optionsWithHolder(dir, time.Second, lock.Holder{PID: os.Getpid(), RunID: "parent-run"})
+	parent, err := lock.Acquire(context.Background(), parentOptions, "a", lock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := parent.Release(); err != nil {
+		t.Fatal(err)
+	}
+	token := lock.RenderToken(parent)
+
+	blockerOptions := optionsWithHolder(dir, time.Second, lock.Holder{PID: os.Getpid(), RunID: "blocker-run"})
+	blocker, err := lock.Acquire(context.Background(), blockerOptions, "a", lock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = blocker.Release() })
+
+	output, err := runAcquireHelper(t, dir, "a", "parent-run", token, 200*time.Millisecond)
+	if err != nil || !strings.HasPrefix(string(output), "timeout\n") {
+		t.Fatalf("released-handle child result = %v, %q; token = %q", err, output, token)
 	}
 }
 
