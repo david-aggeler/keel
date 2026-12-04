@@ -86,6 +86,90 @@ func TestVSCodeCoverageLaneIgnoresGitignoredPackages(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-85 (keel/ac-876)
+func TestVSCodeTestFastLaneIgnoresGitignoredPackages(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	root := t.TempDir()
+	mkdirAllFixture(t, root, "tracked", "scratchpad/broken")
+	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
+	writeFile(t, root, ".gitignore", "scratchpad/\n")
+	writeFile(t, root, "tracked/tracked.go", "package tracked\n\nfunc One() int { return 1 }\n")
+	writeFile(t, root, "tracked/tracked_test.go", "package tracked\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { if One() != 1 { t.Fatal(\"One\") } }\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
+	logger, capture := testLogger("keel-dev")
+	baselineCode, baselineErr := runVSCodeLane(context.Background(), logger, root, vscodeLaneTestFast, "run-baseline", 1<<20, nil)
+	if baselineErr != nil || baselineCode != 0 {
+		t.Fatalf("test-fast baseline = code %d err %v", baselineCode, baselineErr)
+	}
+
+	writeFile(t, root, "scratchpad/broken/broken.go", "package broken\n\nfunc Broken(\n")
+	status := exec.Command("git", "status", "--porcelain")
+	status.Dir = root
+	statusOut, err := status.CombinedOutput()
+	if err != nil || len(statusOut) != 0 {
+		t.Fatalf("fixture tracked tree is not clean after adding ignored package: err=%v output=%s", err, statusOut)
+	}
+	code, err := runVSCodeLane(context.Background(), logger, root, vscodeLaneTestFast, "run-ignored", 1<<20, nil)
+	if code != baselineCode || (err != nil) != (baselineErr != nil) {
+		t.Fatalf("test-fast with ignored broken package = code %d err %v, want baseline code %d err %v", code, err, baselineCode, baselineErr)
+	}
+	if output := capture.buf.String(); strings.Contains(output, "scratchpad/broken") || strings.Contains(output, "example.com/fixture/scratchpad/broken") {
+		t.Fatalf("test-fast output names ignored package: %s", output)
+	}
+}
+
+// DHF-TEST: keel/requirement-85 (keel/ac-877, keel/ac-879)
+func TestVSCodeTestFastLaneUsesTrackedNonExcludedPackages(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+	root := t.TempDir()
+	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
+	mkdirAllFixture(t, root, "alpha", "tracked", "excluded")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
+	writeFile(t, root, "alpha/alpha.go", "package alpha\n")
+	writeFile(t, root, "tracked/tracked.go", "package tracked\n")
+	writeFile(t, root, "excluded/excluded.go", "package excluded\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
+
+	bin := t.TempDir()
+	callsFile := filepath.Join(bin, "calls.log")
+	stub(t, bin, callsFile, "go", "exit 0")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if code, err := runVSCodeLane(context.Background(), logging.Discard(), root, vscodeLaneTestFast, "run-scope", 1<<20, nil); err != nil || code != 0 {
+		t.Fatalf("test-fast lane = code %d err %v, want success", code, err)
+	}
+	got := calls(t, callsFile)
+	if want := "go test ./alpha ./tracked\n"; got != want {
+		t.Fatalf("test-fast lane calls = %q, want complete argv %q", got, want)
+	}
+}
+
+// DHF-TEST: keel/requirement-85 (keel/ac-877)
+func TestVSCodeTestFastLaneFailsWithoutRecursiveFallbackWhenPackageSelectionFails(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
+	bin := t.TempDir()
+	callsFile := filepath.Join(bin, "calls.log")
+	stub(t, bin, callsFile, "git", "exit 23")
+	stub(t, bin, callsFile, "go", "exit 0")
+	t.Setenv("PATH", bin)
+
+	code, err := runVSCodeLane(context.Background(), logging.Discard(), root, vscodeLaneTestFast, "run-selection-error", 1<<20, nil)
+	if err == nil || code != 1 {
+		t.Fatalf("test-fast package selection failure = code %d err %v, want code 1 and error", code, err)
+	}
+	if got := calls(t, callsFile); strings.Contains(got, "go test") || strings.Contains(got, "./...") {
+		t.Fatalf("test-fast package selection failure fell back to recursive go test: %s", got)
+	}
+}
+
 // TestTrackedGoPackagesMatchesToolchainEnumerationOnTheRealTree guards the
 // opposite failure: a selector that silently drops tracked packages shrinks
 // the coverage denominator and raises the total. On the real checkout the
@@ -125,5 +209,16 @@ func TestTrackedGoPackagesMatchesToolchainEnumerationOnTheRealTree(t *testing.T)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tracked packages differ from go list ./... minus ignored dirs\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// mkdirAllFixture creates fixture directories under root; writeFile does not
+// create parents.
+func mkdirAllFixture(t *testing.T, root string, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

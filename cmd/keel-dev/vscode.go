@@ -1869,11 +1869,16 @@ func runVSCodeLane(ctx context.Context, logger *slog.Logger, root, laneID, runID
 		if err := runLint(root, files); err != nil {
 			return 1, err
 		}
+	// DHF-REQ: keel/requirement-85 (keel/ac-876, keel/ac-877, keel/ac-879)
 	case vscodeLaneTestFast:
 		if logger == nil {
 			logger = vscodeDiscardLogger()
 		}
-		if err := runStep(ctx, logger, root, step{name: "vscode:test-fast", program: "go", args: []string{"test", "./..."}, maxOutputBytes: maxOutputBytes}); err != nil {
+		packages, err := trackedGoPackages(ctx, logger, root)
+		if err != nil {
+			return 1, err
+		}
+		if err := runStep(ctx, logger, root, step{name: "vscode:test-fast", program: "go", args: append([]string{"test"}, packages...), maxOutputBytes: maxOutputBytes}); err != nil {
 			return gateExitCode(err), err
 		}
 	case vscodeLaneTestCoverage:
