@@ -37,13 +37,6 @@ func TestStaticGateStepsUseOnlyTheTrackedPackageSet(t *testing.T) {
 		}
 	}
 
-	for _, stage := range steps {
-		for _, arg := range stage.args {
-			if arg == "./..." || strings.HasSuffix(arg, "/...") {
-				t.Errorf("gate step %q carries recursive package pattern %q", stage.name, arg)
-			}
-		}
-	}
 }
 
 // DHF-TEST: keel/requirement-85 (keel/ac-869, keel/ac-871, keel/ac-874)

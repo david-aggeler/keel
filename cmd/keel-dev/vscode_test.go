@@ -3803,12 +3803,14 @@ func TestExcluded(t *testing.T) {}
 	}
 }
 
-// DHF-TEST: keel/requirement-11, keel/requirement-48, keel/requirement-65
+// DHF-TEST: keel/requirement-11, keel/requirement-48, keel/requirement-65, keel/requirement-85 (keel/ac-877)
 func TestRunVSCodeLaneDirectDispatcherBranches(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
 	writeFile(t, root, "root_test.go", "package keel\n\nimport \"testing\"\n\nfunc TestRoot(t *testing.T) {}\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
 
 	if code, err := runVSCodeLane(context.Background(), nil, root, "testbridge::maintenance::bogus", "run-1", 1024, nil); err == nil || code != 2 || !strings.Contains(err.Error(), "must be run through test-bridge") {
 		t.Fatalf("unknown maintenance lane = code %d err %v, want usage code 2", code, err)
@@ -3828,8 +3830,8 @@ func TestRunVSCodeLaneDirectDispatcherBranches(t *testing.T) {
 	if code, err := runVSCodeLane(context.Background(), nil, root, vscodeLaneTestFast, "run-1", 1024, nil); err != nil || code != 0 {
 		t.Fatalf("test-fast lane = code %d err %v, want success", code, err)
 	}
-	if !strings.Contains(calls(t, callsFile), "go test ./...") {
-		t.Fatalf("test-fast lane calls = %s, want go test ./...", calls(t, callsFile))
+	if !strings.Contains(calls(t, callsFile), "go test .") {
+		t.Fatalf("test-fast lane calls = %s, want go test .", calls(t, callsFile))
 	}
 
 	t.Setenv("PATH", t.TempDir())
