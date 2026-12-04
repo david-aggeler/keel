@@ -20,16 +20,15 @@ var directProcessProgramArg = map[string]int{
 	"streamWithMaxOutput":     5,
 }
 
-var goProcessPrograms = map[string]bool{
-	"go":            true,
-	"golangci-lint": true,
-	"govulncheck":   true,
-	"deadcode":      true,
-}
-
 // DHF-TEST: keel/requirement-85 (keel/ac-878)
 func TestGoProcessInvocationsRejectRecursivePackagePatterns(t *testing.T) {
-	root := filepath.Join(repoRootForTest(t), "cmd", "keel-dev")
+	repoRoot := repoRootForTest(t)
+	cfg, err := loadKeelDevConfig(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	programs := goProcessPrograms(cfg)
+	root := filepath.Join(repoRoot, "cmd", "keel-dev")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +42,7 @@ func TestGoProcessInvocationsRejectRecursivePackagePatterns(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if violations := recursiveGoPackageArgs(entry.Name(), src); len(violations) > 0 {
+		if violations := recursiveGoPackageArgs(entry.Name(), src, programs); len(violations) > 0 {
 			t.Errorf("Go process invocation carries a recursive package pattern:\n%s", strings.Join(violations, "\n"))
 		}
 	}
@@ -51,21 +50,30 @@ func TestGoProcessInvocationsRejectRecursivePackagePatterns(t *testing.T) {
 
 // DHF-TEST: keel/requirement-85 (keel/ac-878)
 func TestRecursiveGoPackageArgsNegativeControls(t *testing.T) {
+	cfg := defaultKeelDevConfig()
+	cfg.Tools.Pins = append(cfg.Tools.Pins,
+		toolPinConfig{Name: "future-go-analysis", Install: toolInstallConfig{Method: toolInstallGo}},
+		toolPinConfig{Name: "future-path-tool", Install: toolInstallConfig{Method: toolInstallPath}},
+	)
+	programs := goProcessPrograms(cfg)
 	tests := []struct {
 		name string
 		src  string
 		want int
 	}{
 		{name: "go step", src: `package fixture; var _ = step{program: "go", args: []string{"test", "./..."}}`, want: 1},
+		{name: "bare recursive package", src: `package fixture; var _ = step{program: "go", args: []string{"test", "..."}}`, want: 1},
 		{name: "go direct call", src: `package fixture; func f() { captureWithMaxOutput(nil, nil, ".", 1, "go", "test", "./bad/...") }`, want: 1},
 		{name: "go analysis request", src: `package fixture; var _ = procexec.Request{Program: "govulncheck", Args: []string{"./..."}}`, want: 1},
+		{name: "later pinned Go analysis", src: `package fixture; var _ = step{program: "future-go-analysis", args: []string{"./..."}}`, want: 1},
+		{name: "later path tool", src: `package fixture; var _ = step{program: "future-path-tool", args: []string{"docs/..."}}`},
 		{name: "non-go step", src: `package fixture; var _ = step{program: "pnpm", args: []string{"test", "./packages/..."}}`},
 		{name: "non-go direct call", src: `package fixture; func f() { captureWithMaxOutput(nil, nil, ".", 1, "git", "show", "refs/heads/...") }`},
 		{name: "non-go request", src: `package fixture; var _ = procexec.Request{Program: "cspell", Args: []string{"docs/..."}}`},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			violations := recursiveGoPackageArgs("fixture.go", []byte(test.src))
+			violations := recursiveGoPackageArgs("fixture.go", []byte(test.src), programs)
 			if len(violations) != test.want {
 				t.Fatalf("violations = %v, want %d", violations, test.want)
 			}
@@ -81,13 +89,13 @@ func f(s *state, family string) {
 	switch "./..." { case "./...", "...": }
 	_ = laneMember{Go: "./" + family + "/..."}
 }`)
-	if violations := recursiveGoPackageArgs("fixture.go", inMemory); len(violations) != 0 {
+	if violations := recursiveGoPackageArgs("fixture.go", inMemory, programs); len(violations) != 0 {
 		t.Fatalf("in-memory package matchers were treated as process argv: %v", violations)
 	}
 }
 
 // DHF-REQ: keel/requirement-85 (keel/ac-878)
-func recursiveGoPackageArgs(filename string, src []byte) []string {
+func recursiveGoPackageArgs(filename string, src []byte, programs map[string]bool) []string {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, 0)
 	if err != nil {
@@ -101,7 +109,7 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 				return true
 			}
 			arg, err := strconv.Unquote(literal.Value)
-			if err == nil && (arg == "./..." || strings.HasSuffix(arg, "/...")) {
+			if err == nil && (arg == "..." || strings.HasSuffix(arg, "/...")) {
 				pos := fset.Position(literal.Pos())
 				violations = append(violations, pos.String()+": recursive package argument "+strconv.Quote(arg))
 			}
@@ -122,12 +130,12 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 				programKey = "Program"
 			}
 			fields := keyedCompositeFields(n)
-			if args := fields[argsKey]; args != nil && isGoProcessProgram(fields[programKey]) {
+			if args := fields[argsKey]; args != nil && isGoProcessProgram(fields[programKey], programs) {
 				report(args)
 			}
 		case *ast.CallExpr:
 			programIndex, ok := directProcessProgramArg[expressionName(n.Fun)]
-			if !ok || len(n.Args) <= programIndex || !isGoProcessProgram(n.Args[programIndex]) {
+			if !ok || len(n.Args) <= programIndex || !isGoProcessProgram(n.Args[programIndex], programs) {
 				return true
 			}
 			for _, arg := range n.Args[programIndex+1:] {
@@ -139,13 +147,23 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 	return violations
 }
 
-func isGoProcessProgram(expr ast.Expr) bool {
+func goProcessPrograms(cfg keelDevConfig) map[string]bool {
+	programs := map[string]bool{"go": true}
+	for _, pin := range cfg.Tools.Pins {
+		if pin.Install.Method == toolInstallGo {
+			programs[pin.Name] = true
+		}
+	}
+	return programs
+}
+
+func isGoProcessProgram(expr ast.Expr, programs map[string]bool) bool {
 	literal, ok := expr.(*ast.BasicLit)
 	if !ok || literal.Kind != token.STRING {
 		return false
 	}
 	program, err := strconv.Unquote(literal.Value)
-	return err == nil && goProcessPrograms[program]
+	return err == nil && programs[program]
 }
 
 // cspell:ignore Elts
