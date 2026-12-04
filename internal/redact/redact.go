@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// DHF-REQ: keel/requirement-195
+// DHF-REQ: keel/requirement-177, keel/requirement-195
 var (
-	dsnRegex           = regexp.MustCompile(`://([^:@]*):([^@]+)@`)
+	dsnRegex           = regexp.MustCompile(`://([^:@/?#\s]*):([^@/?#\s]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/]+)@`)
+	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#\s]+)@`)
 	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
