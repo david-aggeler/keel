@@ -14,6 +14,79 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 )
 
+// DHF-TEST: keel/requirement-195
+func TestRedactString_RecognizesCredentialSyntaxFailClosed(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{
+			name:  "lowercase bearer scheme",
+			input: "Authorization: bearer abc123",
+			want:  "Authorization: bearer [REDACTED]",
+		},
+		{
+			name:  "uppercase bearer scheme",
+			input: "Authorization: BEARER abc123",
+			want:  "Authorization: BEARER [REDACTED]",
+		},
+		{
+			name:  "mixed-case bearer scheme",
+			input: "Authorization: BeArEr abc123",
+			want:  "Authorization: BeArEr [REDACTED]",
+		},
+		{
+			name:  "full token68 value",
+			input: "Authorization: Bearer ab-c.d_e~f+g/h== next",
+			want:  "Authorization: Bearer [REDACTED] next",
+		},
+		{
+			name:  "empty user URL userinfo",
+			input: "postgres://:s3cret@db.internal:5432/app?sslmode=disable",
+			want:  "postgres://:***@db.internal:5432/app?sslmode=disable",
+		},
+		{
+			name:  "case-insensitive password keys",
+			input: "host=db PASSWORD=s1 Password=s2 SSLPassword=s3 dbname=app",
+			want:  "host=db PASSWORD=*** Password=*** SSLPassword=*** dbname=app",
+		},
+		{
+			name:  "bearer without separator",
+			input: `{"token_type":"bearer","expires_in":3600}`,
+			want:  `{"token_type":"bearer","expires_in":3600}`,
+		},
+		{
+			name:  "bearer inside longer word",
+			input: "forbearer xyz",
+			want:  "forbearer xyz",
+		},
+		{
+			name:  "URL without userinfo",
+			input: "https://example.com:8443/path?q=1",
+			want:  "https://example.com:8443/path?q=1",
+		},
+		{
+			name:  "DSN without userinfo",
+			input: "postgres://db.internal:5432/app?sslmode=require",
+			want:  "postgres://db.internal:5432/app?sslmode=require",
+		},
+		{
+			name:  "password-prefixed keys",
+			input: "password_policy=strict PasswordPolicy=strict",
+			want:  "password_policy=strict PasswordPolicy=strict",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := logging.RedactString(tc.input); got != tc.want {
+				t.Fatalf("RedactString(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}
+
 // DHF-TEST: keel/requirement-177
 func TestRedactString_MasksOnlySecretSpan(t *testing.T) {
 	tests := []struct {
