@@ -1,0 +1,216 @@
+// Package lock provides process-scoped named file locks.
+package lock
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DHF-REQ: keel/requirement-180
+
+// Mode controls whether an acquisition excludes every other holder or may
+// coexist with other shared holders.
+type Mode uint8
+
+const (
+	Exclusive Mode = iota + 1
+	Shared
+)
+
+// Holder is diagnostic information published beside a held lock.
+type Holder struct {
+	PID   int    `json:"pid,omitempty"`
+	Label string `json:"label,omitempty"`
+	RunID string `json:"run_id,omitempty"`
+}
+
+// Options configures lock storage, waiting, diagnostics, and token re-entry.
+type Options struct {
+	Dir            string
+	MaxWait        time.Duration
+	ReportInterval time.Duration
+	TokenEnv       string
+	Holder         Holder
+	Logger         *slog.Logger
+}
+
+// Request is one member of an ordered lock set.
+type Request struct {
+	Name string
+	Mode Mode
+}
+
+// WaitTimeoutError reports that Lock remained unavailable for the configured
+// maximum wait. Holder is best-effort diagnostic data and may be empty.
+type WaitTimeoutError struct {
+	Lock   string
+	Holder Holder
+	Waited time.Duration
+}
+
+func (e *WaitTimeoutError) Error() string {
+	return fmt.Sprintf("keel/lock: timed out waiting %s for lock %q", e.Waited, e.Lock)
+}
+
+// Handle represents an acquired lock. Release closes an owning handle's file
+// descriptor. A token-reentered handle is non-owning, so Release is a no-op.
+type Handle struct {
+	name   string
+	runID  string
+	file   *os.File
+	once   sync.Once
+	relErr error
+}
+
+// Release releases an owning handle. It is safe to call more than once.
+func (h *Handle) Release() error {
+	if h == nil {
+		return nil
+	}
+	h.once.Do(func() {
+		if h.file != nil {
+			h.relErr = h.file.Close()
+		}
+	})
+	return h.relErr
+}
+
+// Acquire obtains name in mode, bounded by the context and Options.MaxWait.
+func Acquire(ctx context.Context, options Options, name string, mode Mode) (*Handle, error) {
+	if err := validate(options, name, mode); err != nil {
+		return nil, err
+	}
+	if tokenMatches(os.Getenv(options.TokenEnv), name, options.Holder.RunID) {
+		return &Handle{name: name, runID: options.Holder.RunID}, nil
+	}
+	return acquirePlatform(ctx, options, name, mode)
+}
+
+// AcquireSet obtains requests in caller order. If any acquisition fails, every
+// handle already acquired by this call is released before the error returns.
+func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Handle, error) {
+	handles := make([]*Handle, 0, len(requests))
+	for _, request := range requests {
+		handle, err := Acquire(ctx, options, request.Name, request.Mode)
+		if err != nil {
+			for i := len(handles) - 1; i >= 0; i-- {
+				_ = handles[i].Release()
+			}
+			return nil, err
+		}
+		handles = append(handles, handle)
+	}
+	return handles, nil
+}
+
+// RenderToken renders owning handles for use as the value of Options.TokenEnv
+// in a child process. Handles without a run ID are omitted.
+func RenderToken(handles ...*Handle) string {
+	entries := make([]string, 0, len(handles))
+	for _, handle := range handles {
+		if handle != nil && handle.name != "" && handle.runID != "" {
+			entries = append(entries, handle.name+":"+handle.runID)
+		}
+	}
+	return strings.Join(entries, ",")
+}
+
+func validate(options Options, name string, mode Mode) error {
+	if options.Dir == "" {
+		return errors.New("keel/lock: lock directory is empty")
+	}
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+		return fmt.Errorf("keel/lock: invalid lock name %q", name)
+	}
+	if mode != Exclusive && mode != Shared {
+		return fmt.Errorf("keel/lock: invalid lock mode %d", mode)
+	}
+	if options.MaxWait < 0 {
+		return errors.New("keel/lock: max wait must not be negative")
+	}
+	if options.ReportInterval < 0 {
+		return errors.New("keel/lock: report interval must not be negative")
+	}
+	return nil
+}
+
+func tokenMatches(token, name, runID string) bool {
+	if token == "" || runID == "" {
+		return false
+	}
+	for _, entry := range strings.Split(token, ",") {
+		parts := strings.SplitN(entry, ":", 2)
+		if len(parts) == 2 && parts[0] == name && parts[1] == runID {
+			return true
+		}
+	}
+	return false
+}
+
+func holderPath(options Options, name string) string {
+	return filepath.Join(options.Dir, name+".holder.json")
+}
+
+func writeHolder(options Options, name string) error {
+	if err := os.MkdirAll(options.Dir, 0o755); err != nil {
+		return fmt.Errorf("keel/lock: create lock directory: %w", err)
+	}
+	temp, err := os.CreateTemp(options.Dir, "."+name+".holder-*")
+	if err != nil {
+		return fmt.Errorf("keel/lock: create holder temporary file: %w", err)
+	}
+	tempName := temp.Name()
+	defer os.Remove(tempName)
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: protect holder temporary file: %w", err)
+	}
+	if err := json.NewEncoder(temp).Encode(options.Holder); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: encode holder: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: sync holder: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("keel/lock: close holder: %w", err)
+	}
+	if err := os.Rename(tempName, holderPath(options, name)); err != nil {
+		return fmt.Errorf("keel/lock: replace holder: %w", err)
+	}
+	return nil
+}
+
+func readHolder(options Options, name string) Holder {
+	data, err := os.ReadFile(holderPath(options, name))
+	if err != nil {
+		return Holder{}
+	}
+	var holder Holder
+	if json.Unmarshal(data, &holder) != nil {
+		return Holder{}
+	}
+	return holder
+}
+
+func reportWait(options Options, name string) {
+	if options.Logger == nil {
+		return
+	}
+	holder := readHolder(options, name)
+	options.Logger.Info("waiting for lock",
+		"lock", name,
+		"holder_pid", holder.PID,
+		"holder_label", holder.Label,
+		"holder_run_id", holder.RunID,
+	)
+}
