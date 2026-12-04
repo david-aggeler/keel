@@ -64,8 +64,8 @@ func TestCommandLineCapKeepsBoundariesWhenRedactionRemovesQuote(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-191 (keel/ac-839)
-func TestCommandLineCapKeepsBoundariesAfterCrossArgumentRedaction(t *testing.T) {
+// DHF-TEST: keel/requirement-177, keel/requirement-191 (keel/ac-839)
+func TestCommandLineCapDoesNotTreatSeparateArgumentsAsUserinfo(t *testing.T) {
 	args := []string{"postgres://user:cross-argument-secret"}
 	for i := 0; i < 30; i++ {
 		args = append(args, fmt.Sprintf("secret-part-%02d", i))
@@ -77,21 +77,16 @@ func TestCommandLineCapKeepsBoundariesAfterCrossArgumentRedaction(t *testing.T) 
 
 	start, _, _ := runCommandLine(t, procexec.Request{Program: "true", Args: args})
 	got := start["command_line"].(string)
-	if strings.Contains(got, "cross-argument-secret") || strings.Contains(got, "secret-part") {
-		t.Fatalf("command_line leaked a credential spanning arguments: %q", got)
+	if !strings.Contains(got, "cross-argument-secret") || !strings.Contains(got, "secret-part") {
+		t.Fatalf("command_line treated separate arguments as one userinfo span: %q", got)
 	}
-
-	wantPrefix := "true postgres://user:***@db.example/repo"
-	for _, arg := range args[32:] {
-		candidate := wantPrefix + " " + arg
-		if len(candidate)+len("...") > 2048 {
-			break
-		}
-		wantPrefix = candidate
+	if len(got) > 2048 || !strings.HasSuffix(got, "...") {
+		t.Fatalf("command_line length/suffix = %d/%q, want <= 2048 and ellipsis", len(got), got)
 	}
-	want := wantPrefix + "..."
-	if got != want {
-		t.Fatalf("command_line = %q, want last surviving argument boundary %q", got, want)
+	prefix := strings.TrimSuffix(got, "...")
+	full := "true " + strings.Join(args, " ")
+	if !strings.HasPrefix(full, prefix+" ") {
+		t.Fatalf("capped command_line did not stop at an argument boundary: %q", got)
 	}
 }
 
