@@ -72,9 +72,18 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 			t.Fatalf("run %s = code %d err %v", id, code, err)
 		}
 	}
-	if got := capture.buf.String(); strings.Contains(got, "scratchpad") || strings.Contains(got, "excluded") {
-		t.Fatalf("excluded package reached process logging:\n%s", got)
+	if got := capture.buf.String(); goProcessLogContains(got, "scratchpad") || goProcessLogContains(got, "excluded") {
+		t.Fatalf("excluded package reached go process logging:\n%s", got)
 	}
+}
+
+func goProcessLogContains(logs, value string) bool {
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, `"program":"go"`) && strings.Contains(line, value) {
+			return true
+		}
+	}
+	return false
 }
 
 // DHF-TEST: keel/requirement-85 (keel/ac-884)

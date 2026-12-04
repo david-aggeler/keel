@@ -1078,6 +1078,8 @@ func TestVSCodeLanesListAndDetect(t *testing.T) {
 	writeFile(t, root, filepath.Join("exec", "exec_test.go"), "package exec\n\nimport \"testing\"\n\nfunc TestExec(t *testing.T) {}\n")
 	lanesPath := filepath.Join(root, ".vscode", "test-lanes.json")
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), `{"version":1,"lanes":[{"id":"go-log","label":"edited log","order":"b.40","description":"legacy","members":[{"go":"./log/..."}]},{"id":"manual","label":"manual","order":"b.41","members":[{"go":"./manual/..."}]}]}`+"\n")
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
 	before, err := os.ReadFile(lanesPath)
 	if err != nil {
 		t.Fatal(err)
@@ -3885,7 +3887,10 @@ func TestVSCodeRunKeepsStdoutProtocolAndConsoleOnStderr(t *testing.T) {
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
 	t.Chdir(root)
-	t.Setenv("PATH", t.TempDir())
+	bin := t.TempDir()
+	callsFile := filepath.Join(bin, "calls.log")
+	stubTrackedGoFiles(t, bin, callsFile, "go.mod", "go.sum")
+	t.Setenv("PATH", bin)
 
 	stdout, stderr := captureProcessStreams(t, func() {
 		if code := run([]string{"--no-header", "-v", "test-bridge", "run", "--id", "keel::lane::test-fast"}); code == 0 {

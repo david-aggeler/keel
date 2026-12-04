@@ -29,6 +29,8 @@ func streamFixtureRoot(t *testing.T, lanes string) string {
 	writeFile(t, root, filepath.Join("log", "logging_test.go"), "package log\n\nimport \"testing\"\n\nfunc TestLog(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join("exec", "exec_test.go"), "package exec\n\nimport \"testing\"\n\nfunc TestExec(t *testing.T) {}\n")
 	writeFile(t, root, filepath.Join(".vscode", "test-lanes.json"), lanes)
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
 	return root
 }
 
