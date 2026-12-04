@@ -143,10 +143,9 @@ type resultEvent struct {
 // Run executes one claude -p call and returns the parsed result.
 //
 // The outcome is not decided here: Run supplies the shared contract in
-// [procexec.DecideCLIOutcome] with claude's two per-CLI facts — the child's
-// exit code and the terminal result event's is_error flag — and reports what it
-// returns. A non-zero exit OR an is_error result therefore fails the run, and
-// neither fact can mask the other.
+// [procexec.DecideCLIOutcome] with claude's per-CLI facts — the child's exit
+// code, the terminal result event's is_error flag, and its denied-action count
+// — and reports what it returns. No failing fact can mask another.
 //
 // A failed run whose stream carried a decodable result event returns the Result
 // alongside the error, so callers can still inspect the metrics. A failure with
@@ -269,11 +268,11 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	res.Final = terminalEvent(res.Events)
 
 	// The success-or-failure decision belongs to keel/exec, not here: this
-	// adapter only supplies claude's two per-CLI facts and reports the verdict.
+	// adapter only supplies claude's per-CLI facts and reports the verdict.
 	// The Result travels with the error so a failed run stays inspectable.
 	//
 	// DHF-REQ: keel/requirement-134
-	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError); outcome.Failed {
+	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError, 0); outcome.Failed {
 		return res, attributeQuota(fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
 			bin, outcome.Reason, bytes.TrimSpace(stderr.Bytes())), res.Limit)
 	}

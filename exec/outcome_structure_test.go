@@ -18,7 +18,7 @@ var adapterSources = map[string]string{
 	"keel/exec/claude": filepath.Join("claude", "claudecli.go"),
 }
 
-// outcomeFactFields are the two per-CLI facts the shared contract consumes. An
+// outcomeFactFields are the per-CLI facts the shared contract consumes. An
 // adapter may read and expose them; it may not branch on them, because a branch
 // on either field is a second, independent expression of the outcome rule — the
 // drift that produced keel/issue-162.
@@ -71,6 +71,38 @@ func TestAdaptersReachTheirVerdictThroughTheSharedOutcomeContract(t *testing.T) 
 				t.Fatalf("%s still decides the outcome itself:\n\t%s", rel, strings.Join(ownRules, "\n\t"))
 			}
 		})
+	}
+}
+
+// TestCodexSuppliesZeroDeniedActions pins the boundary for a CLI with no
+// verified denial signal: codex passes a literal zero as the third fact.
+//
+// DHF-TEST: keel/requirement-134
+func TestCodexSuppliesZeroDeniedActions(t *testing.T) {
+	file, fset := parseAdapterSource(t, filepath.Join("codex", "codexcli.go"))
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "DecideCLIOutcome" {
+			return true
+		}
+		found = true
+		if len(call.Args) != 3 {
+			t.Errorf("%s: DecideCLIOutcome has %d arguments, want 3", fset.Position(call.Pos()), len(call.Args))
+			return true
+		}
+		zero, ok := call.Args[2].(*ast.BasicLit)
+		if !ok || zero.Value != "0" {
+			t.Errorf("%s: denied-action argument is not literal zero", fset.Position(call.Args[2].Pos()))
+		}
+		return true
+	})
+	if !found {
+		t.Fatal("codex adapter has no DecideCLIOutcome call")
 	}
 }
 
