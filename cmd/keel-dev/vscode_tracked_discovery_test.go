@@ -90,7 +90,7 @@ func TestBridgeGoDiscoveryDoesNotAdvertiseEmptyGoRootAsRunnable(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module example.com/empty-discovery-fixture\n\ngo 1.25\n")
-	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
 	mustRun(t, root, "git", "init", "-q")
 	mustRun(t, root, "git", "add", ".")
 	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
