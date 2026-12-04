@@ -491,7 +491,7 @@ func stubGitLsFiles(t *testing.T, tracked []string) {
 	bin := t.TempDir()
 	stub(t, bin, filepath.Join(bin, "calls.log"), "git", `
 case "$1" in
-  "ls-files") printf '%s\n' `+shellQuoteAll(tracked)+` ;;
+  "ls-files") printf '%s\0' `+shellQuoteAll(tracked)+` ;;
 esac
 exit 0`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

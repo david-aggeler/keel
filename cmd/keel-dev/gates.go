@@ -599,10 +599,12 @@ func trackedFilesWithExt(ctx context.Context, logger *slog.Logger, dir string, e
 // any gate exclusion or extension filter. Steps that select by extension layer
 // their filter on top; steps whose subject is an artifact set rather than a
 // language (sbom-convergence) walk the raw list.
+//
+// DHF-REQ: keel/requirement-85
 func listTrackedFiles(ctx context.Context, logger *slog.Logger, dir string) ([]string, error) {
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: "git",
-		Args:    []string{"ls-files"},
+		Args:    []string{"ls-files", "-z"},
 		Dir:     dir,
 		Logger:  logger,
 	})
@@ -616,9 +618,10 @@ func listTrackedFiles(ctx context.Context, logger *slog.Logger, dir string) ([]s
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("keel-dev: list git-tracked files: git ls-files exited %d", res.ExitCode)
 	}
-	var files []string
-	for _, file := range strings.Split(res.Stdout, "\n") {
-		if file = strings.TrimSpace(file); file != "" {
+	parts := strings.Split(res.Stdout, "\x00")
+	files := make([]string, 0, len(parts)-1)
+	for _, file := range parts {
+		if file != "" {
 			files = append(files, file)
 		}
 	}

@@ -224,7 +224,7 @@ func TestCIFailsOnSBOMConvergenceViolations(t *testing.T) {
 		"NOTICE",
 		"vsix/package.json",
 		"vsix/SUPPORTED_VSCODE.md",
-	}, "\n")+"\n")
+	}, "\x00")+"\x00")
 
 	stdout, stderr := captureProcessStreams(t, func() {
 		if code := run([]string{"--no-header", "ci"}); code == 0 {

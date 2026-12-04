@@ -775,7 +775,7 @@ func TestCiStepsFileSelectingGatesUseTrackedFiles(t *testing.T) {
 	for _, s := range ciSteps(context.Background(), logger, dir) {
 		byName[s.name] = s
 	}
-	if !processLifecycleRecorded(cap.AllJSON(), "git", []string{"ls-files"}) {
+	if !processLifecycleRecorded(cap.AllJSON(), "git", []string{"ls-files", "-z"}) {
 		t.Fatalf("ciSteps must list tracked files through keel/exec lifecycle logging; records=%#v", cap.AllJSON())
 	}
 

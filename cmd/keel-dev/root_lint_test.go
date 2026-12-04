@@ -384,7 +384,7 @@ func TestCILintUsesTrackedNonExcludedFiles(t *testing.T) {
 		"p.go",
 		filepath.ToSlash(filepath.Join("docs", "handoffs", "bad.go")),
 		filepath.ToSlash(filepath.Join("vsix", "package.json")),
-	}, "\n")+"\n")
+	}, "\x00")+"\x00")
 
 	stdout, stderr := captureProcessStreams(t, func() {
 		if code := run([]string{"--no-header", "ci"}); code != 0 {
@@ -402,7 +402,7 @@ func TestCILintUsesTrackedNonExcludedFiles(t *testing.T) {
 		"p.go",
 		"tracked_bad.go",
 		filepath.ToSlash(filepath.Join("vsix", "package.json")),
-	}, "\n")+"\n")
+	}, "\x00")+"\x00")
 
 	stdout, stderr = captureProcessStreams(t, func() {
 		if code := run([]string{"--no-header", "ci"}); code == 0 {

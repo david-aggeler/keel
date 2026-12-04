@@ -2313,6 +2313,7 @@ func clearVSCodeDevtoolsState(root string) error {
 }
 
 // DHF-REQ: keel/requirement-50
+// DHF-REQ: keel/requirement-85 (keel/ac-880)
 func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.GoSelection, maxOutputBytes int, writer vscode.RunEventWriter) error {
 	if selection.Kind == "file" {
 		names, err := goTestNamesInFile(root, selection.File)
@@ -2321,7 +2322,22 @@ func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, select
 		}
 		selection.TestNames = names
 	}
-	args := []string{"test", vscode.GoPackageArg(selection.Pkg), "-json"}
+	args := []string{"test"}
+	if selection.Kind == "root" {
+		packages, err := goPackageIndexFor(ctx, logger, root).load(root)
+		if err != nil {
+			return err
+		}
+		if len(packages) == 0 {
+			return fmt.Errorf("vscode run go root: no tracked test packages")
+		}
+		for _, pkg := range packages {
+			args = append(args, vscode.GoPackageArg(pkg.rel))
+		}
+	} else {
+		args = append(args, vscode.GoPackageArg(selection.Pkg))
+	}
+	args = append(args, "-json")
 	if selection.TestName != "" {
 		args = append(args, "-run="+vscode.GoTestNamePattern([]string{selection.TestName}))
 	} else if len(selection.TestNames) > 0 {

@@ -40,7 +40,7 @@ func stubTools(t *testing.T, dirtyTree bool, tagExists bool) (callsFile string) 
 
 	stub(t, bin, callsFile, "git", `
 case "$*" in
-  "ls-files") if [ -f .stub-git-ls-files ]; then cat .stub-git-ls-files; fi ;;
+  "ls-files -z") if [ -f .stub-git-ls-files ]; then cat .stub-git-ls-files; fi ;;
   "status --porcelain") printf '%s' '`+gitStatus+`' ;;
   "status --porcelain -- vsix/package.json") printf '%s' ' M vsix/package.json' ;;
   "tag --list"*) printf '%s' '`+gitTagList+`' ;;
@@ -160,7 +160,7 @@ func moduleFixture(t *testing.T) string {
 	writeFile(t, dir, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, dir, "VERSION", "9.9.9\n")
 	writeFile(t, dir, "p.go", "package p\n\nfunc One() int {\n\treturn 1\n}\n")
-	writeFile(t, dir, ".stub-git-ls-files", "go.mod\nVERSION\np.go\nvsix/package.json\nvsix/SUPPORTED_VSCODE.md\n")
+	writeFile(t, dir, ".stub-git-ls-files", "go.mod\x00VERSION\x00p.go\x00vsix/package.json\x00vsix/SUPPORTED_VSCODE.md\x00")
 	if err := os.MkdirAll(filepath.Join(dir, "vsix", "src"), 0o755); err != nil {
 		t.Fatal(err)
 	}

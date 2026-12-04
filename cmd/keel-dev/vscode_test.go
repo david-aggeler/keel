@@ -73,7 +73,7 @@ func TestVSCodeHandlersDispatchDiscoveryDesiredStateAndLintRun(t *testing.T) {
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "git", `
 case "$*" in
-  "ls-files") printf '%s\n' "go.mod" "go.sum" "p.go" ;;
+  "ls-files -z") printf '%s\0' "go.mod" "go.sum" "p.go" ;;
 esac
 exit 0`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
