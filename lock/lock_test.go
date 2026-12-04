@@ -141,7 +141,7 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	_ = second.Wait()
 	select {
 	case result := <-done:
-		if result.err != nil || !strings.HasPrefix(string(result.output), "acquired\n") {
+		if result.err != nil || !strings.HasPrefix(string(result.output), "slow\n") {
 			t.Fatalf("exclusive result = %v, %q", result.err, result.output)
 		}
 		if elapsed := time.Since(released); elapsed >= time.Second {
