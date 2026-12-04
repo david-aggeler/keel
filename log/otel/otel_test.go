@@ -75,6 +75,9 @@ func TestHandlerPreservesNormalNestedAnyValue(t *testing.T) {
 	if got.Type() != attribute.MAP {
 		t.Fatalf("attribute type = %v, want MAP", got.Type())
 	}
+	if got := len(got.AsMap()); got != 2 {
+		t.Fatalf("attribute map length = %d, want 2", got)
+	}
 	values := make(map[string]attribute.Value)
 	for _, kv := range got.AsMap() {
 		values[string(kv.Key)] = kv.Value
