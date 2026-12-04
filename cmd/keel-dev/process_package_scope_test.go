@@ -123,6 +123,7 @@ func recursiveGoPackageArgs(filename string, src []byte) []string {
 	return violations
 }
 
+// cspell:ignore Elts
 func keyedCompositeFields(lit *ast.CompositeLit) map[string]ast.Expr {
 	fields := make(map[string]ast.Expr)
 	for _, elt := range lit.Elts {
