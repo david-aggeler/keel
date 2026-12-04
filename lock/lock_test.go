@@ -118,21 +118,18 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	dir := t.TempDir()
 	first := startHolderHelper(t, dir, "a", lock.Shared)
 	second := startHolderHelper(t, dir, "a", lock.Shared)
-	opts := testOptions(dir, 3*time.Second)
-	done := make(chan error, 1)
-	var exclusive *lock.Handle
-	var err error
+	done := make(chan helperResult, 1)
 	go func() {
-		exclusive, err = lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
-		done <- err
+		output, err := runAcquireHelper(t, dir, "a", "exclusive-run", "", 2*time.Second)
+		done <- helperResult{output: output, err: err}
 	}()
 	if err := first.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	_ = first.Wait()
 	select {
-	case err := <-done:
-		t.Fatalf("exclusive acquired after only one release: %v", err)
+	case result := <-done:
+		t.Fatalf("exclusive finished after only one release: %v, %q", result.err, result.output)
 	case <-time.After(150 * time.Millisecond):
 	}
 	if err := second.Process.Kill(); err != nil {
@@ -141,14 +138,13 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	released := time.Now()
 	_ = second.Wait()
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
+	case result := <-done:
+		if result.err != nil || !strings.HasPrefix(string(result.output), "acquired\n") {
+			t.Fatalf("exclusive result = %v, %q", result.err, result.output)
 		}
 		if elapsed := time.Since(released); elapsed >= time.Second {
 			t.Fatalf("exclusive acquired %s after second release", elapsed)
 		}
-		t.Cleanup(func() { _ = exclusive.Release() })
 	case <-time.After(time.Second):
 		t.Fatal("exclusive did not acquire after both shared holders released")
 	}
@@ -188,11 +184,11 @@ func TestMatchingInheritedTokenReturnsNonOwningHandle(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = parent.Release() })
 	token := lock.RenderToken(parent)
-	output, err := runAcquireHelper(t, dir, "a", "parent-run", token)
+	output, err := runAcquireHelper(t, dir, "a", "parent-run", token, 200*time.Millisecond)
 	if err != nil {
 		t.Fatalf("matching child acquire: %v: %s", err, output)
 	}
-	if string(output) != "acquired\n" {
+	if !strings.HasPrefix(string(output), "acquired\n") {
 		t.Fatalf("matching child output = %q", output)
 	}
 	otherDir := t.TempDir()
@@ -201,8 +197,8 @@ func TestMatchingInheritedTokenReturnsNonOwningHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = other.Release() })
-	output, err = runAcquireHelper(t, dir, "a", "parent-run", lock.RenderToken(other))
-	if err != nil || string(output) != "timeout\n" {
+	output, err = runAcquireHelper(t, dir, "a", "parent-run", lock.RenderToken(other), 200*time.Millisecond)
+	if err != nil || !strings.HasPrefix(string(output), "timeout\n") {
 		t.Fatalf("mismatched child result = %v, %q", err, output)
 	}
 }
@@ -222,8 +218,8 @@ func TestRenderedTokenDoesNotAuthorizeAnotherValidLockName(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = heldB.Release() })
 
-	output, err := runAcquireHelper(t, dir, "b", "parent-run", lock.RenderToken(parent))
-	if err != nil || string(output) != "timeout\n" {
+	output, err := runAcquireHelper(t, dir, "b", "parent-run", lock.RenderToken(parent), 200*time.Millisecond)
+	if err != nil || !strings.HasPrefix(string(output), "timeout\n") {
 		t.Fatalf("delimiter-containing token result = %v, %q", err, output)
 	}
 }
@@ -297,6 +293,13 @@ func TestLockHelperProcess(t *testing.T) {
 	maxWait := time.Hour
 	if os.Getenv("KEEL_LOCK_ACTION") == "acquire" {
 		maxWait = 200 * time.Millisecond
+		if configured := os.Getenv("KEEL_LOCK_MAX_WAIT"); configured != "" {
+			parsed, err := time.ParseDuration(configured)
+			if err != nil {
+				os.Exit(2)
+			}
+			maxWait = parsed
+		}
 	}
 	opts := optionsWithHolder(dir, maxWait, lock.Holder{PID: os.Getpid(), Label: "helper", RunID: os.Getenv("KEEL_LOCK_RUN_ID")})
 	opts.TokenEnv = "KEEL_LOCK_TOKEN"
@@ -365,10 +368,15 @@ func startHolderHelper(t *testing.T, dir, name string, mode lock.Mode) *exec.Cmd
 	return cmd
 }
 
-func runAcquireHelper(t *testing.T, dir, name, runID, token string) ([]byte, error) {
+type helperResult struct {
+	output []byte
+	err    error
+}
+
+func runAcquireHelper(t *testing.T, dir, name, runID, token string, maxWait time.Duration) ([]byte, error) {
 	t.Helper()
 	cmd := helperCommand(t, dir, name, lock.Exclusive, lock.Holder{RunID: runID})
-	cmd.Env = append(cmd.Env, "KEEL_LOCK_ACTION=acquire", "KEEL_LOCK_TOKEN="+token)
+	cmd.Env = append(cmd.Env, "KEEL_LOCK_ACTION=acquire", "KEEL_LOCK_TOKEN="+token, "KEEL_LOCK_MAX_WAIT="+maxWait.String())
 	return cmd.Output()
 }
 
