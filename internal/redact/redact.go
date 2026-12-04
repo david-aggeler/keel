@@ -7,13 +7,14 @@ import (
 	"strings"
 )
 
+// DHF-REQ: keel/requirement-195
 var (
-	dsnRegex           = regexp.MustCompile(`://([^:@]+):([^@]+)@`)
+	dsnRegex           = regexp.MustCompile(`://([^:@]*):([^@]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/]+)@`)
-	credParamRegex     = regexp.MustCompile(`(password|sslpassword)=[^\s&]+`)
+	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
-	bearerRegex        = regexp.MustCompile(`Bearer\s+[A-Za-z0-9\-_.]+`)
+	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 )
 
 // String strips credential values from s.
@@ -40,7 +41,9 @@ func StringWithOffsets(s string, offsets []int) (string, []int) {
 	s, mapped = replace(s, mapped, tokenParamRegex, func(match string) string {
 		return tokenParamRegex.FindStringSubmatch(match)[1] + "***"
 	})
-	s, mapped = replace(s, mapped, bearerRegex, func(string) string { return "Bearer [REDACTED]" })
+	s, mapped = replace(s, mapped, bearerRegex, func(match string) string {
+		return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]"
+	})
 	return s, mapped
 }
 
