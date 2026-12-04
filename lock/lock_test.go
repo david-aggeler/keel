@@ -20,6 +20,8 @@ import (
 	lock "github.com/david-aggeler/keel/lock"
 )
 
+var helperHeldLock *lock.Handle
+
 // DHF-TEST: keel/requirement-180 (keel/ac-774)
 func TestKilledHolderReleasesKernelLock(t *testing.T) {
 	dir := t.TempDir()
@@ -322,7 +324,7 @@ func TestLockHelperProcess(t *testing.T) {
 		_, _ = io.WriteString(os.Stdout, "acquired\n")
 		return
 	}
-	_ = h
+	helperHeldLock = h
 	_, _ = io.WriteString(os.Stdout, "ready\n")
 	select {}
 }
