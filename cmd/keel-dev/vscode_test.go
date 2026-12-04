@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -2044,11 +2045,12 @@ func TestVSCodeSystemGateLanesDiscoverPrepareAndRun(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-43, keel/requirement-49
+// DHF-TEST: keel/requirement-43, keel/requirement-49, keel/requirement-85 (keel/ac-882)
 func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, root, "go.sum", "")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
 	if err := os.MkdirAll(filepath.Join(root, "log"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -2058,8 +2060,12 @@ func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "go", "printf 'discovery must not invoke go subprocesses\\n' >&2\nexit 99")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	mustRun(t, root, "git", "init", "-q")
+	mustRun(t, root, "git", "add", ".")
+	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
 
-	built9, buildErr9 := buildVSCodeTestDiscovery(root)
+	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, io.Discard)
+	built9, buildErr9 := (keelTestBridge{}).Discover(ctx)
 	if buildErr9 != nil {
 		t.Fatalf("buildVSCodeDiscovery: %v\ncalls:\n%s", buildErr9, calls(t, callsFile))
 	}
@@ -2072,26 +2078,23 @@ func TestVSCodeDiscoveryEmitsGoTestTreeFromParser(t *testing.T) {
 		t.Fatalf("discovery JSON: %v\n%s", err, discover.String())
 	}
 
-	want := map[string]struct {
-		parent   string
-		label    string
-		kind     string
-		runnable bool
-	}{
-		"go::root":                      {parent: "keel::frameworks", label: "Go", kind: "root", runnable: true},
-		"go::pkg::log":                  {parent: "go::root", label: "log", kind: "package", runnable: true},
-		"go::file::log/logging_test.go": {parent: "go::pkg::log", label: "logging_test.go", kind: "file", runnable: true},
-		"go::test::log::TestLog":        {parent: "go::file::log/logging_test.go", label: "TestLog", kind: "test", runnable: true},
-		"go::test::log::TestMetrics":    {parent: "go::file::log/logging_test.go", label: "TestMetrics", kind: "test", runnable: true},
+	var gotGoItems []vscode.TestItem
+	for _, item := range doc.Items {
+		if item.Framework == "go" {
+			gotGoItems = append(gotGoItems, item)
+		}
 	}
-	for id, wantItem := range want {
-		item, ok := discoveryItemByID(doc, id)
-		if !ok {
-			t.Fatalf("discovery missing %s in %+v\ncalls:\n%s", id, doc.Items, calls(t, callsFile))
-		}
-		if item.ParentID != wantItem.parent || item.Label != wantItem.label || item.Kind != wantItem.kind || item.Runnable != wantItem.runnable {
-			t.Fatalf("item %s = %+v, want parent=%q label=%q kind=%q runnable=%v", id, item, wantItem.parent, wantItem.label, wantItem.kind, wantItem.runnable)
-		}
+	runProfile := []string{"run"}
+	resources := []string{"go-toolchain", "keel-module-root"}
+	wantGoItems := []vscode.TestItem{
+		{ID: "go::root", ParentID: "keel::frameworks", Label: "Go", Kind: "root", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::pkg::log", ParentID: "go::root", Label: "log", Kind: "package", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::file::log/logging_test.go", ParentID: "go::pkg::log", Label: "logging_test.go", Kind: "file", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::test::log::TestLog", ParentID: "go::file::log/logging_test.go", Label: "TestLog", Kind: "test", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Range: &vscode.Range{StartLine: 4, EndLine: 4, EndColumn: 29}, Runnable: true, Profiles: runProfile, RequiredResources: resources},
+		{ID: "go::test::log::TestMetrics", ParentID: "go::file::log/logging_test.go", Label: "TestMetrics", Kind: "test", Framework: "go", Runner: "go-test", RunnerLabel: "Go test", URI: "log/logging_test.go", Range: &vscode.Range{StartLine: 5, EndLine: 5, EndColumn: 33}, Runnable: true, Profiles: runProfile, RequiredResources: resources},
+	}
+	if !reflect.DeepEqual(gotGoItems, wantGoItems) {
+		t.Fatalf("tracked discovery Go items changed\n got: %+v\nwant: %+v\ncalls:\n%s", gotGoItems, wantGoItems, calls(t, callsFile))
 	}
 	if got := strings.TrimSpace(calls(t, callsFile)); got != "" {
 		t.Fatalf("discovery spawned go subprocesses:\n%s", got)

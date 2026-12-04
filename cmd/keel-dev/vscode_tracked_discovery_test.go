@@ -1,9 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"os/exec"
@@ -107,58 +105,50 @@ func TestListTrackedFilesPreservesEdgeNames(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-85 (keel/ac-882)
-func TestBridgeTrackedDiscoveryMatchesExistingGoGolden(t *testing.T) {
+// DHF-TEST: keel/requirement-85
+func TestBridgeGoRootRunsTrackedPackagesWithoutTestFunctions(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not on PATH")
 	}
 	root := t.TempDir()
-	writeFile(t, root, "go.mod", "module example.com/discovery-golden\n\ngo 1.25\n")
-	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
-	if err := os.MkdirAll(filepath.Join(root, "log"), 0o755); err != nil {
+	writeFile(t, root, "go.mod", "module example.com/root-package-fixture\n\ngo 1.25\n")
+	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes: []\n")
+	if err := os.MkdirAll(filepath.Join(root, "runnable"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, root, filepath.Join("log", "logging_test.go"), `package log
+	writeFile(t, root, filepath.Join("runnable", "runnable_test.go"), `package runnable
 
 import "testing"
 
-func TestLog(t *testing.T) {}
-func TestMetrics(t *testing.T) {}
+func BenchmarkOnly(b *testing.B) {}
+func FuzzOnly(f *testing.F) {}
+func ExampleOnly() {}
+func TestMain(m *testing.M) { m.Run() }
 `)
-
-	wantDoc, err := buildVSCodeDiscoveryFrom(root, vscodeTestPackageIndex(root))
-	if err != nil {
-		t.Fatalf("build existing discovery golden: %v", err)
-	}
-	want := goDiscoveryGolden(t, wantDoc)
-
 	mustRun(t, root, "git", "init", "-q")
 	mustRun(t, root, "git", "add", ".")
 	mustRun(t, root, "git", "-c", "user.name=Keel Test", "-c", "user.email=keel-test@example.invalid", "commit", "-qm", "fixture")
+
 	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, io.Discard)
-	gotDoc, err := (keelTestBridge{}).Discover(ctx)
+	doc, err := (keelTestBridge{}).Discover(ctx)
 	if err != nil {
 		t.Fatalf("discover through tracked-file selector: %v", err)
 	}
-	got := goDiscoveryGolden(t, gotDoc)
-	if !bytes.Equal(got, want) {
-		t.Fatalf("tracked discovery changed existing Go golden\nwant: %s\n got: %s", want, got)
+	if _, ok := discoveryItemByID(doc, "go::pkg::runnable"); !ok {
+		t.Fatalf("tracked package with non-Test declarations is absent from discovery: %+v", doc.Items)
 	}
-}
 
-func goDiscoveryGolden(t *testing.T, doc vscode.DiscoveryDocument) []byte {
-	t.Helper()
-	var items []vscode.TestItem
-	for _, item := range doc.Items {
-		if item.Framework == "go" {
-			items = append(items, item)
-		}
+	bin := t.TempDir()
+	callsFile := filepath.Join(bin, "calls.log")
+	stub(t, bin, callsFile, "go", "exit 0")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	code, err := (keelTestBridge{}).Run(ctx, testbridge.RunRequest{Root: root, IDs: []string{"go::root"}, RunID: "root-packages"}, func(vscode.RunEvent) {})
+	if err != nil || code != 0 {
+		t.Fatalf("run go root = code %d err %v", code, err)
 	}
-	data, err := json.Marshal(items)
-	if err != nil {
-		t.Fatal(err)
+	if got := calls(t, callsFile); !strings.Contains(got, "test ./runnable -json") {
+		t.Fatalf("go root call = %q, want tracked package without Test functions", got)
 	}
-	return data
 }
 
 func goProcessLogContains(logs, value string) bool {

@@ -1446,9 +1446,6 @@ func parseGoTestPackagesFromFiles(root string, files []string) []discoveredGoPac
 
 	packages := make([]discoveredGoPackage, 0, len(byPackage))
 	for _, pkg := range byPackage {
-		if len(pkg.files) == 0 {
-			continue
-		}
 		if err := goPackageBuildDiagnostic(root, pkg.rel); err != nil {
 			for i := range pkg.files {
 				if pkg.files[i].parseErr == nil {
