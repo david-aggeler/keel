@@ -11,16 +11,16 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	lock "github.com/david-aggeler/keel/lock"
 )
-
-var helperHeldLock *lock.Handle
 
 // DHF-TEST: keel/requirement-180 (keel/ac-774)
 func TestKilledHolderReleasesKernelLock(t *testing.T) {
@@ -324,9 +324,11 @@ func TestLockHelperProcess(t *testing.T) {
 		_, _ = io.WriteString(os.Stdout, "acquired\n")
 		return
 	}
-	helperHeldLock = h
 	_, _ = io.WriteString(os.Stdout, "ready\n")
-	select {}
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	_ = h.Release()
 }
 
 func testOptions(dir string, maxWait time.Duration) lock.Options {
