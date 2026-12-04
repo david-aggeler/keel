@@ -37,6 +37,14 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		reports = reportTicker.C
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			_ = file.Close()
+			return nil, fmt.Errorf("keel/lock: wait for lock %q: %w", name, err)
+		}
+		if time.Since(started) >= options.MaxWait {
+			_ = file.Close()
+			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
+		}
 		err = syscall.Flock(int(file.Fd()), operation)
 		if err == nil {
 			if err := writeHolder(options, name); err != nil {

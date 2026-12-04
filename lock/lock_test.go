@@ -69,15 +69,11 @@ func TestExportedAPIOmitsAdministrativeReleaseOperations(t *testing.T) {
 // DHF-TEST: keel/requirement-180 (keel/ac-775)
 func TestBoundedWaitReturnsTypedErrorWithHolder(t *testing.T) {
 	dir := t.TempDir()
-	holder := lock.Holder{PID: 4242, Label: "builder", RunID: "run-1"}
-	held, err := lock.Acquire(context.Background(), optionsWithHolder(dir, 3*time.Second, holder), "a", lock.Exclusive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = held.Release() })
+	holderProcess := startHolderHelper(t, dir, "a", lock.Exclusive)
+	holder := lock.Holder{PID: holderProcess.Process.Pid, Label: "helper"}
 
 	started := time.Now()
-	_, err = lock.Acquire(context.Background(), testOptions(dir, 2*time.Second), "a", lock.Exclusive)
+	_, err := lock.Acquire(context.Background(), testOptions(dir, 2*time.Second), "a", lock.Exclusive)
 	elapsed := time.Since(started)
 	var timeout *lock.WaitTimeoutError
 	if !errors.As(err, &timeout) {
@@ -94,23 +90,19 @@ func TestBoundedWaitReturnsTypedErrorWithHolder(t *testing.T) {
 // DHF-TEST: keel/requirement-180 (keel/ac-776)
 func TestWaitReportsHolderAtConfiguredInterval(t *testing.T) {
 	dir := t.TempDir()
-	holder := lock.Holder{PID: 4242, Label: "builder", RunID: "run-1"}
-	held, err := lock.Acquire(context.Background(), optionsWithHolder(dir, 2*time.Second, holder), "a", lock.Exclusive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = held.Release() })
+	holderProcess := startHolderHelper(t, dir, "a", lock.Exclusive)
+	holderPID := holderProcess.Process.Pid
 
 	capture := &captureHandler{}
 	opts := testOptions(dir, time.Second)
 	opts.ReportInterval = 200 * time.Millisecond
 	opts.Logger = slog.New(capture)
-	_, err = lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+	_, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
 	var timeout *lock.WaitTimeoutError
 	if !errors.As(err, &timeout) {
 		t.Fatalf("error = %T %v, want *WaitTimeoutError", err, err)
 	}
-	if got := capture.countWithPID(holder.PID); got < 4 || got > 6 {
+	if got := capture.countWithPID(holderPID); got < 4 || got > 6 {
 		t.Fatalf("holder reports = %d, want 4..6", got)
 	}
 }
@@ -155,12 +147,8 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 // DHF-TEST: keel/requirement-180 (keel/ac-778)
 func TestAcquireSetReleasesEarlierLocksOnFailure(t *testing.T) {
 	dir := t.TempDir()
-	held, err := lock.Acquire(context.Background(), testOptions(dir, time.Second), "b", lock.Exclusive)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = held.Release() })
-	_, err = lock.AcquireSet(context.Background(), testOptions(dir, 250*time.Millisecond), []lock.Request{
+	startHolderHelper(t, dir, "b", lock.Exclusive)
+	_, err := lock.AcquireSet(context.Background(), testOptions(dir, time.Second), []lock.Request{
 		{Name: "a", Mode: lock.Exclusive},
 		{Name: "b", Mode: lock.Exclusive},
 	})
@@ -238,7 +226,7 @@ func TestHolderSidecarIsDiagnosticAndAtomicallyReplaced(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "a.holder.json")); err != nil {
 		t.Fatal(err)
 	}
-	_, err = lock.Acquire(context.Background(), testOptions(dir, 200*time.Millisecond), "a", lock.Exclusive)
+	_, err = lock.Acquire(context.Background(), testOptions(dir, time.Second), "a", lock.Exclusive)
 	var timeout *lock.WaitTimeoutError
 	if !errors.As(err, &timeout) {
 		t.Fatalf("error = %v", err)
@@ -265,6 +253,28 @@ func TestHolderSidecarIsDiagnosticAndAtomicallyReplaced(t *testing.T) {
 	close(stop)
 	if err := <-readErr; err != nil {
 		t.Fatalf("reader observed partial holder file: %v", err)
+	}
+}
+
+// DHF-TEST: keel/requirement-180
+func TestAcquireHonorsExpiredBoundsBeforeFlock(t *testing.T) {
+	dir := t.TempDir()
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if handle, err := lock.Acquire(canceled, testOptions(dir, time.Second), "context", lock.Exclusive); !errors.Is(err, context.Canceled) {
+		if handle != nil {
+			_ = handle.Release()
+		}
+		t.Fatalf("canceled acquire error = %v, want context.Canceled", err)
+	}
+
+	handle, err := lock.Acquire(context.Background(), testOptions(dir, 0), "max-wait", lock.Exclusive)
+	if handle != nil {
+		_ = handle.Release()
+	}
+	var timeout *lock.WaitTimeoutError
+	if !errors.As(err, &timeout) || timeout.Lock != "max-wait" {
+		t.Fatalf("zero max-wait error = %T %v, want timeout naming max-wait", err, err)
 	}
 }
 

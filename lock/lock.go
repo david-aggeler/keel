@@ -101,10 +101,13 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 	for _, request := range requests {
 		handle, err := Acquire(ctx, options, request.Name, request.Mode)
 		if err != nil {
+			errs := []error{err}
 			for i := len(handles) - 1; i >= 0; i-- {
-				_ = handles[i].Release()
+				if releaseErr := handles[i].Release(); releaseErr != nil {
+					errs = append(errs, fmt.Errorf("keel/lock: release %q after set acquisition failed: %w", handles[i].name, releaseErr))
+				}
 			}
-			return nil, err
+			return nil, errors.Join(errs...)
 		}
 		handles = append(handles, handle)
 	}
