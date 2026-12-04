@@ -383,11 +383,6 @@ func (keelTestBridge) Metadata() vscode.DevtoolMetadata {
 	return vscode.DevtoolMetadata{Name: "keel-dev", Version: versionString(), Commit: buildCommit(), BuiltAt: buildTime()}
 }
 
-// DHF-REQ: keel/requirement-39, keel/requirement-43, keel/requirement-46, keel/requirement-48, keel/requirement-51, keel/requirement-65, keel/requirement-69
-func buildVSCodeDiscovery(root string) (vscode.DiscoveryDocument, error) {
-	return buildVSCodeDiscoveryFrom(root, newGoPackageIndex(context.Background(), logging.Discard(), root))
-}
-
 // buildVSCodeDiscoveryFrom assembles the discovery document with every Go
 // consumer reading one package index. A nil index scans per consumer.
 //
