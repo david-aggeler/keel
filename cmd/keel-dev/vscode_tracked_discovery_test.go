@@ -19,7 +19,7 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 		t.Skip("git not on PATH")
 	}
 	root := t.TempDir()
-	writeFile(t, root, "go.mod", "module example.com/discoveryfixture\n\ngo 1.25\n")
+	writeFile(t, root, "go.mod", "module example.com/discovery-fixture\n\ngo 1.25\n")
 	writeFile(t, root, ".gitignore", "scratchpad/\n")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
 	writeFile(t, root, filepath.Join("tracked", "tracked_test.go"), "package tracked\n\nimport \"testing\"\n\nfunc TestTracked(t *testing.T) {}\n")
@@ -74,8 +74,8 @@ func TestBridgeGoDiscoveryUsesTrackedNonExcludedFiles(t *testing.T) {
 // DHF-TEST: keel/requirement-85 (keel/ac-884)
 func TestBridgeGoDiscoveryFailsWhenTrackedFileQueryFails(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "go.mod", "module example.com/notgit\n\ngo 1.25\n")
-	writeFile(t, root, "walked_test.go", "package notgit\n\nimport \"testing\"\n\nfunc TestWalkFallback(t *testing.T) {}\n")
+	writeFile(t, root, "go.mod", "module example.com/not-a-git-repo\n\ngo 1.25\n")
+	writeFile(t, root, "walked_test.go", "package fixture\n\nimport \"testing\"\n\nfunc TestWalkFallback(t *testing.T) {}\n")
 
 	ctx := withRunStateProtocol(context.Background(), logging.Discard(), nil, root, io.Discard)
 	doc, err := (keelTestBridge{}).Discover(ctx)
