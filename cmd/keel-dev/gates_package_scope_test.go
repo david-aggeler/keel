@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -53,6 +55,11 @@ func TestStaticGateStepsExcludeIgnoredAndConfiguredPackages(t *testing.T) {
 	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
 	writeFile(t, root, ".gitignore", "scratchpad/\n")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
+	for _, dir := range []string{"tracked", "excluded", "scratchpad/broken"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	writeFile(t, root, "tracked/tracked.go", "package tracked\n")
 	writeFile(t, root, "excluded/excluded.go", "package excluded\n")
 	writeFile(t, root, "scratchpad/broken/broken.go", "package broken\n\nfunc Broken(\n")

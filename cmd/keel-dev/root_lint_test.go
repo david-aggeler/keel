@@ -339,7 +339,7 @@ func TestRunDirectCIDispatchesThroughLoggerAndGate(t *testing.T) {
 		t.Fatalf("run ci stdout = %q, want empty: ci declares no payload", stdout)
 	}
 	got := calls(t, callsFile)
-	for _, want := range []string{"go build ./...", "go test . -coverprofile=", "go tool cover"} {
+	for _, want := range []string{"go build .", "go test . -coverprofile=", "go tool cover"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("run ci calls missing %q:\n%s", want, got)
 		}
