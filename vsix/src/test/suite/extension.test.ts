@@ -51,6 +51,7 @@ import * as bridgeAdapterModule from '../../bridgeAdapter';
 import { adapterConfig, configRelativePath, configTemplateKeys, currentConfigVersion, defaultConfigTemplate, discoveryMaxBufferBytesCeiling, discoveryOutputMaxBufferBytes, discoverTests, readDesiredState, readAdapterConfig, runTests, upgradeConfig } from '../../bridgeAdapter';
 import { publishDiscovery, replacePublishedTestItem } from '../../tree';
 import { DesiredStateGroup, DiscoveryDocument, DiscoveryItem, RunEvent } from '../../protocol';
+import { initializeTrackedFixture } from './gitFixture';
 
 suite('Keel Test Bridge config contract', () => {
   // DHF-TEST: keel/requirement-40
@@ -1796,6 +1797,7 @@ process.exit(2);
       args: [],
       displayName: 'Keel'
     }, null, 2) + '\n');
+    initializeTrackedFixture(root);
 
     // requirement-65 (amended): a bare root serves no lanes until detect-lanes
     // runs; the maintenance item seeds .vscode/test-lanes.json with the gate lanes.
