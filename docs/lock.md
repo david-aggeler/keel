@@ -43,5 +43,6 @@ For a child that participates in work already protected by its parent, set the
 consumer-named `TokenEnv` variable to `lock.RenderToken(handles...)`. Re-entry
 requires both the lock name and the holder run ID to match. The returned child
 handle is non-owning, so releasing it does not close the parent's descriptor.
+Treat the rendered token as opaque; its encoding may change between versions.
 
 The package returns an unsupported-platform error outside Linux.

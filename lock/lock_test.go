@@ -37,9 +37,9 @@ func TestKilledHolderReleasesKernelLock(t *testing.T) {
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
+	started := time.Now()
 	_ = cmd.Wait()
 
-	started := time.Now()
 	h, err := lock.Acquire(context.Background(), testOptions(dir, time.Second), "a", lock.Exclusive)
 	if err != nil {
 		t.Fatal(err)
@@ -64,11 +64,36 @@ func TestExportedAPIOmitsAdministrativeReleaseOperations(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-180 (keel/ac-775, keel/ac-776)
-func TestBoundedWaitReportsHolderAndReturnsTypedError(t *testing.T) {
+// DHF-TEST: keel/requirement-180 (keel/ac-775)
+func TestBoundedWaitReturnsTypedErrorWithHolder(t *testing.T) {
 	dir := t.TempDir()
 	holder := lock.Holder{PID: 4242, Label: "builder", RunID: "run-1"}
-	held, err := lock.Acquire(context.Background(), optionsWithHolder(dir, time.Second, holder), "a", lock.Exclusive)
+	held, err := lock.Acquire(context.Background(), optionsWithHolder(dir, 3*time.Second, holder), "a", lock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = held.Release() })
+
+	started := time.Now()
+	_, err = lock.Acquire(context.Background(), testOptions(dir, 2*time.Second), "a", lock.Exclusive)
+	elapsed := time.Since(started)
+	var timeout *lock.WaitTimeoutError
+	if !errors.As(err, &timeout) {
+		t.Fatalf("error = %T %v, want *WaitTimeoutError", err, err)
+	}
+	if elapsed < 2*time.Second || elapsed >= 3*time.Second {
+		t.Fatalf("waited %s, want [2s, 3s)", elapsed)
+	}
+	if timeout.Lock != "a" || timeout.Holder.PID != holder.PID || timeout.Holder.Label != holder.Label {
+		t.Fatalf("timeout = %+v", timeout)
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-776)
+func TestWaitReportsHolderAtConfiguredInterval(t *testing.T) {
+	dir := t.TempDir()
+	holder := lock.Holder{PID: 4242, Label: "builder", RunID: "run-1"}
+	held, err := lock.Acquire(context.Background(), optionsWithHolder(dir, 2*time.Second, holder), "a", lock.Exclusive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,18 +103,10 @@ func TestBoundedWaitReportsHolderAndReturnsTypedError(t *testing.T) {
 	opts := testOptions(dir, time.Second)
 	opts.ReportInterval = 200 * time.Millisecond
 	opts.Logger = slog.New(capture)
-	started := time.Now()
 	_, err = lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
-	elapsed := time.Since(started)
 	var timeout *lock.WaitTimeoutError
 	if !errors.As(err, &timeout) {
 		t.Fatalf("error = %T %v, want *WaitTimeoutError", err, err)
-	}
-	if elapsed < time.Second || elapsed >= 1500*time.Millisecond {
-		t.Fatalf("waited %s, want [1s, 1.5s)", elapsed)
-	}
-	if timeout.Lock != "a" || timeout.Holder.PID != holder.PID || timeout.Holder.Label != holder.Label {
-		t.Fatalf("timeout = %+v", timeout)
 	}
 	if got := capture.countWithPID(holder.PID); got < 4 || got > 6 {
 		t.Fatalf("holder reports = %d, want 4..6", got)
@@ -99,36 +116,37 @@ func TestBoundedWaitReportsHolderAndReturnsTypedError(t *testing.T) {
 // DHF-TEST: keel/requirement-180 (keel/ac-777)
 func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	dir := t.TempDir()
-	opts := testOptions(dir, 2*time.Second)
-	first, err := lock.Acquire(context.Background(), opts, "a", lock.Shared)
-	if err != nil {
-		t.Fatal(err)
-	}
-	second, err := lock.Acquire(context.Background(), opts, "a", lock.Shared)
-	if err != nil {
-		t.Fatal(err)
-	}
+	first := startHolderHelper(t, dir, "a", lock.Shared)
+	second := startHolderHelper(t, dir, "a", lock.Shared)
+	opts := testOptions(dir, 3*time.Second)
 	done := make(chan error, 1)
 	var exclusive *lock.Handle
+	var err error
 	go func() {
 		exclusive, err = lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
 		done <- err
 	}()
-	if err := first.Release(); err != nil {
+	if err := first.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
+	_ = first.Wait()
 	select {
 	case err := <-done:
 		t.Fatalf("exclusive acquired after only one release: %v", err)
 	case <-time.After(150 * time.Millisecond):
 	}
-	if err := second.Release(); err != nil {
+	if err := second.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
+	released := time.Now()
+	_ = second.Wait()
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
+		}
+		if elapsed := time.Since(released); elapsed >= time.Second {
+			t.Fatalf("exclusive acquired %s after second release", elapsed)
 		}
 		t.Cleanup(func() { _ = exclusive.Release() })
 	case <-time.After(time.Second):
@@ -169,23 +187,44 @@ func TestMatchingInheritedTokenReturnsNonOwningHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = parent.Release() })
-	t.Setenv(opts.TokenEnv, lock.RenderToken(parent))
-	started := time.Now()
-	nested, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+	token := lock.RenderToken(parent)
+	output, err := runAcquireHelper(t, dir, "a", "parent-run", token)
+	if err != nil {
+		t.Fatalf("matching child acquire: %v: %s", err, output)
+	}
+	if string(output) != "acquired\n" {
+		t.Fatalf("matching child output = %q", output)
+	}
+	otherDir := t.TempDir()
+	other, err := lock.Acquire(context.Background(), optionsWithHolder(otherDir, time.Second, lock.Holder{RunID: "different-run"}), "a", lock.Exclusive)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if time.Since(started) >= 100*time.Millisecond {
-		t.Fatal("matching token did not re-enter promptly")
+	t.Cleanup(func() { _ = other.Release() })
+	output, err = runAcquireHelper(t, dir, "a", "parent-run", lock.RenderToken(other))
+	if err != nil || string(output) != "timeout\n" {
+		t.Fatalf("mismatched child result = %v, %q", err, output)
 	}
-	if err := nested.Release(); err != nil {
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-779)
+func TestRenderedTokenDoesNotAuthorizeAnotherValidLockName(t *testing.T) {
+	dir := t.TempDir()
+	opts := optionsWithHolder(dir, time.Second, lock.Holder{PID: os.Getpid(), RunID: "parent-run"})
+	parent, err := lock.Acquire(context.Background(), opts, "a,b", lock.Exclusive)
+	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(opts.TokenEnv, "a:different-run")
-	_, err = lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
-	var timeout *lock.WaitTimeoutError
-	if !errors.As(err, &timeout) {
-		t.Fatalf("mismatched token error = %v", err)
+	t.Cleanup(func() { _ = parent.Release() })
+	heldB, err := lock.Acquire(context.Background(), opts, "b", lock.Exclusive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = heldB.Release() })
+
+	output, err := runAcquireHelper(t, dir, "b", "parent-run", lock.RenderToken(parent))
+	if err != nil || string(output) != "timeout\n" {
+		t.Fatalf("delimiter-containing token result = %v, %q", err, output)
 	}
 }
 
@@ -231,16 +270,56 @@ func TestHolderSidecarIsDiagnosticAndAtomicallyReplaced(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-180 (keel/ac-780)
+func TestHolderSidecarWriteFailureDoesNotDenyAcquisition(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "a.holder.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := lock.Acquire(context.Background(), testOptions(dir, time.Second), "a", lock.Exclusive)
+	if err != nil {
+		t.Fatalf("diagnostic sidecar failure denied lock: %v", err)
+	}
+	if err := handle.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLockHelperProcess(t *testing.T) {
 	if os.Getenv("KEEL_LOCK_HELPER") != "1" {
 		return
 	}
 	dir := os.Getenv("KEEL_LOCK_DIR")
-	h, err := lock.Acquire(context.Background(), optionsWithHolder(dir, time.Hour, lock.Holder{PID: os.Getpid(), Label: "helper", RunID: "helper-run"}), os.Getenv("KEEL_LOCK_NAME"), lock.Exclusive)
+	mode := lock.Exclusive
+	if os.Getenv("KEEL_LOCK_MODE") == "shared" {
+		mode = lock.Shared
+	}
+	maxWait := time.Hour
+	if os.Getenv("KEEL_LOCK_ACTION") == "acquire" {
+		maxWait = 200 * time.Millisecond
+	}
+	opts := optionsWithHolder(dir, maxWait, lock.Holder{PID: os.Getpid(), Label: "helper", RunID: os.Getenv("KEEL_LOCK_RUN_ID")})
+	opts.TokenEnv = "KEEL_LOCK_TOKEN"
+	started := time.Now()
+	h, err := lock.Acquire(context.Background(), opts, os.Getenv("KEEL_LOCK_NAME"), mode)
 	if err != nil {
+		var timeout *lock.WaitTimeoutError
+		if errors.As(err, &timeout) && os.Getenv("KEEL_LOCK_ACTION") == "acquire" {
+			_, _ = io.WriteString(os.Stdout, "timeout\n")
+			return
+		}
 		os.Exit(2)
 	}
-	_ = h // The helper intentionally holds the descriptor until it is killed.
+	if os.Getenv("KEEL_LOCK_ACTION") == "acquire" {
+		_ = h.Release()
+		if time.Since(started) >= 100*time.Millisecond {
+			_, _ = io.WriteString(os.Stdout, "slow\n")
+			return
+		}
+		_, _ = io.WriteString(os.Stdout, "acquired\n")
+		return
+	}
+	_ = h
 	_, _ = io.WriteString(os.Stdout, "ready\n")
 	select {}
 }
@@ -253,11 +332,44 @@ func optionsWithHolder(dir string, maxWait time.Duration, holder lock.Holder) lo
 	return lock.Options{Dir: dir, MaxWait: maxWait, Holder: holder}
 }
 
-func helperCommand(t *testing.T, dir, name string, _ lock.Mode, _ lock.Holder) *exec.Cmd {
+func helperCommand(t *testing.T, dir, name string, mode lock.Mode, holder lock.Holder) *exec.Cmd {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestLockHelperProcess$")
-	cmd.Env = append(os.Environ(), "KEEL_LOCK_HELPER=1", "KEEL_LOCK_DIR="+dir, "KEEL_LOCK_NAME="+name)
+	modeValue := "exclusive"
+	if mode == lock.Shared {
+		modeValue = "shared"
+	}
+	cmd.Env = append(os.Environ(), "KEEL_LOCK_HELPER=1", "KEEL_LOCK_DIR="+dir, "KEEL_LOCK_NAME="+name, "KEEL_LOCK_MODE="+modeValue, "KEEL_LOCK_RUN_ID="+holder.RunID)
 	return cmd
+}
+
+func startHolderHelper(t *testing.T, dir, name string, mode lock.Mode) *exec.Cmd {
+	t.Helper()
+	cmd := helperCommand(t, dir, name, mode, lock.Holder{RunID: "holder-run"})
+	ready, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if line, err := bufio.NewReader(ready).ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("helper readiness = %q, %v", line, err)
+	}
+	t.Cleanup(func() {
+		if cmd.ProcessState == nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	})
+	return cmd
+}
+
+func runAcquireHelper(t *testing.T, dir, name, runID, token string) ([]byte, error) {
+	t.Helper()
+	cmd := helperCommand(t, dir, name, lock.Exclusive, lock.Holder{RunID: runID})
+	cmd.Env = append(cmd.Env, "KEEL_LOCK_ACTION=acquire", "KEEL_LOCK_TOKEN="+token)
+	return cmd.Output()
 }
 
 type captureHandler struct {

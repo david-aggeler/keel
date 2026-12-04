@@ -114,13 +114,25 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 // RenderToken renders owning handles for use as the value of Options.TokenEnv
 // in a child process. Handles without a run ID are omitted.
 func RenderToken(handles ...*Handle) string {
-	entries := make([]string, 0, len(handles))
+	entries := make([]tokenEntry, 0, len(handles))
 	for _, handle := range handles {
 		if handle != nil && handle.name != "" && handle.runID != "" {
-			entries = append(entries, handle.name+":"+handle.runID)
+			entries = append(entries, tokenEntry{Name: handle.name, RunID: handle.runID})
 		}
 	}
-	return strings.Join(entries, ",")
+	if len(entries) == 0 {
+		return ""
+	}
+	token, err := json.Marshal(entries)
+	if err != nil {
+		return ""
+	}
+	return string(token)
+}
+
+type tokenEntry struct {
+	Name  string `json:"name"`
+	RunID string `json:"run_id"`
 }
 
 func validate(options Options, name string, mode Mode) error {
@@ -146,9 +158,12 @@ func tokenMatches(token, name, runID string) bool {
 	if token == "" || runID == "" {
 		return false
 	}
-	for _, entry := range strings.Split(token, ",") {
-		parts := strings.SplitN(entry, ":", 2)
-		if len(parts) == 2 && parts[0] == name && parts[1] == runID {
+	var entries []tokenEntry
+	if json.Unmarshal([]byte(token), &entries) != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.Name == name && entry.RunID == runID {
 			return true
 		}
 	}
