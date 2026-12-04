@@ -3827,6 +3827,7 @@ func TestRunVSCodeLaneDirectDispatcherBranches(t *testing.T) {
 	bin := t.TempDir()
 	callsFile := filepath.Join(bin, "calls.log")
 	stub(t, bin, callsFile, "go", "exit 0")
+	stubTrackedGoFiles(t, bin, callsFile, "go.mod", "root_test.go")
 	t.Setenv("PATH", bin)
 	if code, err := runVSCodeLane(context.Background(), nil, root, vscodeLaneTestFast, "run-1", 1024, nil); err != nil || code != 0 {
 		t.Fatalf("test-fast lane = code %d err %v, want success", code, err)

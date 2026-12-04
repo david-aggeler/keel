@@ -92,6 +92,7 @@ func TestVSCodeTestFastLaneIgnoresGitignoredPackages(t *testing.T) {
 		t.Skip("git not on PATH")
 	}
 	root := t.TempDir()
+	mkdirAllFixture(t, root, "tracked", "scratchpad/broken")
 	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
 	writeFile(t, root, ".gitignore", "scratchpad/\n")
 	writeFile(t, root, "tracked/tracked.go", "package tracked\n\nfunc One() int { return 1 }\n")
@@ -128,6 +129,7 @@ func TestVSCodeTestFastLaneUsesTrackedNonExcludedPackages(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
+	mkdirAllFixture(t, root, "tracked", "excluded")
 	writeFile(t, root, keelDevConfigFile, "gate:\n  excludes:\n    - excluded/**\n")
 	writeFile(t, root, "tracked/tracked.go", "package tracked\n")
 	writeFile(t, root, "excluded/excluded.go", "package excluded\n")
@@ -205,5 +207,16 @@ func TestTrackedGoPackagesMatchesToolchainEnumerationOnTheRealTree(t *testing.T)
 	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tracked packages differ from go list ./... minus ignored dirs\n got: %v\nwant: %v", got, want)
+	}
+}
+
+// mkdirAllFixture creates fixture directories under root; writeFile does not
+// create parents.
+func mkdirAllFixture(t *testing.T, root string, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
