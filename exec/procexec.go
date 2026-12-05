@@ -424,7 +424,7 @@ type captureWriter struct {
 	mu             sync.Mutex
 	buf            bytes.Buffer
 	pending        bytes.Buffer
-	pendingDropped int
+	pendingDropped uint64
 	pendingVisible bool
 	pendingUTF8    [utf8.UTFMax]byte
 	pendingUTF8Len int
@@ -513,7 +513,7 @@ func (w *captureWriter) appendPending(p []byte) {
 	if kept > 0 {
 		_, _ = w.pending.Write(p[:kept])
 	}
-	w.pendingDropped += len(p) - kept
+	w.pendingDropped = saturatingAddUint64(w.pendingDropped, uint64(len(p)-kept))
 }
 
 // updatePendingVisibility classifies whitespace incrementally so a multi-byte
@@ -574,7 +574,7 @@ func (w *captureWriter) emitPendingLine() {
 		}
 	}
 	line := string(data[:cut])
-	truncated := w.pendingDropped + len(data) - cut
+	truncated := saturatingAddUint64(w.pendingDropped, uint64(len(data)-cut))
 	visible := w.pendingVisible
 	w.pending.Reset()
 	w.pendingDropped = 0
@@ -604,8 +604,8 @@ func (w *captureWriter) flush() {
 // w.mu.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
-func (w *captureWriter) logLine(line string, truncated int, visible bool) {
-	lineBytes := len(line) + truncated
+func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
+	lineBytes := saturatingAddUint64(uint64(len(line)), truncated)
 	line = strings.TrimRight(line, "\r")
 	if !visible {
 		return
@@ -616,16 +616,22 @@ func (w *captureWriter) logLine(line string, truncated int, visible bool) {
 	}
 	data := redactedString(line, truncated > 0)
 	if truncated > 0 {
-		if len(data) > maxLogLineBytes {
-			cut := maxLogLineBytes
+		dataLimit := uint64(maxLogLineBytes)
+		if lineBytes < dataLimit {
+			dataLimit = lineBytes
+		}
+		if uint64(len(data)) > dataLimit {
+			cut := int(dataLimit)
 			for cut > 0 && !utf8.RuneStart(data[cut]) {
 				cut--
 			}
 			data = data[:cut]
 		}
 		// ac-889 defines truncation against the emitted, already-redacted data,
-		// so length-changing redaction is part of the exact byte delta.
-		truncated = lineBytes - len(data)
+		// so length-changing redaction is part of the exact byte delta. Capping
+		// expanding redaction at the original logical-line length keeps that
+		// delta non-negative as well as exact.
+		truncated = lineBytes - uint64(len(data))
 	}
 	w.tail.add(w.streamName, data, class.Declared, truncated)
 
@@ -755,10 +761,10 @@ type tailLine struct {
 	stream    string
 	data      string
 	declared  slog.Leveler
-	truncated int
+	truncated uint64
 }
 
-func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated int) {
+func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated uint64) {
 	if t == nil {
 		return
 	}
@@ -769,7 +775,7 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated i
 			cut--
 		}
 		line.data = data[:cut]
-		line.truncated += len(data) - cut
+		line.truncated = saturatingAddUint64(line.truncated, uint64(len(data)-cut))
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -785,6 +791,17 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated i
 	if t.next == 0 {
 		t.full = true
 	}
+}
+
+// saturatingAddUint64 prevents byte-accounting wrap. A physical stream cannot
+// exceed uint64 bytes on supported platforms, but saturation keeps corrupted or
+// synthetic state from turning a large truncation count into a small one.
+func saturatingAddUint64(a, b uint64) uint64 {
+	const maxUint64 = ^uint64(0)
+	if maxUint64-a < b {
+		return maxUint64
+	}
+	return a + b
 }
 
 // lines returns the retained lines, oldest first.

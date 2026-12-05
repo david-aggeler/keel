@@ -15,7 +15,7 @@ type capturedLine struct {
 	level          string
 	data           string
 	declaredLevel  string
-	truncatedBytes int
+	truncatedBytes uint64
 }
 
 // recordingProcessLogger implements processLogger and captures the level and
@@ -35,7 +35,7 @@ func (l *recordingProcessLogger) record(level, msg string, args ...any) {
 		case "data":
 			line.data, _ = args[i+1].(string)
 		case "truncated_bytes":
-			line.truncatedBytes, _ = args[i+1].(int)
+			line.truncatedBytes, _ = args[i+1].(uint64)
 		case "declared_level":
 			line.declaredLevel, _ = args[i+1].(string)
 		}
@@ -149,11 +149,11 @@ func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
 			if len(got.data) > maxLogLineBytes || !utf8.ValidString(got.data) {
 				t.Fatalf("logged data bytes/valid = %d/%v, want at most %d valid bytes", len(got.data), utf8.ValidString(got.data), maxLogLineBytes)
 			}
-			if got.truncatedBytes != len(line)-len(got.data) {
+			if got.truncatedBytes != uint64(len(line)-len(got.data)) {
 				t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
 			}
 			tailLines := tail.lines()
-			if len(tailLines) != 1 || tailLines[0].truncated != len(line)-len(tailLines[0].data) {
+			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)-len(tailLines[0].data)) {
 				t.Fatalf("tail = %#v, want one line with all earlier and tail truncation counted", tailLines)
 			}
 		})
@@ -206,10 +206,86 @@ func TestCaptureWriterRedactsCredentialSpanningLogLineCap(t *testing.T) {
 				if len(got.data) > maxLogLineBytes {
 					t.Fatalf("logged data bytes = %d, want at most %d", len(got.data), maxLogLineBytes)
 				}
-				if got.truncatedBytes != len(line)-len(got.data) {
+				if got.truncatedBytes != uint64(len(line)-len(got.data)) {
 					t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
 				}
 			})
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterKeepsExpandingRedactionTruncationExact(t *testing.T) {
+	for _, terminator := range []string{"\n", ""} {
+		name := "newline"
+		if terminator == "" {
+			name = "flush"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			tail := &outputTail{}
+			w := &captureWriter{logger: logger, streamName: "stderr", tail: tail}
+			line := append([]byte("Bearer a"), 0xc2)
+
+			if _, err := w.Write(append(append([]byte(nil), line...), terminator...)); err != nil {
+				t.Fatalf("Write returned error: %v", err)
+			}
+			if terminator == "" {
+				w.flush()
+			}
+
+			if len(logger.lines) != 1 {
+				t.Fatalf("records = %#v, want one redacted line", logger.lines)
+			}
+			got := logger.lines[0]
+			if strings.Contains(got.data, "Bearer a") {
+				t.Fatalf("logged data exposes credential fragment: %q", got.data)
+			}
+			if got.truncatedBytes != uint64(len(line)-len(got.data)) {
+				t.Fatalf("truncated_bytes = %d, want exact non-negative delta %d", got.truncatedBytes, len(line)-len(got.data))
+			}
+			tailLines := tail.lines()
+			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)-len(tailLines[0].data)) {
+				t.Fatalf("tail = %#v, want exact non-negative truncation", tailLines)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterCountsPast32BitMaxInt(t *testing.T) {
+	logger := &recordingProcessLogger{}
+	tail := &outputTail{}
+	const dropped = uint64(1<<31) + 17
+	w := &captureWriter{
+		logger:         logger,
+		streamName:     "stdout",
+		tail:           tail,
+		pendingDropped: dropped,
+		pendingVisible: true,
+	}
+	w.pending.WriteByte('x')
+
+	w.flush()
+
+	if len(logger.lines) != 1 || logger.lines[0].truncatedBytes != dropped {
+		t.Fatalf("records = %#v, want truncated_bytes=%d", logger.lines, dropped)
+	}
+	tailLines := tail.lines()
+	if len(tailLines) != 1 || tailLines[0].truncated != dropped {
+		t.Fatalf("tail = %#v, want truncated=%d", tailLines, dropped)
+	}
+	if got, want := saturatingAddUint64(^uint64(0)-1, 2), ^uint64(0); got != want {
+		t.Fatalf("overflow-safe byte count = %d, want saturation at %d", got, want)
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-250)
+func TestNewOutputLimitUsesDefaultForNonPositiveMax(t *testing.T) {
+	for _, max := range []int{0, -1} {
+		limit := newOutputLimit(max, nil)
+		if limit.max != DefaultMaxOutputBytes {
+			t.Fatalf("newOutputLimit(%d).max = %d, want DefaultMaxOutputBytes %d", max, limit.max, DefaultMaxOutputBytes)
 		}
 	}
 }
@@ -276,7 +352,7 @@ func TestCaptureWriterClassifiesOnlyRetainedPrefixOfOverlongLine(t *testing.T) {
 			if len(logger.lines) != 1 || logger.lines[0].level != "DEBUG" || logger.lines[0].declaredLevel != "" {
 				t.Fatalf("records = %#v, want suffix marker outside the classification boundary", logger.lines)
 			}
-			if got, want := logger.lines[0].truncatedBytes, len(" LEVEL=ERROR"); got != want {
+			if got, want := logger.lines[0].truncatedBytes, uint64(len(" LEVEL=ERROR")); got != want {
 				t.Fatalf("truncated_bytes = %d, want %d", got, want)
 			}
 		})
@@ -393,7 +469,7 @@ func TestOutputTailTruncatesLongLinesOnARuneBoundary(t *testing.T) {
 		t.Fatalf("truncated data len = %d valid=%v, want %d bytes cut before the split rune",
 			len(got[0].data), utf8.ValidString(got[0].data), failureTailLineBytes-1)
 	}
-	if got[0].truncated != len(long)-len(got[0].data) {
+	if got[0].truncated != uint64(len(long)-len(got[0].data)) {
 		t.Fatalf("truncated = %d, want %d", got[0].truncated, len(long)-len(got[0].data))
 	}
 	var nilTail *outputTail
