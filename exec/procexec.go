@@ -538,7 +538,15 @@ func (w *captureWriter) updatePendingVisibility(p []byte) {
 			w.pendingVisible = true
 			return
 		}
-		p = p[size-oldLen:]
+		consumedFromP := size - oldLen
+		if consumedFromP < 0 {
+			// DecodeRune reports invalid encodings as a one-byte RuneError. That
+			// rune is visible and returns above; keep the slice boundary safe if
+			// visibility classification ever changes independently.
+			w.pendingVisible = true
+			return
+		}
+		p = p[consumedFromP:]
 	}
 	for len(p) > 0 {
 		if !utf8.FullRune(p) {

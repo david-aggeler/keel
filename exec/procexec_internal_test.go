@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -313,6 +314,37 @@ func TestCaptureWriterPreservesWhitespaceAcrossSplitUTF8Rune(t *testing.T) {
 			}
 			if len(logger.lines) != 0 {
 				t.Fatalf("records = %#v, want a split Unicode whitespace-only line to stay blank", logger.lines)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-24, keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterHandlesInvalidContinuationAfterSplitUTF8Prefix(t *testing.T) {
+	for _, terminator := range []string{"\n", ""} {
+		name := "newline"
+		if terminator == "" {
+			name = "flush"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			w := &captureWriter{logger: logger, streamName: "stdout"}
+			prefix := []byte{0xe2, 0x80}
+
+			if _, err := w.Write(prefix); err != nil {
+				t.Fatalf("first Write returned error: %v", err)
+			}
+			if _, err := w.Write(append([]byte{'A'}, terminator...)); err != nil {
+				t.Fatalf("second Write returned error: %v", err)
+			}
+			if terminator == "" {
+				w.flush()
+			}
+			if len(logger.lines) != 1 {
+				t.Fatalf("records = %#v, want one visible malformed UTF-8 line", logger.lines)
+			}
+			if got, want := []byte(logger.lines[0].data), append(prefix, 'A'); !bytes.Equal(got, want) {
+				t.Fatalf("logged data = %v, want %v", got, want)
 			}
 		})
 	}
