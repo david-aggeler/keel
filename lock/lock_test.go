@@ -151,6 +151,49 @@ func TestBlockingReportHandlerDoesNotExtendMaxWait(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-180 (keel/ac-776)
+func TestBlockingReportHandlerDoesNotSuppressAnotherWaiter(t *testing.T) {
+	dir := t.TempDir()
+	startHolderHelper(t, dir, "a", lock.Exclusive)
+	holderB := startHolderHelper(t, dir, "b", lock.Exclusive)
+
+	blocked := &blockingHandler{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	blockedOptions := testOptions(dir, 300*time.Millisecond)
+	blockedOptions.ReportInterval = 10 * time.Millisecond
+	blockedOptions.Logger = slog.New(blocked)
+	blockedResult := make(chan error, 1)
+	go func() {
+		_, err := lock.Acquire(context.Background(), blockedOptions, "a", lock.Exclusive)
+		blockedResult <- err
+	}()
+
+	select {
+	case <-blocked.started:
+	case <-time.After(time.Second):
+		close(blocked.release)
+		t.Fatal("first wait report handler was not called")
+	}
+
+	capture := &captureHandler{}
+	otherOptions := testOptions(dir, 150*time.Millisecond)
+	otherOptions.ReportInterval = 25 * time.Millisecond
+	otherOptions.Logger = slog.New(capture)
+	_, err := lock.Acquire(context.Background(), otherOptions, "b", lock.Exclusive)
+	close(blocked.release)
+	<-blockedResult
+
+	var timeout *lock.WaitTimeoutError
+	if !errors.As(err, &timeout) {
+		t.Fatalf("second waiter error = %T %v, want *WaitTimeoutError", err, err)
+	}
+	if got := capture.countWithPID(holderB.Process.Pid); got < 4 || got > 7 {
+		t.Fatalf("second waiter holder reports = %d, want 4..7", got)
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-776)
 func TestQueuedWaitReportIsDiscardedAfterAcquisition(t *testing.T) {
 	dir := t.TempDir()
 	holder := startHolderHelper(t, dir, "a", lock.Exclusive)

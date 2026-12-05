@@ -259,7 +259,7 @@ func reportHolderWriteFailure(options Options, name string, err error) {
 	if options.Logger == nil {
 		return
 	}
-	dispatchDiagnostic(func() {
+	dispatchDiagnostic(options.Logger, func() {
 		options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
 	})
 }
@@ -273,20 +273,28 @@ type waitReporter struct {
 
 const diagnosticQueueSize = 1
 
-var diagnosticQueue = make(chan func(), diagnosticQueueSize)
-
-func init() {
-	go func() {
-		for diagnostic := range diagnosticQueue {
-			diagnostic()
-		}
-	}()
+type diagnosticDispatcher struct {
+	queue chan func()
 }
 
-func dispatchDiagnostic(diagnostic func()) {
+var diagnosticDispatchers sync.Map
+
+func dispatchDiagnostic(logger *slog.Logger, diagnostic func()) {
+	dispatcher := &diagnosticDispatcher{queue: make(chan func(), diagnosticQueueSize)}
+	actual, loaded := diagnosticDispatchers.LoadOrStore(logger, dispatcher)
+	if !loaded {
+		go dispatcher.run()
+	}
+	dispatcher = actual.(*diagnosticDispatcher)
 	select {
-	case diagnosticQueue <- diagnostic:
+	case dispatcher.queue <- diagnostic:
 	default:
+	}
+}
+
+func (d *diagnosticDispatcher) run() {
+	for diagnostic := range d.queue {
+		diagnostic()
 	}
 }
 
@@ -306,7 +314,7 @@ func (r *waitReporter) report() {
 	if r == nil {
 		return
 	}
-	dispatchDiagnostic(func() {
+	dispatchDiagnostic(r.options.Logger, func() {
 		select {
 		case <-r.done:
 			return
