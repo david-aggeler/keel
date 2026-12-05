@@ -516,7 +516,7 @@ func (w *captureWriter) appendPending(p []byte) {
 	w.pendingDropped += len(p) - kept
 }
 
-// updatePendingVisibility classifies whitespace incrementally so a multibyte
+// updatePendingVisibility classifies whitespace incrementally so a multi-byte
 // whitespace rune split across Write calls is decoded as one rune rather than
 // two visible RuneError fragments. Invalid UTF-8 remains visible, matching
 // strings.TrimSpace's treatment of invalid bytes.
