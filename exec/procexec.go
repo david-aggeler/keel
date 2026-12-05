@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
@@ -422,6 +423,7 @@ type captureWriter struct {
 	buf            bytes.Buffer
 	pending        bytes.Buffer
 	pendingDropped int
+	pendingVisible bool
 	stream         io.Writer
 	logger         processLogger
 	// program is the Request's Program; it tags output records at Warn or
@@ -495,6 +497,9 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 // appendPending retains a bounded prefix of the current logical line and
 // counts the remainder without allocating for it.
 func (w *captureWriter) appendPending(p []byte) {
+	if !w.pendingVisible && bytes.IndexFunc(p, func(r rune) bool { return !unicode.IsSpace(r) }) >= 0 {
+		w.pendingVisible = true
+	}
 	remaining := maxLogLineBytes - w.pending.Len()
 	if remaining < 0 {
 		remaining = 0
@@ -525,9 +530,11 @@ func (w *captureWriter) emitPendingLine() {
 	}
 	line := string(data[:cut])
 	truncated := w.pendingDropped + len(data) - cut
+	visible := w.pendingVisible
 	w.pending.Reset()
 	w.pendingDropped = 0
-	w.logLine(line, truncated)
+	w.pendingVisible = false
+	w.logLine(line, truncated, visible)
 }
 
 // flush emits any final unterminated line still buffered after the process has
@@ -551,16 +558,16 @@ func (w *captureWriter) flush() {
 // w.mu.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
-func (w *captureWriter) logLine(line string, truncated int) {
+func (w *captureWriter) logLine(line string, truncated int, visible bool) {
 	line = strings.TrimRight(line, "\r")
-	if strings.TrimSpace(line) == "" {
+	if !visible {
 		return
 	}
 	var class LineClass
 	if w.classify != nil {
 		class = w.classify(w.streamName, line)
 	}
-	data := redactedString(line)
+	data := redactedString(line, truncated > 0)
 	w.tail.add(w.streamName, data, class.Declared, truncated)
 
 	args := []any{
@@ -860,8 +867,15 @@ func capCommandLine(parts []string) string {
 	return line[:cut] + suffix
 }
 
-func redactedString(s string) string {
-	return logging.RedactErr(errors.New(s)).Error()
+func redactedString(s string, truncated bool) string {
+	if !truncated {
+		return logging.RedactErr(errors.New(s)).Error()
+	}
+	// Complete any credential syntax whose terminator fell beyond the retained
+	// prefix. Redaction then sees the sensitive span without retaining the
+	// dropped suffix. Removing the synthetic terminator restores the bounded
+	// prefix shape; conservative masking is preferable to exposing a secret.
+	return strings.TrimSuffix(redaction.String(s+"@"), "@")
 }
 
 func shellQuote(s string) string {

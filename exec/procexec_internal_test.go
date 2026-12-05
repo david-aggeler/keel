@@ -157,6 +157,54 @@ func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterRedactsCredentialSpanningLogLineCap(t *testing.T) {
+	logger := &recordingProcessLogger{}
+	w := &captureWriter{logger: logger, streamName: "stderr"}
+	secret := "cutoff-spanning-secret"
+	prefix := strings.Repeat("x", maxLogLineBytes-len(" postgres://user:")-len(secret))
+	line := prefix + " postgres://user:" + secret + "@database.example/app"
+
+	mustWrite(t, w, line+"\n")
+
+	if len(logger.lines) != 1 {
+		t.Fatalf("records = %#v, want one truncated line", logger.lines)
+	}
+	if strings.Contains(logger.lines[0].data, secret) {
+		t.Fatalf("logged data exposes cutoff-spanning credential %q", secret)
+	}
+	if !strings.Contains(logger.lines[0].data, "postgres://user:***") {
+		t.Fatalf("logged data = %q, want a redaction marker", logger.lines[0].data)
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterClassifiesOverlongLineUsingDroppedVisibleBytes(t *testing.T) {
+	for _, terminator := range []string{"\n", ""} {
+		name := "newline"
+		if terminator == "" {
+			name = "flush"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			w := &captureWriter{logger: logger, streamName: "stdout"}
+			line := strings.Repeat(" ", maxLogLineBytes) + "visible-after-cap"
+
+			mustWrite(t, w, line+terminator)
+			if terminator == "" {
+				w.flush()
+			}
+
+			if len(logger.lines) != 1 {
+				t.Fatalf("records = %#v, want one non-blank truncated line", logger.lines)
+			}
+			if got, want := logger.lines[0].truncatedBytes, len("visible-after-cap"); got != want {
+				t.Fatalf("truncated_bytes = %d, want %d", got, want)
+			}
+		})
+	}
+}
+
 func mustWrite(t *testing.T, w *captureWriter, s string) {
 	t.Helper()
 	if _, err := w.Write([]byte(s)); err != nil {
