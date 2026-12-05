@@ -14,6 +14,7 @@ import (
 type capturedLine struct {
 	level          string
 	data           string
+	declaredLevel  string
 	truncatedBytes int
 }
 
@@ -35,6 +36,8 @@ func (l *recordingProcessLogger) record(level, msg string, args ...any) {
 			line.data, _ = args[i+1].(string)
 		case "truncated_bytes":
 			line.truncatedBytes, _ = args[i+1].(int)
+		case "declared_level":
+			line.declaredLevel, _ = args[i+1].(string)
 		}
 	}
 	l.lines = append(l.lines, line)
@@ -159,27 +162,61 @@ func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
 
 // DHF-TEST: keel/requirement-81 (keel/ac-889)
 func TestCaptureWriterRedactsCredentialSpanningLogLineCap(t *testing.T) {
-	logger := &recordingProcessLogger{}
-	w := &captureWriter{logger: logger, streamName: "stderr"}
-	secret := "cutoff-spanning-secret"
-	prefix := strings.Repeat("x", maxLogLineBytes-len(" postgres://user:")-len(secret))
-	line := prefix + " postgres://user:" + secret + "@database.example/app"
+	for _, tc := range []struct {
+		name      string
+		retained  string
+		dropped   string
+		forbidden string
+	}{
+		{
+			name:      "shrinking DSN redaction",
+			retained:  " postgres://user:cutoff-spanning-secret",
+			dropped:   "@database.example/app",
+			forbidden: "cutoff-spanning-secret",
+		},
+		{
+			name:      "expanding bearer redaction",
+			retained:  " Bearer a",
+			dropped:   " trailing suffix",
+			forbidden: "Bearer a",
+		},
+	} {
+		for _, terminator := range []string{"\n", ""} {
+			name := "newline"
+			if terminator == "" {
+				name = "flush"
+			}
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				logger := &recordingProcessLogger{}
+				w := &captureWriter{logger: logger, streamName: "stderr"}
+				line := strings.Repeat("x", maxLogLineBytes-len(tc.retained)) + tc.retained + tc.dropped
 
-	mustWrite(t, w, line+"\n")
+				mustWrite(t, w, line+terminator)
+				if terminator == "" {
+					w.flush()
+				}
 
-	if len(logger.lines) != 1 {
-		t.Fatalf("records = %#v, want one truncated line", logger.lines)
-	}
-	if strings.Contains(logger.lines[0].data, secret) {
-		t.Fatalf("logged data exposes cutoff-spanning credential %q", secret)
-	}
-	if !strings.Contains(logger.lines[0].data, "postgres://user:***") {
-		t.Fatalf("logged data = %q, want a redaction marker", logger.lines[0].data)
+				if len(logger.lines) != 1 {
+					t.Fatalf("records = %#v, want one truncated line", logger.lines)
+				}
+				got := logger.lines[0]
+				if strings.Contains(got.data, tc.forbidden) {
+					t.Fatalf("logged data exposes credential fragment %q", tc.forbidden)
+				}
+				if len(got.data) > maxLogLineBytes {
+					t.Fatalf("logged data bytes = %d, want at most %d", len(got.data), maxLogLineBytes)
+				}
+				if got.truncatedBytes != len(line)-len(got.data) {
+					t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
+				}
+			})
+		}
 	}
 }
 
-// DHF-TEST: keel/requirement-81 (keel/ac-889)
-func TestCaptureWriterClassifiesOverlongLineUsingDroppedVisibleBytes(t *testing.T) {
+// DHF-TEST: keel/requirement-24, keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterPreservesWhitespaceAcrossSplitUTF8Rune(t *testing.T) {
+	space := []byte("\u2003")
 	for _, terminator := range []string{"\n", ""} {
 		name := "newline"
 		if terminator == "" {
@@ -188,17 +225,58 @@ func TestCaptureWriterClassifiesOverlongLineUsingDroppedVisibleBytes(t *testing.
 		t.Run(name, func(t *testing.T) {
 			logger := &recordingProcessLogger{}
 			w := &captureWriter{logger: logger, streamName: "stdout"}
-			line := strings.Repeat(" ", maxLogLineBytes) + "visible-after-cap"
+
+			if _, err := w.Write(space[:1]); err != nil {
+				t.Fatalf("first Write returned error: %v", err)
+			}
+			if _, err := w.Write(append(append([]byte(nil), space[1:]...), terminator...)); err != nil {
+				t.Fatalf("second Write returned error: %v", err)
+			}
+			if terminator == "" {
+				w.flush()
+			}
+			if len(logger.lines) != 0 {
+				t.Fatalf("records = %#v, want a split Unicode whitespace-only line to stay blank", logger.lines)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-24, keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterClassifiesOnlyRetainedPrefixOfOverlongLine(t *testing.T) {
+	for _, terminator := range []string{"\n", ""} {
+		name := "newline"
+		if terminator == "" {
+			name = "flush"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			var classified string
+			w := &captureWriter{
+				logger:     logger,
+				streamName: "stdout",
+				classify: func(_ string, line string) LineClass {
+					classified = line
+					if strings.Contains(line, "LEVEL=ERROR") {
+						return LineClass{Level: slog.LevelError, Declared: slog.LevelError}
+					}
+					return LineClass{}
+				},
+			}
+			line := strings.Repeat("x", maxLogLineBytes) + " LEVEL=ERROR"
 
 			mustWrite(t, w, line+terminator)
 			if terminator == "" {
 				w.flush()
 			}
 
-			if len(logger.lines) != 1 {
-				t.Fatalf("records = %#v, want one non-blank truncated line", logger.lines)
+			if got, want := classified, line[:maxLogLineBytes]; got != want {
+				t.Fatalf("classified line bytes = %d, want retained prefix bytes = %d", len(got), len(want))
 			}
-			if got, want := logger.lines[0].truncatedBytes, len("visible-after-cap"); got != want {
+			if len(logger.lines) != 1 || logger.lines[0].level != "DEBUG" || logger.lines[0].declaredLevel != "" {
+				t.Fatalf("records = %#v, want suffix marker outside the classification boundary", logger.lines)
+			}
+			if got, want := logger.lines[0].truncatedBytes, len(" LEVEL=ERROR"); got != want {
 				t.Fatalf("truncated_bytes = %d, want %d", got, want)
 			}
 		})

@@ -108,8 +108,10 @@ type Request struct {
 	// Classify, when non-nil, is the per-process-type adapter (keel/requirement-2)
 	// for a child whose output format the caller knows. keel/exec calls it once
 	// per clean output line with the stream name ("stdout" or "stderr") and the
-	// line, and applies the returned [LineClass]. Core keel/exec never reads a
-	// level out of the text itself; nil leaves every line unclassified.
+	// retained raw line prefix, and applies the returned [LineClass]. For a line
+	// longer than the child-output log cap, the dropped suffix is not available
+	// to the classifier. Core keel/exec never reads a level out of the text
+	// itself; nil leaves every line unclassified.
 	Classify func(stream, line string) LineClass
 	// FailureLevel is the severity of the END record and the replayed output
 	// tail when the child exits non-zero. Nil means Error. Set it for a child
@@ -424,6 +426,8 @@ type captureWriter struct {
 	pending        bytes.Buffer
 	pendingDropped int
 	pendingVisible bool
+	pendingUTF8    [utf8.UTFMax]byte
+	pendingUTF8Len int
 	stream         io.Writer
 	logger         processLogger
 	// program is the Request's Program; it tags output records at Warn or
@@ -497,9 +501,7 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 // appendPending retains a bounded prefix of the current logical line and
 // counts the remainder without allocating for it.
 func (w *captureWriter) appendPending(p []byte) {
-	if !w.pendingVisible && bytes.IndexFunc(p, func(r rune) bool { return !unicode.IsSpace(r) }) >= 0 {
-		w.pendingVisible = true
-	}
+	w.updatePendingVisibility(p)
 	remaining := maxLogLineBytes - w.pending.Len()
 	if remaining < 0 {
 		remaining = 0
@@ -514,9 +516,52 @@ func (w *captureWriter) appendPending(p []byte) {
 	w.pendingDropped += len(p) - kept
 }
 
+// updatePendingVisibility classifies whitespace incrementally so a multibyte
+// whitespace rune split across Write calls is decoded as one rune rather than
+// two visible RuneError fragments. Invalid UTF-8 remains visible, matching
+// strings.TrimSpace's treatment of invalid bytes.
+func (w *captureWriter) updatePendingVisibility(p []byte) {
+	if w.pendingVisible {
+		return
+	}
+	if w.pendingUTF8Len > 0 {
+		oldLen := w.pendingUTF8Len
+		take := min(len(p), utf8.UTFMax-oldLen)
+		copy(w.pendingUTF8[oldLen:], p[:take])
+		w.pendingUTF8Len += take
+		if !utf8.FullRune(w.pendingUTF8[:w.pendingUTF8Len]) {
+			return
+		}
+		r, size := utf8.DecodeRune(w.pendingUTF8[:w.pendingUTF8Len])
+		w.pendingUTF8Len = 0
+		if !unicode.IsSpace(r) {
+			w.pendingVisible = true
+			return
+		}
+		p = p[size-oldLen:]
+	}
+	for len(p) > 0 {
+		if !utf8.FullRune(p) {
+			w.pendingUTF8Len = copy(w.pendingUTF8[:], p)
+			return
+		}
+		r, size := utf8.DecodeRune(p)
+		if !unicode.IsSpace(r) {
+			w.pendingVisible = true
+			return
+		}
+		p = p[size:]
+	}
+}
+
 // emitPendingLine emits and clears the current logical line. If the cap split
 // a UTF-8 encoding, the incomplete suffix is counted as truncated too.
 func (w *captureWriter) emitPendingLine() {
+	if w.pendingUTF8Len > 0 {
+		// A logical line ending with an incomplete encoding contains invalid
+		// UTF-8, which is visible rather than whitespace.
+		w.pendingVisible = true
+	}
 	data := w.pending.Bytes()
 	cut := len(data)
 	if cut > 0 {
@@ -534,6 +579,7 @@ func (w *captureWriter) emitPendingLine() {
 	w.pending.Reset()
 	w.pendingDropped = 0
 	w.pendingVisible = false
+	w.pendingUTF8Len = 0
 	w.logLine(line, truncated, visible)
 }
 
@@ -559,6 +605,7 @@ func (w *captureWriter) flush() {
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
 func (w *captureWriter) logLine(line string, truncated int, visible bool) {
+	lineBytes := len(line) + truncated
 	line = strings.TrimRight(line, "\r")
 	if !visible {
 		return
@@ -568,6 +615,18 @@ func (w *captureWriter) logLine(line string, truncated int, visible bool) {
 		class = w.classify(w.streamName, line)
 	}
 	data := redactedString(line, truncated > 0)
+	if truncated > 0 {
+		if len(data) > maxLogLineBytes {
+			cut := maxLogLineBytes
+			for cut > 0 && !utf8.RuneStart(data[cut]) {
+				cut--
+			}
+			data = data[:cut]
+		}
+		// ac-889 defines truncation against the emitted, already-redacted data,
+		// so length-changing redaction is part of the exact byte delta.
+		truncated = lineBytes - len(data)
+	}
 	w.tail.add(w.streamName, data, class.Declared, truncated)
 
 	args := []any{
