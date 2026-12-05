@@ -12,8 +12,9 @@ import (
 // capturedLine is one record emitted by captureWriter, reduced to the fields
 // this white-box test asserts on.
 type capturedLine struct {
-	level string
-	data  string
+	level          string
+	data           string
+	truncatedBytes int
 }
 
 // recordingProcessLogger implements processLogger and captures the level and
@@ -26,12 +27,17 @@ func (l *recordingProcessLogger) record(level, msg string, args ...any) {
 	if msg != "process output" {
 		return
 	}
+	line := capturedLine{level: level}
 	for i := 0; i+1 < len(args); i += 2 {
-		if key, _ := args[i].(string); key == "data" {
-			data, _ := args[i+1].(string)
-			l.lines = append(l.lines, capturedLine{level: level, data: data})
+		key, _ := args[i].(string)
+		switch key {
+		case "data":
+			line.data, _ = args[i+1].(string)
+		case "truncated_bytes":
+			line.truncatedBytes, _ = args[i+1].(int)
 		}
 	}
+	l.lines = append(l.lines, line)
 }
 
 func (l *recordingProcessLogger) Debug(msg string, args ...any) { l.record("DEBUG", msg, args...) }
@@ -93,6 +99,61 @@ func TestCaptureWriterFlushIsIdempotentAndClearsPending(t *testing.T) {
 	}
 	if logger.lines[0].data != "only partial" || logger.lines[0].level != "DEBUG" {
 		t.Fatalf("record = %#v, want stdout DEBUG %q", logger.lines[0], "only partial")
+	}
+}
+
+// DHF-TEST: keel/requirement-150 (keel/ac-888)
+func TestCaptureWriterTeeOnlyRetainsNoCapture(t *testing.T) {
+	var tee strings.Builder
+	w := &captureWriter{
+		stream:          &tee,
+		streamName:      "stdout",
+		limit:           newOutputLimit(1024, nil),
+		suppressCapture: true,
+	}
+	mustWrite(t, w, "streamed-only\n")
+	if got := w.String(); got != "" {
+		t.Fatalf("capture = %q, want empty for a tee-only stream", got)
+	}
+	if got := tee.String(); got != "streamed-only\n" {
+		t.Fatalf("tee = %q, want all streamed bytes", got)
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-889)
+func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
+	for _, terminator := range []string{"\n", ""} {
+		name := "newline"
+		if terminator == "" {
+			name = "flush"
+		}
+		t.Run(name, func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			tail := &outputTail{}
+			w := &captureWriter{logger: logger, streamName: "stdout", tail: tail}
+			line := strings.Repeat("x", maxLogLineBytes-1) + "é" + strings.Repeat("y", 37)
+			mustWrite(t, w, line+terminator)
+			if got := w.pending.Len(); got > maxLogLineBytes {
+				t.Fatalf("pending bytes = %d, want at most %d", got, maxLogLineBytes)
+			}
+			if terminator == "" {
+				w.flush()
+			}
+			if len(logger.lines) != 1 {
+				t.Fatalf("records = %#v, want one truncated line", logger.lines)
+			}
+			got := logger.lines[0]
+			if len(got.data) > maxLogLineBytes || !utf8.ValidString(got.data) {
+				t.Fatalf("logged data bytes/valid = %d/%v, want at most %d valid bytes", len(got.data), utf8.ValidString(got.data), maxLogLineBytes)
+			}
+			if got.truncatedBytes != len(line)-len(got.data) {
+				t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
+			}
+			tailLines := tail.lines()
+			if len(tailLines) != 1 || tailLines[0].truncated != len(line)-len(tailLines[0].data) {
+				t.Fatalf("tail = %#v, want one line with all earlier and tail truncation counted", tailLines)
+			}
+		})
 	}
 }
 
@@ -197,7 +258,7 @@ func TestLogAtFallsBackToNearestMethodAtOrBelowLevel(t *testing.T) {
 func TestOutputTailTruncatesLongLinesOnARuneBoundary(t *testing.T) {
 	tail := &outputTail{}
 	long := strings.Repeat("a", failureTailLineBytes-1) + "é" + "tail"
-	tail.add("stderr", long, nil)
+	tail.add("stderr", long, nil, 0)
 	got := tail.lines()
 	if len(got) != 1 {
 		t.Fatalf("lines = %#v, want 1", got)
@@ -210,7 +271,7 @@ func TestOutputTailTruncatesLongLinesOnARuneBoundary(t *testing.T) {
 		t.Fatalf("truncated = %d, want %d", got[0].truncated, len(long)-len(got[0].data))
 	}
 	var nilTail *outputTail
-	nilTail.add("stdout", "x", nil)
+	nilTail.add("stdout", "x", nil, 0)
 	if nilTail.lines() != nil {
 		t.Fatal("nil tail must keep nothing")
 	}

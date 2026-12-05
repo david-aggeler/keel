@@ -124,6 +124,88 @@ func TestProcessStartOutputUnderCapCompletesNormally(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-81 (keel/ac-885)
+func TestProcessStartUnboundedTeePassesTheOutputCeiling(t *testing.T) {
+	var streamedOut bytes.Buffer
+	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Program:        "sh",
+		Args:           []string{"-c", "printf 'abcdefgh'"},
+		Stdout:         &streamedOut,
+		MaxOutputBytes: 5,
+		UnboundedTee:   true,
+	})
+	if err != nil {
+		t.Fatalf("ProcessStart returned error: %v", err)
+	}
+	result, err := proc.Wait()
+	if err != nil {
+		t.Fatalf("Wait returned error: %v", err)
+	}
+	if result.ExitCode != 0 || streamedOut.String() != "abcdefgh" {
+		t.Fatalf("ExitCode/tee = %d/%q, want 0/%q", result.ExitCode, streamedOut.String(), "abcdefgh")
+	}
+}
+
+// DHF-TEST: keel/requirement-81
+func TestProcessStartLogsUnboundedTeeOnStartAndEnd(t *testing.T) {
+	var logBuf bytes.Buffer
+	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Logger:       loggerWithTask(&logBuf),
+		Program:      "sh",
+		Args:         []string{"-c", "printf ok"},
+		Stdout:       &bytes.Buffer{},
+		UnboundedTee: true,
+	})
+	if err != nil {
+		t.Fatalf("ProcessStart returned error: %v", err)
+	}
+	if _, err := proc.Wait(); err != nil {
+		t.Fatalf("Wait returned error: %v", err)
+	}
+	for _, event := range []string{"process_start", "process_end"} {
+		records := recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), event)
+		if len(records) != 1 || records[0]["unbounded_tee"] != true {
+			t.Fatalf("%s records = %#v, want one with unbounded_tee=true", event, records)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-886)
+func TestProcessStartTeeOnlyStillUsesTheOutputCeilingByDefault(t *testing.T) {
+	var streamedOut bytes.Buffer
+	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Program:        "sh",
+		Args:           []string{"-c", "printf 'abcdefgh'"},
+		Stdout:         &streamedOut,
+		MaxOutputBytes: 5,
+	})
+	if err != nil {
+		t.Fatalf("ProcessStart returned error: %v", err)
+	}
+	if _, err := proc.Wait(); !errors.Is(err, procexec.ErrOutputLimitExceeded) {
+		t.Fatalf("Wait error = %v, want ErrOutputLimitExceeded", err)
+	}
+}
+
+// DHF-TEST: keel/requirement-81 (keel/ac-887)
+func TestProcessStartUnboundedTeeDoesNotExemptCapturedOutput(t *testing.T) {
+	var streamedOut bytes.Buffer
+	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Program:        "sh",
+		Args:           []string{"-c", "printf 'abcdefgh'"},
+		Stdout:         &streamedOut,
+		CaptureWithTee: true,
+		UnboundedTee:   true,
+		MaxOutputBytes: 5,
+	})
+	if err != nil {
+		t.Fatalf("ProcessStart returned error: %v", err)
+	}
+	if _, err := proc.Wait(); !errors.Is(err, procexec.ErrOutputLimitExceeded) {
+		t.Fatalf("Wait error = %v, want ErrOutputLimitExceeded", err)
+	}
+}
+
 // DHF-TEST: keel/requirement-1, keel/requirement-20, openbrain/requirement-602
 func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T) {
 	var logBuf bytes.Buffer

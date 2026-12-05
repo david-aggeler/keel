@@ -29,8 +29,9 @@ type processLogger interface {
 	InfoContext(ctx context.Context, msg string, args ...any)
 }
 
-// DefaultMaxOutputBytes is the fail-closed child-output capture ceiling used
-// when a request supplies no positive MaxOutputBytes value.
+// DefaultMaxOutputBytes is the fail-closed child-output ceiling used when a
+// request supplies no positive MaxOutputBytes value. [Request.UnboundedTee]
+// exempts tee-only streams; retained output always uses this ceiling.
 //
 // DHF-REQ: keel/requirement-81
 const DefaultMaxOutputBytes = 64 * 1024 * 1024
@@ -54,7 +55,10 @@ type Request struct {
 	// Env is the child's full environment as "KEY=VALUE" entries. Nil inherits
 	// the parent process environment unchanged.
 	Env []string
-	// Stdin, when non-nil, is connected to the child's standard input.
+	// Stdin, when non-nil, is connected to the child's standard input. For a
+	// reader other than *os.File, os/exec copies in a goroutine and Wait waits
+	// for that copy. A caller holding an io.Pipe writer must close it or call
+	// Wait from another goroutine.
 	Stdin io.Reader
 	// Stdout, when non-nil, is the tee that receives a verbatim copy of the
 	// child's stdout, and it then becomes the caller's only copy: [Result.Stdout]
@@ -76,9 +80,16 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-150
 	CaptureWithTee bool
-	// MaxOutputBytes is the hard ceiling on combined captured stdout and
-	// stderr bytes for this run. A non-positive value uses
-	// [DefaultMaxOutputBytes]; no value disables the ceiling.
+	// UnboundedTee exempts tee-only streams from MaxOutputBytes. It has no
+	// effect on a stream retained for Result, including one selected by
+	// CaptureWithTee. The zero value keeps tee-only streams bounded.
+	//
+	// DHF-REQ: keel/requirement-81
+	UnboundedTee bool
+	// MaxOutputBytes is the hard ceiling on combined retained and bounded-tee
+	// stdout and stderr bytes for this run. A non-positive value uses
+	// [DefaultMaxOutputBytes]. UnboundedTee is the only exemption, and only for
+	// tee-only streams; no value disables the ceiling on retained output.
 	MaxOutputBytes int
 	// Logger receives the START/END lifecycle and per-line output records, each
 	// carrying the child's process_id. Nil — including a typed nil such as a nil
@@ -132,6 +143,10 @@ type LineClass struct {
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-193
 const FailureTailLines = 20
+
+// maxLogLineBytes caps the prefix retained while one child-output line is in
+// flight. Bytes beyond it are counted and reported when the line is emitted.
+const maxLogLineBytes = 64 * 1024
 
 // failureTailLineBytes caps one replayed tail line; the full line stays in the
 // per-line record.
@@ -240,6 +255,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs),
 		"working_dir", workingDir,
 	}, processID)
+	if req.UnboundedTee {
+		startAttrs = append(startAttrs, "unbounded_tee", true)
+	}
 	logger.InfoContext(ctx, "process start", append([]any{"event_type", "process_start"}, startAttrs...)...)
 
 	outputLimit := newOutputLimit(req.MaxOutputBytes, func() {
@@ -249,14 +267,17 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	})
 	// A stream with a tee writer delivers through that tee alone unless the caller
 	// asked for both paths, so the capture cannot silently hand back a second copy
-	// of the same bytes. The buffer still fills either way: MaxOutputBytes
-	// accounting and the line-wise logging read it and must stay unaffected.
-	// DHF-REQ: keel/requirement-150
+	// of the same bytes. A tee-only stream retains no capture; it remains bounded
+	// unless the caller explicitly selects UnboundedTee. Line logging has its own
+	// bounded partial-line prefix and does not depend on the capture buffer.
+	// DHF-REQ: keel/requirement-81, keel/requirement-150
 	tail := &outputTail{capacity: resolveFailureTailLines(logger)}
 	stdout := &captureWriter{stream: req.Stdout, logger: logger, program: req.Program, processID: processID, streamName: "stdout", limit: outputLimit,
-		suppressCapture: req.Stdout != nil && !req.CaptureWithTee, classify: req.Classify, tail: tail}
+		suppressCapture: req.Stdout != nil && !req.CaptureWithTee, exemptFromLimit: req.Stdout != nil && !req.CaptureWithTee && req.UnboundedTee,
+		classify: req.Classify, tail: tail}
 	stderr := &captureWriter{stream: req.Stderr, logger: logger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
-		suppressCapture: req.Stderr != nil && !req.CaptureWithTee, classify: req.Classify, tail: tail}
+		suppressCapture: req.Stderr != nil && !req.CaptureWithTee, exemptFromLimit: req.Stderr != nil && !req.CaptureWithTee && req.UnboundedTee,
+		classify: req.Classify, tail: tail}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
@@ -397,11 +418,12 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 }
 
 type captureWriter struct {
-	mu      sync.Mutex
-	buf     bytes.Buffer
-	pending bytes.Buffer
-	stream  io.Writer
-	logger  processLogger
+	mu             sync.Mutex
+	buf            bytes.Buffer
+	pending        bytes.Buffer
+	pendingDropped int
+	stream         io.Writer
+	logger         processLogger
 	// program is the Request's Program; it tags output records at Warn or
 	// higher so a line that reaches the default console names its command.
 	program string
@@ -413,6 +435,8 @@ type captureWriter struct {
 	// suppressCapture withholds the buffered bytes from [Result], leaving the
 	// caller's tee writer as the single delivery path for this stream.
 	suppressCapture bool
+	// exemptFromLimit is true only for an explicitly unbounded tee-only stream.
+	exemptFromLimit bool
 	// classify is the caller's per-process-type adapter; nil classifies nothing.
 	classify func(stream, line string) LineClass
 	// tail is shared by both streams of one process and keeps the most recent
@@ -420,9 +444,13 @@ type captureWriter struct {
 	tail *outputTail
 }
 
-// DHF-REQ: openbrain/requirement-602, keel/requirement-24, keel/requirement-81, keel/requirement-151
+// DHF-REQ: openbrain/requirement-602, keel/requirement-24, keel/requirement-81, keel/requirement-150, keel/requirement-151
 func (w *captureWriter) Write(p []byte) (int, error) {
-	allowed, limitErr := w.limit.Reserve(len(p))
+	allowed := len(p)
+	var limitErr error
+	if !w.exemptFromLimit {
+		allowed, limitErr = w.limit.Reserve(len(p))
+	}
 	if allowed == 0 {
 		return 0, limitErr
 	}
@@ -431,21 +459,23 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	w.buf.Write(p)
+	if !w.suppressCapture {
+		_, _ = w.buf.Write(p)
+	}
 	if w.logger != nil {
 		// os/exec does not guarantee a logical child line arrives in one Write,
 		// so carry any unterminated fragment across calls and only emit complete
 		// newline-delimited lines; the trailing partial is flushed at completion.
-		w.pending.Write(p)
-		for {
-			data := w.pending.Bytes()
-			idx := bytes.IndexByte(data, '\n')
+		logBytes := p
+		for len(logBytes) > 0 {
+			idx := bytes.IndexByte(logBytes, '\n')
 			if idx < 0 {
+				w.appendPending(logBytes)
 				break
 			}
-			line := string(data[:idx])
-			w.pending.Next(idx + 1)
-			w.logLine(line)
+			w.appendPending(logBytes[:idx])
+			w.emitPendingLine()
+			logBytes = logBytes[idx+1:]
 		}
 	}
 	if w.stream != nil {
@@ -462,18 +492,54 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 	return len(p), limitErr
 }
 
+// appendPending retains a bounded prefix of the current logical line and
+// counts the remainder without allocating for it.
+func (w *captureWriter) appendPending(p []byte) {
+	remaining := maxLogLineBytes - w.pending.Len()
+	if remaining < 0 {
+		remaining = 0
+	}
+	kept := len(p)
+	if kept > remaining {
+		kept = remaining
+	}
+	if kept > 0 {
+		_, _ = w.pending.Write(p[:kept])
+	}
+	w.pendingDropped += len(p) - kept
+}
+
+// emitPendingLine emits and clears the current logical line. If the cap split
+// a UTF-8 encoding, the incomplete suffix is counted as truncated too.
+func (w *captureWriter) emitPendingLine() {
+	data := w.pending.Bytes()
+	cut := len(data)
+	if cut > 0 {
+		start := cut - 1
+		for start > 0 && !utf8.RuneStart(data[start]) {
+			start--
+		}
+		if !utf8.FullRune(data[start:cut]) {
+			cut = start
+		}
+	}
+	line := string(data[:cut])
+	truncated := w.pendingDropped + len(data) - cut
+	w.pending.Reset()
+	w.pendingDropped = 0
+	w.logLine(line, truncated)
+}
+
 // flush emits any final unterminated line still buffered after the process has
 // stopped writing. Callers must invoke it once the child's output is complete.
 // DHF-REQ: keel/requirement-24
 func (w *captureWriter) flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.logger == nil || w.pending.Len() == 0 {
+	if w.logger == nil || (w.pending.Len() == 0 && w.pendingDropped == 0) {
 		return
 	}
-	line := w.pending.String()
-	w.pending.Reset()
-	w.logLine(line)
+	w.emitPendingLine()
 }
 
 // logLine records one child-output line: trailing CR trimmed, blank lines
@@ -485,7 +551,7 @@ func (w *captureWriter) flush() {
 // w.mu.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
-func (w *captureWriter) logLine(line string) {
+func (w *captureWriter) logLine(line string, truncated int) {
 	line = strings.TrimRight(line, "\r")
 	if strings.TrimSpace(line) == "" {
 		return
@@ -495,7 +561,7 @@ func (w *captureWriter) logLine(line string) {
 		class = w.classify(w.streamName, line)
 	}
 	data := redactedString(line)
-	w.tail.add(w.streamName, data, class.Declared)
+	w.tail.add(w.streamName, data, class.Declared, truncated)
 
 	args := []any{
 		"event_type", "process_output",
@@ -504,6 +570,9 @@ func (w *captureWriter) logLine(line string) {
 	}
 	if class.Declared != nil {
 		args = append(args, "declared_level", class.Declared.Level().String())
+	}
+	if truncated > 0 {
+		args = append(args, "truncated_bytes", truncated)
 	}
 	// Resolve the level once: the tag decision and the emitted record must
 	// agree even when the logger carries a configured child-output level.
@@ -623,18 +692,18 @@ type tailLine struct {
 	truncated int
 }
 
-func (t *outputTail) add(stream, data string, declared slog.Leveler) {
+func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated int) {
 	if t == nil {
 		return
 	}
-	line := tailLine{stream: stream, data: data, declared: declared}
+	line := tailLine{stream: stream, data: data, declared: declared, truncated: truncated}
 	if len(data) > failureTailLineBytes {
 		cut := failureTailLineBytes
 		for cut > 0 && !utf8.RuneStart(data[cut]) {
 			cut--
 		}
 		line.data = data[:cut]
-		line.truncated = len(data) - cut
+		line.truncated += len(data) - cut
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -712,7 +781,7 @@ func (l *outputLimit) Reserve(n int) (int, error) {
 	reached := n >= remaining
 	if reached {
 		allowed = remaining
-		l.err = fmt.Errorf("%w: captured child output reached %d bytes", ErrOutputLimitExceeded, l.max)
+		l.err = fmt.Errorf("%w: counted child output reached %d bytes", ErrOutputLimitExceeded, l.max)
 	}
 	l.used += allowed
 	err := l.err
