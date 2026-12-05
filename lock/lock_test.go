@@ -4,6 +4,7 @@ package lock_test
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -238,10 +239,34 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	dir := t.TempDir()
 	first := startHolderHelper(t, dir, "a", lock.Shared)
 	second := startHolderHelper(t, dir, "a", lock.Shared)
+	exclusive := helperCommand(t, dir, "a", lock.Exclusive, lock.Holder{RunID: "exclusive-run"})
+	exclusive.Env = append(exclusive.Env, "KEEL_LOCK_ACTION=acquire", "KEEL_LOCK_MAX_WAIT=2s", "KEEL_LOCK_ANNOUNCE_WAIT=1")
+	var stdout bytes.Buffer
+	exclusive.Stdout = &stdout
+	waiting, err := exclusive.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := exclusive.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if exclusive.ProcessState == nil {
+			_ = exclusive.Process.Kill()
+			_ = exclusive.Wait()
+		}
+	})
+	// Readiness barrier: the helper writes "waiting" from its first wait
+	// report, which fires only while its exclusive acquire is blocked. Both
+	// shared holders still hold the lock at this point.
+	if line, err := bufio.NewReader(waiting).ReadString('\n'); err != nil || line != "waiting\n" {
+		t.Fatalf("exclusive helper wait readiness = %q, %v", line, err)
+	}
 	done := make(chan helperResult, 1)
 	go func() {
-		output, err := runAcquireHelper(t, dir, "a", "exclusive-run", "", 2*time.Second)
-		done <- helperResult{output: output, err: err}
+		_, _ = io.Copy(io.Discard, waiting)
+		err := exclusive.Wait()
+		done <- helperResult{output: stdout.Bytes(), err: err}
 	}()
 	if err := first.Process.Kill(); err != nil {
 		t.Fatal(err)
@@ -630,6 +655,10 @@ func TestLockHelperProcess(t *testing.T) {
 	}
 	opts := optionsWithHolder(dir, maxWait, lock.Holder{PID: os.Getpid(), Label: "helper", RunID: os.Getenv("KEEL_LOCK_RUN_ID")})
 	opts.TokenEnv = "KEEL_LOCK_TOKEN"
+	if os.Getenv("KEEL_LOCK_ANNOUNCE_WAIT") == "1" {
+		opts.ReportInterval = 20 * time.Millisecond
+		opts.Logger = slog.New(&announceWaitHandler{})
+	}
 	started := time.Now()
 	h, err := lock.Acquire(context.Background(), opts, os.Getenv("KEEL_LOCK_NAME"), mode)
 	if err != nil {
@@ -791,3 +820,24 @@ func pollJSON(path string, stop <-chan struct{}, result chan<- error) {
 		}
 	}
 }
+
+// announceWaitHandler writes "waiting" to stderr once, on the first wait
+// "waiting for lock" report. The lock emits that report only while an
+// acquire is blocked.
+type announceWaitHandler struct {
+	once sync.Once
+}
+
+func (h *announceWaitHandler) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *announceWaitHandler) Handle(_ context.Context, record slog.Record) error {
+	if record.Message != "waiting for lock" {
+		return nil
+	}
+	h.once.Do(func() { _, _ = io.WriteString(os.Stderr, "waiting\n") })
+	return nil
+}
+
+func (h *announceWaitHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *announceWaitHandler) WithGroup(string) slog.Handler { return h }
