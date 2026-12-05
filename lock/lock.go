@@ -1,0 +1,376 @@
+// Package lock provides process-scoped named file locks.
+package lock
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// DHF-REQ: keel/requirement-180
+
+// Mode controls whether an acquisition excludes every other holder or may
+// coexist with other shared holders.
+type Mode uint8
+
+const (
+	Exclusive Mode = iota + 1
+	Shared
+)
+
+// Holder is diagnostic information published beside a held lock.
+type Holder struct {
+	PID   int    `json:"pid,omitempty"`
+	Label string `json:"label,omitempty"`
+	RunID string `json:"run_id,omitempty"`
+}
+
+// Options configures lock storage, waiting, diagnostics, and token re-entry.
+type Options struct {
+	Dir            string
+	MaxWait        time.Duration
+	ReportInterval time.Duration
+	TokenEnv       string
+	Holder         Holder
+	Logger         *slog.Logger
+}
+
+// Request is one member of an ordered lock set.
+type Request struct {
+	Name string
+	Mode Mode
+}
+
+// WaitTimeoutError reports that Lock remained unavailable for the configured
+// maximum wait. Holder is best-effort diagnostic data and may be empty.
+type WaitTimeoutError struct {
+	Lock   string
+	Holder Holder
+	Waited time.Duration
+}
+
+func (e *WaitTimeoutError) Error() string {
+	return fmt.Sprintf("keel/lock: timed out waiting %s for lock %q", e.Waited, e.Lock)
+}
+
+// Handle represents an acquired lock. Release closes an owning handle's file
+// descriptor. A token-reentered handle is non-owning, so Release is a no-op.
+type Handle struct {
+	name     string
+	runID    string
+	file     *os.File
+	once     sync.Once
+	released bool
+	relErr   error
+}
+
+var handleStateMu sync.Mutex
+
+// Release releases an owning handle. It is safe to call more than once.
+func (h *Handle) Release() error {
+	if h == nil {
+		return nil
+	}
+	h.once.Do(func() {
+		handleStateMu.Lock()
+		defer handleStateMu.Unlock()
+		h.released = true
+		if h.file != nil {
+			h.relErr = h.file.Close()
+		}
+	})
+	return h.relErr
+}
+
+// Acquire obtains name in mode, bounded by the context and Options.MaxWait.
+func Acquire(ctx context.Context, options Options, name string, mode Mode) (*Handle, error) {
+	if err := validate(options, name, mode); err != nil {
+		return nil, err
+	}
+	if err := checkPlatform(); err != nil {
+		return nil, err
+	}
+	if tokenMatches(os.Getenv(options.TokenEnv), name, options.Holder.RunID) {
+		return &Handle{name: name, runID: options.Holder.RunID}, nil
+	}
+	return acquirePlatform(ctx, options, name, mode)
+}
+
+// AcquireSet obtains requests in caller order. If any acquisition fails, every
+// handle already acquired by this call is released before the error returns.
+func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Handle, error) {
+	names := make(map[string]struct{}, len(requests))
+	for _, request := range requests {
+		if err := validate(options, request.Name, request.Mode); err != nil {
+			return nil, err
+		}
+		if _, duplicate := names[request.Name]; duplicate {
+			return nil, fmt.Errorf("keel/lock: duplicate lock name %q in set", request.Name)
+		}
+		names[request.Name] = struct{}{}
+	}
+
+	handles := make([]*Handle, 0, len(requests))
+	for _, request := range requests {
+		handle, err := Acquire(ctx, options, request.Name, request.Mode)
+		if err != nil {
+			errs := []error{err}
+			for i := len(handles) - 1; i >= 0; i-- {
+				if releaseErr := handles[i].Release(); releaseErr != nil {
+					errs = append(errs, fmt.Errorf("keel/lock: release %q after set acquisition failed: %w", handles[i].name, releaseErr))
+				}
+			}
+			return nil, errors.Join(errs...)
+		}
+		handles = append(handles, handle)
+	}
+	return handles, nil
+}
+
+// RenderToken renders owning handles for use as the value of Options.TokenEnv
+// in a child process. Handles without a run ID are omitted.
+func RenderToken(handles ...*Handle) string {
+	handleStateMu.Lock()
+	defer handleStateMu.Unlock()
+	entries := make([]tokenEntry, 0, len(handles))
+	for _, handle := range handles {
+		if handle != nil && handle.file != nil && !handle.released && handle.name != "" && handle.runID != "" {
+			entries = append(entries, tokenEntry{Name: handle.name, RunID: handle.runID})
+		}
+	}
+	if len(entries) == 0 {
+		return ""
+	}
+	token, err := json.Marshal(entries)
+	if err != nil {
+		return ""
+	}
+	return string(token)
+}
+
+type tokenEntry struct {
+	Name  string `json:"name"`
+	RunID string `json:"run_id"`
+}
+
+func validate(options Options, name string, mode Mode) error {
+	if options.Dir == "" {
+		return errors.New("keel/lock: lock directory is empty")
+	}
+	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
+		return fmt.Errorf("keel/lock: invalid lock name %q", name)
+	}
+	if mode != Exclusive && mode != Shared {
+		return fmt.Errorf("keel/lock: invalid lock mode %d", mode)
+	}
+	if options.MaxWait < 0 {
+		return errors.New("keel/lock: max wait must not be negative")
+	}
+	if options.ReportInterval < 0 {
+		return errors.New("keel/lock: report interval must not be negative")
+	}
+	return nil
+}
+
+func tokenMatches(token, name, runID string) bool {
+	if token == "" || runID == "" {
+		return false
+	}
+	var entries []tokenEntry
+	if json.Unmarshal([]byte(token), &entries) != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.Name == name && entry.RunID == runID {
+			return true
+		}
+	}
+	return false
+}
+
+func holderPath(options Options, name string) string {
+	return filepath.Join(options.Dir, name+".holder.json")
+}
+
+func writeHolder(options Options, name string) error {
+	if err := os.MkdirAll(options.Dir, 0o755); err != nil {
+		return fmt.Errorf("keel/lock: create lock directory: %w", err)
+	}
+	temp, err := os.CreateTemp(options.Dir, "."+name+".holder-*")
+	if err != nil {
+		return fmt.Errorf("keel/lock: create holder temporary file: %w", err)
+	}
+	tempName := temp.Name()
+	defer os.Remove(tempName)
+	if err := temp.Chmod(0o600); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: protect holder temporary file: %w", err)
+	}
+	if err := json.NewEncoder(temp).Encode(options.Holder); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: encode holder: %w", err)
+	}
+	if err := temp.Sync(); err != nil {
+		_ = temp.Close()
+		return fmt.Errorf("keel/lock: sync holder: %w", err)
+	}
+	if err := temp.Close(); err != nil {
+		return fmt.Errorf("keel/lock: close holder: %w", err)
+	}
+	if err := os.Rename(tempName, holderPath(options, name)); err != nil {
+		return fmt.Errorf("keel/lock: replace holder: %w", err)
+	}
+	return nil
+}
+
+func readHolder(options Options, name string) Holder {
+	data, err := os.ReadFile(holderPath(options, name))
+	if err != nil {
+		return Holder{}
+	}
+	var holder Holder
+	if json.Unmarshal(data, &holder) != nil {
+		return Holder{}
+	}
+	return holder
+}
+
+func reportWait(options Options, name string) {
+	if options.Logger == nil {
+		return
+	}
+	holder := readHolder(options, name)
+	options.Logger.Info("waiting for lock",
+		"lock", name,
+		"holder_pid", holder.PID,
+		"holder_label", holder.Label,
+		"holder_run_id", holder.RunID,
+	)
+}
+
+func reportHolderWriteFailure(options Options, name string, err error) {
+	if options.Logger == nil {
+		return
+	}
+	dispatchDiagnostic(options.Logger, func() {
+		options.Logger.Warn("failed to write lock holder", "lock", name, "error", err)
+	})
+}
+
+type waitReporter struct {
+	options Options
+	name    string
+	done    chan struct{}
+	once    sync.Once
+}
+
+const (
+	diagnosticQueueSize   = 1
+	diagnosticIdleTimeout = 100 * time.Millisecond
+)
+
+type diagnosticDispatcher struct {
+	logger  *slog.Logger
+	queue   chan func()
+	mu      sync.Mutex
+	stopped bool
+}
+
+var diagnosticDispatchers sync.Map
+
+func dispatchDiagnostic(logger *slog.Logger, diagnostic func()) {
+	for {
+		dispatcher := &diagnosticDispatcher{
+			logger: logger,
+			queue:  make(chan func(), diagnosticQueueSize),
+		}
+		actual, loaded := diagnosticDispatchers.LoadOrStore(logger, dispatcher)
+		if !loaded {
+			go dispatcher.run()
+		}
+		dispatcher = actual.(*diagnosticDispatcher)
+		dispatcher.mu.Lock()
+		if dispatcher.stopped {
+			dispatcher.mu.Unlock()
+			diagnosticDispatchers.CompareAndDelete(logger, dispatcher)
+			continue
+		}
+		select {
+		case dispatcher.queue <- diagnostic:
+		default:
+		}
+		dispatcher.mu.Unlock()
+		return
+	}
+}
+
+func (d *diagnosticDispatcher) run() {
+	idle := time.NewTimer(diagnosticIdleTimeout)
+	defer idle.Stop()
+	for {
+		select {
+		case diagnostic := <-d.queue:
+			diagnostic()
+			resetTimer(idle, diagnosticIdleTimeout)
+		case <-idle.C:
+			d.mu.Lock()
+			if len(d.queue) == 0 {
+				d.stopped = true
+				diagnosticDispatchers.CompareAndDelete(d.logger, d)
+				d.mu.Unlock()
+				return
+			}
+			d.mu.Unlock()
+			idle.Reset(diagnosticIdleTimeout)
+		}
+	}
+}
+
+func resetTimer(timer *time.Timer, duration time.Duration) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(duration)
+}
+
+func newWaitReporter(options Options, name string) *waitReporter {
+	if options.Logger == nil {
+		return nil
+	}
+	reporter := &waitReporter{
+		options: options,
+		name:    name,
+		done:    make(chan struct{}),
+	}
+	return reporter
+}
+
+func (r *waitReporter) report() {
+	if r == nil {
+		return
+	}
+	dispatchDiagnostic(r.options.Logger, func() {
+		select {
+		case <-r.done:
+			return
+		default:
+			reportWait(r.options, r.name)
+		}
+	})
+}
+
+func (r *waitReporter) stop() {
+	if r != nil {
+		r.once.Do(func() { close(r.done) })
+	}
+}
