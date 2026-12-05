@@ -250,12 +250,9 @@ func TestSharedHoldersBlockExclusiveUntilBothRelease(t *testing.T) {
 	if err := exclusive.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if exclusive.ProcessState == nil {
-			_ = exclusive.Process.Kill()
-			_ = exclusive.Wait()
-		}
-	})
+	// The result goroutine below is the only caller of exclusive.Wait; the
+	// cleanup only kills, so it never races on the process state.
+	t.Cleanup(func() { _ = exclusive.Process.Kill() })
 	// Readiness barrier: the helper writes "waiting" from its first wait
 	// report, which fires only while its exclusive acquire is blocked. Both
 	// shared holders still hold the lock at this point.
@@ -700,7 +697,9 @@ func helperCommand(t *testing.T, dir, name string, mode lock.Mode, holder lock.H
 	if mode == lock.Shared {
 		modeValue = "shared"
 	}
-	cmd.Env = append(os.Environ(), "KEEL_LOCK_HELPER=1", "KEEL_LOCK_DIR="+dir, "KEEL_LOCK_NAME="+name, "KEEL_LOCK_MODE="+modeValue, "KEEL_LOCK_RUN_ID="+holder.RunID)
+	// GORACE: a -race helper otherwise sleeps 1 s at exit, which the
+	// acquisition-latency bounds would measure as lock latency.
+	cmd.Env = append(os.Environ(), "GORACE=atexit_sleep_ms=0", "KEEL_LOCK_HELPER=1", "KEEL_LOCK_DIR="+dir, "KEEL_LOCK_NAME="+name, "KEEL_LOCK_MODE="+modeValue, "KEEL_LOCK_RUN_ID="+holder.RunID)
 	return cmd
 }
 
