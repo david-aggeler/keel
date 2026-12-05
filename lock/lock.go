@@ -271,31 +271,76 @@ type waitReporter struct {
 	once    sync.Once
 }
 
-const diagnosticQueueSize = 1
+const (
+	diagnosticQueueSize   = 1
+	diagnosticIdleTimeout = 100 * time.Millisecond
+)
 
 type diagnosticDispatcher struct {
-	queue chan func()
+	logger  *slog.Logger
+	queue   chan func()
+	mu      sync.Mutex
+	stopped bool
 }
 
 var diagnosticDispatchers sync.Map
 
 func dispatchDiagnostic(logger *slog.Logger, diagnostic func()) {
-	dispatcher := &diagnosticDispatcher{queue: make(chan func(), diagnosticQueueSize)}
-	actual, loaded := diagnosticDispatchers.LoadOrStore(logger, dispatcher)
-	if !loaded {
-		go dispatcher.run()
-	}
-	dispatcher = actual.(*diagnosticDispatcher)
-	select {
-	case dispatcher.queue <- diagnostic:
-	default:
+	for {
+		dispatcher := &diagnosticDispatcher{
+			logger: logger,
+			queue:  make(chan func(), diagnosticQueueSize),
+		}
+		actual, loaded := diagnosticDispatchers.LoadOrStore(logger, dispatcher)
+		if !loaded {
+			go dispatcher.run()
+		}
+		dispatcher = actual.(*diagnosticDispatcher)
+		dispatcher.mu.Lock()
+		if dispatcher.stopped {
+			dispatcher.mu.Unlock()
+			diagnosticDispatchers.CompareAndDelete(logger, dispatcher)
+			continue
+		}
+		select {
+		case dispatcher.queue <- diagnostic:
+		default:
+		}
+		dispatcher.mu.Unlock()
+		return
 	}
 }
 
 func (d *diagnosticDispatcher) run() {
-	for diagnostic := range d.queue {
-		diagnostic()
+	idle := time.NewTimer(diagnosticIdleTimeout)
+	defer idle.Stop()
+	for {
+		select {
+		case diagnostic := <-d.queue:
+			diagnostic()
+			resetTimer(idle, diagnosticIdleTimeout)
+		case <-idle.C:
+			d.mu.Lock()
+			if len(d.queue) == 0 {
+				d.stopped = true
+				diagnosticDispatchers.CompareAndDelete(d.logger, d)
+				d.mu.Unlock()
+				return
+			}
+			d.mu.Unlock()
+			idle.Reset(diagnosticIdleTimeout)
+		}
 	}
+}
+
+func resetTimer(timer *time.Timer, duration time.Duration) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+	timer.Reset(duration)
 }
 
 func newWaitReporter(options Options, name string) *waitReporter {

@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -576,6 +577,35 @@ func TestBlockedDiagnosticHandlerHasBoundedWorkers(t *testing.T) {
 		t.Fatalf("concurrent blocked diagnostic workers = %d, want 1", got)
 	}
 	close(handler.release)
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-776)
+func TestDiagnosticWorkersRetireAfterLoggerChurn(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "a.holder.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	baseline := runtime.NumGoroutine()
+	const loggerCount = 50
+	for i := 0; i < loggerCount; i++ {
+		opts := testOptions(dir, time.Second)
+		opts.Logger = slog.New(&captureHandler{})
+		handle, err := lock.Acquire(context.Background(), opts, "a", lock.Exclusive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := handle.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for runtime.NumGoroutine() > baseline+5 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := runtime.NumGoroutine(); got > baseline+5 {
+		t.Fatalf("goroutines after %d transient loggers = %d, baseline = %d", loggerCount, got, baseline)
+	}
 }
 
 func TestLockHelperProcess(t *testing.T) {
