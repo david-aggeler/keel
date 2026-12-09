@@ -31,8 +31,13 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		operation = syscall.LOCK_SH | syscall.LOCK_NB
 	}
 	started := time.Now()
-	deadline := time.NewTimer(options.MaxWait)
-	defer deadline.Stop()
+	// A zero MaxWait is one non-blocking attempt: no deadline timer runs.
+	var deadlineC <-chan time.Time
+	if options.MaxWait > 0 {
+		deadline := time.NewTimer(options.MaxWait)
+		defer deadline.Stop()
+		deadlineC = deadline.C
+	}
 	var reports <-chan time.Time
 	var reportTicker *time.Ticker
 	if options.ReportInterval > 0 {
@@ -47,10 +52,8 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 			_ = file.Close()
 			return nil, fmt.Errorf("keel/lock: wait for lock %q: %w", name, err)
 		}
-		if time.Since(started) >= options.MaxWait {
-			_ = file.Close()
-			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
-		}
+		// The attempt precedes the deadline check, so every call tries the
+		// lock at least once (keel/issue-285).
 		err = syscall.Flock(int(file.Fd()), operation)
 		if err == nil {
 			if err := writeHolder(options, name); err != nil {
@@ -62,11 +65,15 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 			_ = file.Close()
 			return nil, fmt.Errorf("keel/lock: acquire lock %q: %w", name, err)
 		}
+		if time.Since(started) >= options.MaxWait {
+			_ = file.Close()
+			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
+		}
 		select {
 		case <-ctx.Done():
 			_ = file.Close()
 			return nil, fmt.Errorf("keel/lock: wait for lock %q: %w", name, ctx.Err())
-		case <-deadline.C:
+		case <-deadlineC:
 			_ = file.Close()
 			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
 		case <-reports:
