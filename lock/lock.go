@@ -34,7 +34,11 @@ type Holder struct {
 
 // Options configures lock storage, waiting, diagnostics, and token re-entry.
 type Options struct {
-	Dir            string
+	Dir string
+	// MaxWait bounds how long Acquire waits for a held lock. Every call makes
+	// at least one non-blocking attempt. Zero means exactly one attempt: the
+	// call returns a Handle when the lock is free, and a *WaitTimeoutError
+	// naming the holder at once when the lock is held. Negative is invalid.
 	MaxWait        time.Duration
 	ReportInterval time.Duration
 	TokenEnv       string

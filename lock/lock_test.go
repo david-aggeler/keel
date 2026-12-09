@@ -479,7 +479,7 @@ func TestHolderSidecarIsDiagnosticAndAtomicallyReplaced(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-180
-func TestAcquireHonorsExpiredBoundsBeforeFlock(t *testing.T) {
+func TestAcquireHonorsCanceledContextBeforeFlock(t *testing.T) {
 	dir := t.TempDir()
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -489,15 +489,79 @@ func TestAcquireHonorsExpiredBoundsBeforeFlock(t *testing.T) {
 		}
 		t.Fatalf("canceled acquire error = %v, want context.Canceled", err)
 	}
+}
 
-	handle, err := lock.Acquire(context.Background(), testOptions(dir, 0), "max-wait", lock.Exclusive)
+// DHF-TEST: keel/requirement-180 (keel/ac-890)
+func TestZeroMaxWaitAcquiresFreeLock(t *testing.T) {
+	dir := t.TempDir()
+	for _, mode := range []lock.Mode{lock.Exclusive, lock.Shared} {
+		handle, err := lock.Acquire(context.Background(), testOptions(dir, 0), "free", mode)
+		if err != nil {
+			t.Fatalf("mode %d: zero max-wait on a free lock: %v", mode, err)
+		}
+		if err := handle.Release(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-890)
+func TestZeroMaxWaitOnHeldLockTimesOutWithHolderWithoutSleeping(t *testing.T) {
+	dir := t.TempDir()
+	holderProcess := startHolderHelper(t, dir, "held", lock.Exclusive)
+
+	started := time.Now()
+	handle, err := lock.Acquire(context.Background(), testOptions(dir, 0), "held", lock.Exclusive)
+	elapsed := time.Since(started)
 	if handle != nil {
 		_ = handle.Release()
 	}
 	var timeout *lock.WaitTimeoutError
-	if !errors.As(err, &timeout) || timeout.Lock != "max-wait" {
-		t.Fatalf("zero max-wait error = %T %v, want timeout naming max-wait", err, err)
+	if !errors.As(err, &timeout) {
+		t.Fatalf("error = %T %v, want *WaitTimeoutError", err, err)
 	}
+	if timeout.Lock != "held" || timeout.Holder.PID != holderProcess.Process.Pid {
+		t.Fatalf("timeout = %+v, want lock held naming PID %d", timeout, holderProcess.Process.Pid)
+	}
+	// The retry interval is 10 ms; a single attempt must not reach it.
+	if elapsed >= 10*time.Millisecond {
+		t.Fatalf("zero max-wait took %s, want one attempt without a retry sleep", elapsed)
+	}
+}
+
+// DHF-TEST: keel/requirement-180 (keel/ac-890)
+func TestAcquireSetZeroMaxWait(t *testing.T) {
+	dir := t.TempDir()
+	handles, err := lock.AcquireSet(context.Background(), testOptions(dir, 0), []lock.Request{
+		{Name: "a", Mode: lock.Exclusive},
+		{Name: "b", Mode: lock.Shared},
+	})
+	if err != nil {
+		t.Fatalf("zero max-wait set on free locks: %v", err)
+	}
+	for _, handle := range handles {
+		_ = handle.Release()
+	}
+
+	startHolderHelper(t, dir, "b", lock.Exclusive)
+	started := time.Now()
+	_, err = lock.AcquireSet(context.Background(), testOptions(dir, 0), []lock.Request{
+		{Name: "a", Mode: lock.Exclusive},
+		{Name: "b", Mode: lock.Exclusive},
+	})
+	elapsed := time.Since(started)
+	var timeout *lock.WaitTimeoutError
+	if !errors.As(err, &timeout) || timeout.Lock != "b" {
+		t.Fatalf("error = %T %v, want timeout naming b", err, err)
+	}
+	if elapsed >= 10*time.Millisecond {
+		t.Fatalf("zero max-wait set took %s, want no retry sleep", elapsed)
+	}
+	probe, err := lock.Acquire(context.Background(), testOptions(dir, 0), "a", lock.Exclusive)
+	if err != nil {
+		t.Fatalf("first set lock remained held: %v", err)
+	}
+	_ = probe.Release()
 }
 
 // DHF-TEST: keel/requirement-180 (keel/ac-780)
