@@ -76,7 +76,11 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		defer h.Release()
+		t.Cleanup(func() {
+			if err := h.Release(); err != nil {
+				t.Errorf("release pass lock: %v", err)
+			}
+		})
 		started := time.Now()
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if time.Since(started) > time.Second || !exists(t, dir, "log-2d") || !r.Sets[0].DirSkipped {
