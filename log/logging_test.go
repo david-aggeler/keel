@@ -12,11 +12,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/david-aggeler/keel/lock"
 	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/log/retention"
 )
 
 // rfc3339NanoRegex matches a subset of RFC3339Nano timestamps.
@@ -408,7 +412,7 @@ func TestNewConfigRedactsBeforeAdditionalHandlerFanOut(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-19
+// DHF-TEST: keel/requirement-19, keel/requirement-200
 func TestNewConfigPerRunJSONLSinkUsesInvocationFileAndTracksLines(t *testing.T) {
 	jsonlDir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
@@ -439,8 +443,10 @@ func TestNewConfigPerRunJSONLSinkUsesInvocationFileAndTracksLines(t *testing.T) 
 	if filepath.Dir(path) != jsonlDir {
 		t.Fatalf("RunLogPath dir = %q, want %q", filepath.Dir(path), jsonlDir)
 	}
-	if !strings.HasSuffix(filepath.Base(path), ".jsonl") || strings.Contains(filepath.Base(path), "svc-") {
-		t.Fatalf("RunLogPath base = %q, want per-run <timestamp>-<run>.jsonl rather than daily service file", filepath.Base(path))
+	base := filepath.Base(path)
+	wantPattern := `^svc-[0-9]{8}T[0-9]{6}\.[0-9]{9}Z-` + strconv.Itoa(os.Getpid()) + `\.jsonl$`
+	if !regexp.MustCompile(wantPattern).MatchString(base) {
+		t.Fatalf("RunLogPath base = %q, want service-prefixed per-run name matching %q", base, wantPattern)
 	}
 	if matches, err := filepath.Glob(filepath.Join(jsonlDir, "*.jsonl")); err != nil || len(matches) != 1 || matches[0] != path {
 		t.Fatalf("jsonl matches = %v, err = %v; want only %q", matches, err, path)
@@ -453,6 +459,206 @@ func TestNewConfigPerRunJSONLSinkUsesInvocationFileAndTracksLines(t *testing.T) 
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if len(lines) != 2 {
 		t.Fatalf("run log lines = %d (%q), want 2 whole-record lines", len(lines), string(data))
+	}
+}
+
+// DHF-TEST: keel/requirement-200
+func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("writer locks are Linux-specific")
+	}
+	dir := t.TempDir()
+	service := "locked-svc"
+	oldDailyText := dailyLogPath(dir, service, 2, ".log")
+	oldDailyJSONL := dailyLogPath(dir, service, 2, ".jsonl")
+	oldPerRun := filepath.Join(dir, service+"-"+time.Now().AddDate(0, 0, -2).UTC().Format("20060102T150405.000000000Z")+"-123.jsonl")
+	for _, path := range []string{oldDailyText, oldDailyJSONL, oldPerRun} {
+		if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+
+	daily := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, TextDir: dir, JSONLDir: dir})
+	dailyPeer := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, TextDir: dir})
+	perRun := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, JSONLDir: dir, PerRun: true})
+	t.Cleanup(func() {
+		if err := perRun.Close(); err != nil {
+			t.Errorf("close per-run logger: %v", err)
+		}
+		if err := dailyPeer.Close(); err != nil {
+			t.Errorf("close peer daily logger: %v", err)
+		}
+		if err := daily.Close(); err != nil {
+			t.Errorf("close daily logger: %v", err)
+		}
+	})
+
+	sets := []retention.FileSet{
+		{Name: "daily-text", Dir: dir, Match: dailyRetentionMatch(service, ".log")},
+		{Name: "daily-jsonl", Dir: dir, Match: dailyRetentionMatch(service, ".jsonl")},
+		{Name: "per-run-jsonl", Dir: dir, Match: perRunRetentionMatch(service)},
+	}
+	report := retention.Apply(context.Background(), retention.Policy{
+		MaxAge:   time.Hour,
+		MaxBytes: 1,
+		Now:      func() time.Time { return time.Now().AddDate(0, 0, 1) },
+	}, sets)
+
+	assertFilesAbsent(t, []string{oldDailyText, oldDailyJSONL, oldPerRun})
+	active := []string{daily.TextLogPath(), daily.JSONLLogPath(), perRun.RunLogPath()}
+	assertFilesExist(t, active)
+	skipped := 0
+	for _, set := range report.Sets {
+		skipped += set.Skipped
+		if set.Failed != 0 {
+			t.Fatalf("external retention set failed: %+v", set)
+		}
+	}
+	if skipped != len(active) {
+		t.Fatalf("external retention skipped %d active files, want %d: %+v", skipped, len(active), report)
+	}
+
+	daily.Info("first daily logger remains writable")
+	dailyPeer.Info("second daily logger remains writable")
+	perRun.Info("per-run remains writable")
+	textBody, err := os.ReadFile(daily.TextLogPath())
+	if err != nil {
+		t.Fatalf("read shared daily text sink: %v", err)
+	}
+	for _, message := range []string{"first daily logger remains writable", "second daily logger remains writable"} {
+		if !bytes.Contains(textBody, []byte(message)) {
+			t.Fatalf("shared daily text sink missing %q: %s", message, textBody)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("directory-entry removal permissions are Linux-specific")
+	}
+	textDir := t.TempDir()
+	jsonlDir := t.TempDir()
+	service := "retention-failure"
+	activeText := textLogPathForTest(textDir, service)
+	oldText := dailyLogPath(textDir, service, 10, ".log")
+	for _, path := range []string{activeText, oldText, filepath.Join(textDir, "retention.lock")} {
+		if err := os.WriteFile(path, []byte("seed\n"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+	if err := os.Chmod(textDir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(textDir, 0o700) })
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       service,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
+		FileRetention: 7 * 24 * time.Hour,
+	})
+	logger.Info("logger still works")
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	records := readJSONLRecords(t, logger.JSONLLogPath())
+	warnings := 0
+	infoFound := false
+	for _, record := range records {
+		if record["msg"] == "log retention" {
+			warnings++
+			if record["level"] != "WARN" || record["failed"] != float64(1) {
+				t.Fatalf("retention warning = %#v, want WARN with failed=1", record)
+			}
+		}
+		if record["msg"] == "logger still works" {
+			infoFound = true
+		}
+	}
+	if warnings != 1 || !infoFound {
+		t.Fatalf("records contain warnings=%d info=%v, want one retention warning and working info sink: %#v", warnings, infoFound, records)
+	}
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionPassLockContentionIsSilent(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("directory pass locks are Linux-specific")
+	}
+	dir := t.TempDir()
+	service := "retention-contended"
+	oldPath := dailyLogPath(dir, service, 10, ".jsonl")
+	if err := os.WriteFile(oldPath, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := lock.Acquire(context.Background(), lock.Options{Dir: dir, MaxWait: 0}, "retention", lock.Exclusive)
+	if err != nil {
+		t.Fatalf("hold retention pass lock: %v", err)
+	}
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       service,
+		JSONLDir:      dir,
+		FileRetention: 7 * 24 * time.Hour,
+	})
+	if err := handle.Release(); err != nil {
+		t.Fatalf("release retention pass lock: %v", err)
+	}
+	logger.Info("logger still works")
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	assertFilesExist(t, []string{oldPath})
+	for _, record := range readJSONLRecords(t, logger.JSONLLogPath()) {
+		if record["msg"] == "log retention" {
+			t.Fatalf("lock-held skip emitted retention record: %#v", record)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-175, keel/requirement-200
+func TestFileRetentionAgesServicePerRunAndCompressedDailyFiles(t *testing.T) {
+	dir := t.TempDir()
+	service := "retention-svc"
+	oldStamp := time.Now().AddDate(0, 0, -10).UTC().Format("20060102T150405.000000000Z")
+	oldDate := time.Now().AddDate(0, 0, -10).Format("2006-01-02")
+	recentDate := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	oldPerRun := filepath.Join(dir, service+"-"+oldStamp+"-123.jsonl")
+	oldCompressedDaily := filepath.Join(dir, service+"-"+oldDate+".log.gz")
+	recentDaily := filepath.Join(dir, service+"-"+recentDate+".log")
+	legacyPerRun := filepath.Join(dir, oldStamp+"-456.jsonl")
+	for _, path := range []string{oldPerRun, oldCompressedDaily, recentDaily, legacyPerRun} {
+		if err := os.WriteFile(path, []byte("seed\n"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       service,
+		TextDir:       dir,
+		JSONLDir:      dir,
+		PerRun:        true,
+		FileRetention: 7 * 24 * time.Hour,
+	})
+	activePerRun := logger.RunLogPath()
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	assertFilesAbsent(t, []string{oldPerRun, oldCompressedDaily})
+	assertFilesExist(t, []string{recentDaily, legacyPerRun, activePerRun})
+	compressed, err := filepath.Glob(filepath.Join(dir, "*.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compressed) != 0 {
+		t.Fatalf("FileRetention created or retained compressed files: %v", compressed)
 	}
 }
 
@@ -1768,6 +1974,61 @@ func TestFileRetentionLeavesFilesOutsideExactServiceDateShape(t *testing.T) {
 func dailyLogPath(dir, service string, daysAgo int, extension string) string {
 	date := time.Now().AddDate(0, 0, -daysAgo).Format("2006-01-02")
 	return filepath.Join(dir, service+"-"+date+extension)
+}
+
+func textLogPathForTest(dir, service string) string {
+	return filepath.Join(dir, service+"-"+time.Now().Format("2006-01-02")+".log")
+}
+
+func readJSONLRecords(t testing.TB, path string) []map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	records := make([]map[string]any, 0, len(lines))
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("decode JSONL record %q: %v", line, err)
+		}
+		records = append(records, record)
+	}
+	return records
+}
+
+func dailyRetentionMatch(service, extension string) func(string) (time.Time, bool) {
+	prefix := service + "-"
+	return func(name string) (time.Time, bool) {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, extension) {
+			return time.Time{}, false
+		}
+		stamp, err := time.ParseInLocation("2006-01-02", strings.TrimSuffix(strings.TrimPrefix(name, prefix), extension), time.Local)
+		return stamp, err == nil
+	}
+}
+
+func perRunRetentionMatch(service string) func(string) (time.Time, bool) {
+	prefix := service + "-"
+	return func(name string) (time.Time, bool) {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".jsonl") {
+			return time.Time{}, false
+		}
+		body := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".jsonl")
+		separator := strings.LastIndexByte(body, '-')
+		if separator < 0 {
+			return time.Time{}, false
+		}
+		if _, err := strconv.Atoi(body[separator+1:]); err != nil {
+			return time.Time{}, false
+		}
+		stamp, err := time.Parse("20060102T150405.000000000Z", body[:separator])
+		return stamp, err == nil
+	}
 }
 
 func integersFromOneThrough(max int) []int {

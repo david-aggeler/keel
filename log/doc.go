@@ -39,11 +39,12 @@
 // by severity; Config.ForceColor and Config.DisableColor are the explicit color
 // policy, which keel/term applies, and beat NO_COLOR; Config.ChildOutputLevel
 // sets the severity keel/exec gives a child process's output lines.
-// Config.FileRetention is the consumer-owned retention age for both daily file
-// sinks. Its zero value keeps every file; positive values prune only this
-// service's exact <service>-YYYY-MM-DD.log and .jsonl names. Per-run JSONL files
-// are never pruned by this setting, and the active file for today is always
-// preserved.
+// Config.FileRetention is an opt-in construction-time age bound for this
+// service's daily text, daily JSONL, and
+// <service>-<UTC stamp>-<pid>.jsonl per-run files, including gzip-compressed
+// forms. A consumer that schedules its own retention.Apply leaves
+// FileRetention zero. Keel/log writer-locks every active file so that external
+// retention passes skip it while the logger remains open.
 //
 // # Four sinks
 //

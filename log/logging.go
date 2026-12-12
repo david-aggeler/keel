@@ -11,12 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
 
 	redaction "github.com/david-aggeler/keel/internal/redact"
+	"github.com/david-aggeler/keel/log/retention"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -39,7 +41,7 @@ const (
 // verbosity defaults to Debug, and output goes to os.Stderr with the sparse-AI
 // console and no file sinks. All fields are optional.
 //
-// DHF-REQ: keel/requirement-30, keel/requirement-33, keel/requirement-56
+// DHF-REQ: keel/requirement-30, keel/requirement-33, keel/requirement-56, keel/requirement-200
 type Config struct {
 	// Service is the value stamped into the "service" field of every record.
 	Service string
@@ -65,12 +67,11 @@ type Config struct {
 	TextDir string
 	// JSONLDir, when non-empty, opens a daily JSON Lines .jsonl file sink.
 	JSONLDir string
-	// FileRetention controls age-based pruning for the daily TextDir and
-	// non-PerRun JSONLDir sinks. A value less than or equal to zero never
-	// deletes files. Positive values apply only to this service's exact
-	// <service>-YYYY-MM-DD.log and .jsonl names; the date is interpreted as
-	// local midnight and compared with the current local-day boundary, so the
-	// active file for today is never pruned.
+	// FileRetention applies an age bound at logger construction to this
+	// service's daily text, daily JSONL, and per-run JSONL files, including
+	// gzip-compressed forms. A value less than or equal to zero performs no
+	// retention pass. Consumers that schedule retention.Apply leave this zero;
+	// active logger files are writer-locked so an external pass skips them.
 	FileRetention time.Duration
 	// PerRun, when true, makes JSONLDir use a per-invocation JSON Lines file
 	// whose path and line counter back RunLogPath and RunLogLine. When false,
@@ -278,7 +279,7 @@ func keyWords(key string) []string {
 
 // New creates a production logger from the four-sink Config model.
 //
-// DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, openbrain/requirement-602
+// DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, keel/requirement-200, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {
 	if cfg.FailureTailLines < 0 || cfg.FailureTailLines > 1000 {
 		return nil, fmt.Errorf("keel/log: FailureTailLines must be between 0 and 1000: %d", cfg.FailureTailLines)
@@ -320,7 +321,7 @@ func New(cfg Config) (*Logger, error) {
 	closers := make([]io.Closer, 0, 2)
 	var textLogPath string
 	if cfg.TextDir != "" {
-		h, path, err := newTextFileHandler(cfg.TextDir, cfg.Service, cfg.SourceInFiles, fileVerbosity, cfg.FileRetention)
+		h, path, err := newTextFileHandler(cfg.TextDir, cfg.Service, cfg.SourceInFiles, fileVerbosity)
 		if err != nil {
 			return nil, fmt.Errorf("keel/log: open text sink: %w", err)
 		}
@@ -333,7 +334,7 @@ func New(cfg Config) (*Logger, error) {
 	var runLogPath string
 	var runLog *lineCountingWriteCloser
 	if cfg.JSONLDir != "" {
-		h, path, counter, err := newJSONFileHandler(cfg.JSONLDir, cfg.Service, cfg.PerRun, cfg.SourceInFiles, fileVerbosity, cfg.FileRetention)
+		h, path, counter, err := newJSONFileHandler(cfg.JSONLDir, cfg.Service, cfg.PerRun, cfg.SourceInFiles, fileVerbosity)
 		if err != nil {
 			closeAll(closers)
 			return nil, fmt.Errorf("keel/log: open jsonl sink: %w", err)
@@ -367,7 +368,18 @@ func New(cfg Config) (*Logger, error) {
 	if len(handlers) > 1 || hasInjectedHandler || split {
 		h = multiHandler{handlers: handlers}
 	}
-	return &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}, nil
+	logger := &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
+	if cfg.FileRetention > 0 {
+		report := applyFileRetention(cfg)
+		failed := 0
+		for _, set := range report.Sets {
+			failed += set.Failed
+		}
+		if failed > 0 {
+			logger.Warn("log retention", "failed", failed)
+		}
+	}
+	return logger, nil
 }
 
 // newConsoleSink builds the console handler for one destination, or nil for
@@ -1248,24 +1260,23 @@ type humanFileHandler struct {
 	source bool
 }
 
-func newJSONFileHandler(dir string, service string, perRun bool, source bool, level slog.Leveler, retention time.Duration) (slog.Handler, string, *lineCountingWriteCloser, error) {
+func newJSONFileHandler(dir string, service string, perRun bool, source bool, level slog.Leveler) (slog.Handler, string, *lineCountingWriteCloser, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return nil, "", nil, err
-	}
-	if !perRun {
-		if err := pruneDailyLogs(dir, service, ".jsonl", retention); err != nil {
-			return nil, "", nil, err
-		}
 	}
 	path := jsonLogPath(dir, service)
 	flag := os.O_CREATE | os.O_WRONLY | os.O_APPEND
 	if perRun {
-		path = perRunJSONLogPath(dir)
+		path = perRunJSONLogPath(dir, service)
 		flag = os.O_CREATE | os.O_WRONLY | os.O_EXCL
 	}
 	f, err := os.OpenFile(path, flag, 0o600)
 	if err != nil {
 		return nil, "", nil, err
+	}
+	if err := retention.LockWriter(f); err != nil {
+		_ = f.Close()
+		return nil, "", nil, fmt.Errorf("lock writer: %w", err)
 	}
 	w := &lineCountingWriteCloser{WriteCloser: f}
 	return &jsonFileHandler{
@@ -1311,17 +1322,18 @@ func (h *jsonFileHandler) Close() error {
 	return h.close()
 }
 
-func newTextFileHandler(dir string, service string, source bool, level slog.Leveler, retention time.Duration) (slog.Handler, string, error) {
+func newTextFileHandler(dir string, service string, source bool, level slog.Leveler) (slog.Handler, string, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return nil, "", err
-	}
-	if err := pruneDailyLogs(dir, service, ".log", retention); err != nil {
 		return nil, "", err
 	}
 	path := textLogPath(dir, service)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, "", err
+	}
+	if err := retention.LockWriter(f); err != nil {
+		_ = f.Close()
+		return nil, "", fmt.Errorf("lock writer: %w", err)
 	}
 	return &humanFileHandler{mu: &sync.Mutex{}, w: f, level: level, source: source}, path, nil
 }
@@ -1498,41 +1510,63 @@ func jsonLogPath(dir string, service string) string {
 	return filepath.Join(dir, safeLogService(service)+"-"+time.Now().Format("2006-01-02")+".jsonl")
 }
 
-// DHF-REQ: keel/requirement-19, keel/requirement-20
-func perRunJSONLogPath(dir string) string {
+// DHF-REQ: keel/requirement-19, keel/requirement-20, keel/requirement-200
+func perRunJSONLogPath(dir string, service string) string {
 	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
-	return filepath.Join(dir, stamp+"-"+fmt.Sprintf("%d", os.Getpid())+".jsonl")
+	return filepath.Join(dir, safeLogService(service)+"-"+stamp+"-"+strconv.Itoa(os.Getpid())+".jsonl")
 }
 
-// DHF-REQ: keel/requirement-175
-func pruneDailyLogs(dir string, service string, extension string, retention time.Duration) error {
-	if retention <= 0 {
-		return nil
+// DHF-REQ: keel/requirement-175, keel/requirement-200
+func applyFileRetention(cfg Config) retention.Report {
+	service := safeLogService(cfg.Service)
+	sets := make([]retention.FileSet, 0, 3)
+	if cfg.TextDir != "" {
+		sets = append(sets, retention.FileSet{Name: "daily-text", Dir: cfg.TextDir, Match: dailyLogMatch(service, ".log")})
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
+	if cfg.JSONLDir != "" {
+		sets = append(sets,
+			retention.FileSet{Name: "daily-jsonl", Dir: cfg.JSONLDir, Match: dailyLogMatch(service, ".jsonl")},
+			retention.FileSet{Name: "per-run-jsonl", Dir: cfg.JSONLDir, Match: perRunLogMatch(service)},
+		)
 	}
-	prefix := safeLogService(service) + "-"
-	now := time.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	cutoff := today.Add(-retention)
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || len(name) != len(prefix)+len("2006-01-02")+len(extension) ||
-			!strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, extension) {
-			continue
+	return retention.Apply(context.Background(), retention.Policy{
+		MaxAge: cfg.FileRetention,
+		Codecs: []retention.Codec{retention.Gzip()},
+	}, sets)
+}
+
+func dailyLogMatch(service, extension string) func(string) (time.Time, bool) {
+	prefix := service + "-"
+	return func(name string) (time.Time, bool) {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, extension) {
+			return time.Time{}, false
 		}
-		dateText := name[len(prefix) : len(name)-len(extension)]
-		date, err := time.ParseInLocation("2006-01-02", dateText, time.Local)
-		if err != nil || !date.Before(cutoff) {
-			continue
+		dateText := strings.TrimSuffix(strings.TrimPrefix(name, prefix), extension)
+		if len(dateText) != len("2006-01-02") {
+			return time.Time{}, false
 		}
-		if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
-			return err
-		}
+		stamp, err := time.ParseInLocation("2006-01-02", dateText, time.Local)
+		return stamp, err == nil
 	}
-	return nil
+}
+
+func perRunLogMatch(service string) func(string) (time.Time, bool) {
+	prefix := service + "-"
+	return func(name string) (time.Time, bool) {
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".jsonl") {
+			return time.Time{}, false
+		}
+		body := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".jsonl")
+		separator := strings.LastIndexByte(body, '-')
+		if separator < 0 {
+			return time.Time{}, false
+		}
+		if _, err := strconv.Atoi(body[separator+1:]); err != nil {
+			return time.Time{}, false
+		}
+		stamp, err := time.Parse("20060102T150405.000000000Z", body[:separator])
+		return stamp, err == nil
+	}
 }
 
 func safeLogService(service string) string {
