@@ -32,8 +32,8 @@
 
 tools:
   - name: go
-    version: "1.26.11"
-    purpose: Go toolchain used to compile the module and every binary. Pinned in scripts/install_go.sh; moved off 1.26.10 under keel/change_request-312 because govulncheck found the reachable stdlib advisory GO-2026-6859 there (keel/issue-272).
+    version: "1.26.12"
+    purpose: Go toolchain used to compile the module and every binary. Pinned in scripts/install_go.sh; moved off 1.26.11 under keel/change_request-332 because govulncheck found the reachable stdlib advisories GO-2026-7049, GO-2026-7051, and GO-2026-7052 there (keel/issue-288).
     license: BSD-3-Clause
     source: https://go.dev
 

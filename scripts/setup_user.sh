@@ -24,7 +24,8 @@
 set -euo pipefail
 
 # pin-block: begin
-GO_VERSION=1.26.11            # pin: go pinned
+# DHF-REQ: keel/requirement-12 (keel/ac-39)
+GO_VERSION=1.26.12            # pin: go pinned
 NODE_MAJOR=24                 # pin: node pinned
 PNPM_VERSION=12.4.2           # pin: pnpm pinned
 CSPELL_VERSION=10.0.1         # pin: cspell pinned

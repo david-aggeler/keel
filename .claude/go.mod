@@ -20,4 +20,4 @@
 // keel/issue-236.
 module keel.local/claude-config
 
-go 1.26.11
+go 1.26.12
