@@ -105,10 +105,14 @@ type Report struct {
 	// Incomplete reports that context cancellation stopped the pass before its
 	// next file operation.
 	Incomplete bool
+	changed    bool
 }
 
-// Changed reports whether any file was deleted or compressed.
+// Changed reports whether any managed file was deleted, compressed, or cleaned up.
 func (r Report) Changed() bool {
+	if r.changed {
+		return true
+	}
 	for _, set := range r.Sets {
 		if set.Deleted > 0 || set.Compressed > 0 {
 			return true
@@ -124,19 +128,19 @@ func (r Report) ByDir() map[string]SetReport {
 		a := byDir[set.Dir]
 		a.Dir = set.Dir
 		a.Deleted += set.Deleted
-		a.DeletedBytes += set.DeletedBytes
+		a.DeletedBytes = addBytes(a.DeletedBytes, set.DeletedBytes)
 		a.Compressed += set.Compressed
-		a.BytesBefore += set.BytesBefore
-		a.BytesAfter += set.BytesAfter
+		a.BytesBefore = addBytes(a.BytesBefore, set.BytesBefore)
+		a.BytesAfter = addBytes(a.BytesAfter, set.BytesAfter)
 		a.Skipped += set.Skipped
 		a.Failed += set.Failed
 		a.Errors = append(a.Errors, set.Errors...)
 		a.DirSkipped = a.DirSkipped || set.DirSkipped
 		a.OverBudget = a.OverBudget || set.OverBudget
 		a.Totals.PlainFiles += set.Totals.PlainFiles
-		a.Totals.PlainBytes += set.Totals.PlainBytes
+		a.Totals.PlainBytes = addBytes(a.Totals.PlainBytes, set.Totals.PlainBytes)
 		a.Totals.CompressedFiles += set.Totals.CompressedFiles
-		a.Totals.CompressedBytes += set.Totals.CompressedBytes
+		a.Totals.CompressedBytes = addBytes(a.Totals.CompressedBytes, set.Totals.CompressedBytes)
 		if a.Totals.Oldest.IsZero() || (!set.Totals.Oldest.IsZero() && set.Totals.Oldest.Before(a.Totals.Oldest)) {
 			a.Totals.Oldest = set.Totals.Oldest
 		}
@@ -156,10 +160,7 @@ type entry struct {
 }
 
 var removeFile = os.Remove
-
-// A hard-link publication exposes the complete temporary inode atomically and
-// fails when the destination already exists, unlike os.Rename.
-var linkFile = os.Link
+var renameFile = os.Rename
 var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var beforePathRemoval = func(string) {}
@@ -229,6 +230,11 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 				break
 			}
 			if compressed := compress(&r.Sets[e.set], e, p.Codecs[0]); compressed != nil {
+				for _, existing := range entries {
+					if existing != e && canonicalPath(existing.path) == canonicalPath(compressed.path) {
+						existing.removed = true
+					}
+				}
 				entries = append(entries, compressed)
 			}
 		}
@@ -275,9 +281,6 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 	var result []*entry
 	seen := make(map[string]struct{})
 	for i, set := range sets {
-		if skipped[i] {
-			continue
-		}
 		if !beforeOperation(ctx, r) {
 			break
 		}
@@ -290,14 +293,13 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 			if de.IsDir() || set.Match == nil {
 				continue
 			}
-			base, compressed, ok := matchName(set, p.Codecs, de.Name())
+			stamp, compressed, ok := matchName(set, p.Codecs, de.Name())
 			if !ok {
 				continue
 			}
 			if !beforeOperation(ctx, r) {
 				return result
 			}
-			stamp, _ := set.Match(base)
 			info, err := de.Info()
 			if err != nil {
 				fail(&r.Sets[i], fmt.Sprintf("stat %s: %v", de.Name(), err))
@@ -315,7 +317,7 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 			if stamp.IsZero() {
 				stamp = info.ModTime()
 			}
-			e := &entry{set: i, path: path, name: de.Name(), stamp: stamp, size: info.Size(), compressed: compressed}
+			e := &entry{set: i, path: path, name: de.Name(), stamp: stamp, size: info.Size(), compressed: compressed, protected: skipped[i]}
 			result = append(result, e)
 			r.Sets[i].BytesBefore = addBytes(r.Sets[i].BytesBefore, info.Size())
 		}
@@ -323,23 +325,23 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 	return result
 }
 
-func matchName(set FileSet, codecs []Codec, name string) (base string, compressed, ok bool) {
+func matchName(set FileSet, codecs []Codec, name string) (stamp time.Time, compressed, ok bool) {
 	if set.Match == nil {
-		return "", false, false
+		return time.Time{}, false, false
 	}
-	if _, ok := set.Match(name); ok {
-		return name, false, true
+	if stamp, ok := set.Match(name); ok {
+		return stamp, false, true
 	}
 	for _, codec := range codecs {
 		if codec == nil || codec.Suffix() == "" || !strings.HasSuffix(name, codec.Suffix()) {
 			continue
 		}
-		base = strings.TrimSuffix(name, codec.Suffix())
-		if _, ok := set.Match(base); ok {
-			return base, true, true
+		base := strings.TrimSuffix(name, codec.Suffix())
+		if stamp, ok := set.Match(base); ok {
+			return stamp, true, true
 		}
 	}
-	return "", false, false
+	return time.Time{}, false, false
 }
 
 func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bool, entries []*entry) {
@@ -391,8 +393,11 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 				err = removeFile(path)
 				if err != nil && !os.IsNotExist(err) {
 					fail(&r.Sets[i], fmt.Sprintf("remove stale temporary %s: %v", de.Name(), err))
-				} else if e := byPath[canonicalPath(path)]; e != nil {
-					e.removed = true
+				} else if err == nil {
+					r.changed = true
+					if e := byPath[canonicalPath(path)]; e != nil {
+						e.removed = true
+					}
 				}
 				break
 			}
@@ -416,6 +421,7 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 	temp, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		fail(report, fmt.Sprintf("create temporary for %s: %v", e.name, err))
+		e.protected = true
 		return nil
 	}
 	closed := false
@@ -450,41 +456,25 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 	if err != nil {
 		fail(report, fmt.Sprintf("compress %s: %v", e.name, err))
 		cleanup()
+		e.protected = true
 		return nil
 	}
 	info, err := os.Stat(tempPath)
 	if err != nil {
 		fail(report, fmt.Sprintf("stat temporary for %s: %v", e.name, err))
 		cleanup()
+		e.protected = true
 		return nil
 	}
-	if err := linkFile(tempPath, finalPath); err != nil {
-		fail(report, fmt.Sprintf("publish compressed %s without replacing destination: %v", e.name, err))
+	if err := renameFile(tempPath, finalPath); err != nil {
+		fail(report, fmt.Sprintf("publish compressed %s by atomic rename: %v", e.name, err))
 		cleanup()
+		e.protected = true
 		return nil
-	}
-	if err := removeFile(tempPath); err != nil && !os.IsNotExist(err) {
-		fail(report, fmt.Sprintf("remove published temporary for %s: %v", e.name, err))
 	}
 	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
-	if same, missing := pathStillRefersTo(report, e, source); !same {
-		if missing {
-			report.Compressed++
-			e.removed = true
-		}
-		return published
-	}
-	if err := removeFile(e.path); err != nil {
-		if os.IsNotExist(err) {
-			report.Compressed++
-			e.removed = true
-			return published
-		}
-		fail(report, fmt.Sprintf("remove plain %s after compression: %v", e.name, err))
-		return published
-	}
 	report.Compressed++
-	e.removed = true
+	removeOpened(report, e, source)
 	return published
 }
 
@@ -534,48 +524,75 @@ func remove(report *SetReport, e *entry) bool {
 			fail(report, fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 		}
 	}()
-	if same, missing := pathStillRefersTo(report, e, f); !same {
-		if missing {
-			e.removed = true
-		}
+	if !removeOpened(report, e, f) {
 		return false
 	}
-	err := removeFile(e.path)
+	report.Deleted++
+	report.DeletedBytes = addBytes(report.DeletedBytes, e.size)
+	return true
+}
+
+func removeOpened(report *SetReport, e *entry, opened *os.File) bool {
+	beforePathRemoval(e.path)
+	openedInfo, err := opened.Stat()
+	if err != nil {
+		fail(report, fmt.Sprintf("stat open source %s: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	tomb, err := os.CreateTemp(filepath.Dir(e.path), "."+filepath.Base(e.path)+".retention-delete-")
+	if err != nil {
+		fail(report, fmt.Sprintf("reserve removal path for %s: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	tombPath := tomb.Name()
+	if err := tomb.Close(); err != nil {
+		_ = os.Remove(tombPath)
+		fail(report, fmt.Sprintf("close removal path for %s: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	if err := renameFile(e.path, tombPath); err != nil {
+		_ = os.Remove(tombPath)
+		if os.IsNotExist(err) {
+			e.removed = true
+			return false
+		}
+		fail(report, fmt.Sprintf("isolate %s for removal: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	tombInfo, err := os.Stat(tombPath)
 	if os.IsNotExist(err) {
 		e.removed = true
 		return false
 	}
 	if err != nil {
+		fail(report, fmt.Sprintf("stat isolated source %s: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	if !os.SameFile(openedInfo, tombInfo) {
+		if err := os.Link(tombPath, e.path); err != nil {
+			fail(report, fmt.Sprintf("restore replacement source %s: %v", e.name, err))
+		} else if err := removeFile(tombPath); err != nil {
+			fail(report, fmt.Sprintf("remove isolated replacement link %s: %v", e.name, err))
+		}
+		fail(report, fmt.Sprintf("source pathname changed before removal: %s", e.name))
+		e.protected = true
+		return false
+	}
+	if err := removeFile(tombPath); err != nil {
+		if linkErr := os.Link(tombPath, e.path); linkErr != nil {
+			fail(report, fmt.Sprintf("restore %s after removal failure: %v", e.name, linkErr))
+		}
 		fail(report, fmt.Sprintf("remove %s: %v", e.name, err))
+		e.protected = true
 		return false
 	}
 	e.removed = true
-	report.Deleted++
-	report.DeletedBytes += e.size
 	return true
-}
-
-func pathStillRefersTo(report *SetReport, e *entry, opened *os.File) (same, missing bool) {
-	beforePathRemoval(e.path)
-	openedInfo, err := opened.Stat()
-	if err != nil {
-		fail(report, fmt.Sprintf("stat open source %s: %v", e.name, err))
-		return false, false
-	}
-	pathInfo, err := os.Stat(e.path)
-	if os.IsNotExist(err) {
-		return false, true
-	}
-	if err != nil {
-		fail(report, fmt.Sprintf("stat source pathname %s: %v", e.name, err))
-		return false, false
-	}
-	if !os.SameFile(openedInfo, pathInfo) {
-		fail(report, fmt.Sprintf("source pathname changed before removal: %s", e.name))
-		e.protected = true
-		return false, false
-	}
-	return true, false
 }
 
 func operationFile(report *SetReport, e *entry) (*os.File, bool) {

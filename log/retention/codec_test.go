@@ -78,22 +78,28 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
-	t.Run("destination created during publication is never replaced", func(t *testing.T) {
+	t.Run("destination is atomically replaced", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		oldLink := linkFile
-		linkFile = func(oldPath, newPath string) error {
-			if err := os.WriteFile(newPath, []byte("racing writer"), 0o600); err != nil {
-				return err
-			}
-			return os.Link(oldPath, newPath)
+		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz"), []byte("old compressed bytes"), 0o600); err != nil {
+			t.Fatal(err)
 		}
-		t.Cleanup(func() { linkFile = oldLink })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("plain")) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("racing writer")) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 {
-			t.Fatalf("publication race: %+v", r)
+		f, err := os.Open(filepath.Join(dir, "log-2d.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(zr)
+		_ = zr.Close()
+		_ = f.Close()
+		if err != nil || !bytes.Equal(got, []byte("plain")) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+			t.Fatalf("atomic publication: got=%q err=%v report=%+v", got, err, r)
 		}
 	})
 
@@ -104,6 +110,7 @@ func TestApplyCompression(t *testing.T) {
 		}
 		oldHook := beforePathRemoval
 		replaced := false
+		var replacement *os.File
 		beforePathRemoval = func(path string) {
 			if replaced {
 				return
@@ -112,13 +119,26 @@ func TestApplyCompression(t *testing.T) {
 			if err := os.Rename(path, path+".rotated"); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
+			var err error
+			replacement, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := replacement.WriteString("replacement"); err != nil {
+				t.Fatal(err)
+			}
+			if err := LockWriter(replacement); err != nil {
 				t.Fatal(err)
 			}
 		}
-		t.Cleanup(func() { beforePathRemoval = oldHook })
+		t.Cleanup(func() {
+			beforePathRemoval = oldHook
+			if replacement != nil {
+				_ = replacement.Close()
+			}
+		})
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("replacement")) || !bytes.Equal(readFile(t, dir, "log-2d.rotated"), []byte("plain")) || r.Sets[0].Failed == 0 {
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("replacement")) || !bytes.Equal(readFile(t, dir, "log-2d.rotated"), []byte("plain")) || r.Sets[0].Failed == 0 || r.Sets[0].Compressed != 1 || !r.Changed() {
 			t.Fatalf("source replacement: %+v", r)
 		}
 	})
@@ -132,23 +152,6 @@ func TestApplyCompression(t *testing.T) {
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
 			t.Fatalf("source disappeared after publication: %+v", r)
-		}
-	})
-
-	t.Run("published temporary cleanup failure is reported", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-2d", 20)
-		oldRemove := removeFile
-		removeFile = func(path string) error {
-			if strings.HasSuffix(path, ".tmp") {
-				return io.ErrClosedPipe
-			}
-			return os.Remove(path)
-		}
-		t.Cleanup(func() { removeFile = oldRemove })
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || !exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 1 {
-			t.Fatalf("published temporary cleanup: %+v", r)
 		}
 	})
 
@@ -242,7 +245,7 @@ func TestApplyCompression(t *testing.T) {
 	t.Run("codec failure preserves plain file", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 20)
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{partialFailCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, MaxAge: time.Hour, MaxBytes: 1, Codecs: []Codec{partialFailCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.bad.tmp") || exists(t, dir, "log-2d.bad") || r.Sets[0].Failed != 1 {
 			t.Fatalf("failed codec: %+v", r)
 		}
@@ -270,7 +273,7 @@ func TestApplyCompression(t *testing.T) {
 		writeFile(t, dir, "log-2d", 20)
 		oldRemove := removeFile
 		removeFile = func(path string) error {
-			if filepath.Base(path) == "log-2d" {
+			if strings.Contains(filepath.Base(path), ".retention-delete-") {
 				return io.ErrClosedPipe
 			}
 			return os.Remove(path)
@@ -281,22 +284,8 @@ func TestApplyCompression(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !exists(t, dir, "log-2d") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 0 || r.Sets[0].Totals.PlainFiles != 1 || r.Sets[0].Totals.CompressedFiles != 1 || r.Sets[0].BytesAfter != 20+compressedInfo.Size() {
+		if !exists(t, dir, "log-2d") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 1 || !r.Changed() || r.Sets[0].Totals.PlainFiles != 1 || r.Sets[0].Totals.CompressedFiles != 1 || r.Sets[0].BytesAfter != 20+compressedInfo.Size() {
 			t.Fatalf("post-publication accounting: %+v", r)
-		}
-	})
-
-	t.Run("existing destination is never replaced", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz"), []byte("existing"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("plain")) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("existing")) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 {
-			t.Fatalf("destination collision: %+v", r)
 		}
 	})
 

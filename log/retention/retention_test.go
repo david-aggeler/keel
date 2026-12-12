@@ -273,6 +273,16 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		if got := addBytes(20, 22); got != 42 {
 			t.Fatalf("ordinary report bytes = %d", got)
 		}
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 1)
+		report := SetReport{DeletedBytes: 1}
+		if !remove(&report, &entry{path: filepath.Join(dir, "log-2d"), name: "log-2d", size: math.MaxInt64}) || report.DeletedBytes != math.MaxInt64 {
+			t.Fatalf("deleted bytes did not saturate: %+v", report)
+		}
+		byDir := (Report{Sets: []SetReport{{Dir: "logs", DeletedBytes: math.MaxInt64, BytesBefore: math.MaxInt64, BytesAfter: math.MaxInt64, Totals: Totals{PlainBytes: math.MaxInt64, CompressedBytes: math.MaxInt64}}, {Dir: "logs", DeletedBytes: 1, BytesBefore: 1, BytesAfter: 1, Totals: Totals{PlainBytes: 1, CompressedBytes: 1}}}}).ByDir()["logs"]
+		if byDir.DeletedBytes != math.MaxInt64 || byDir.BytesBefore != math.MaxInt64 || byDir.BytesAfter != math.MaxInt64 || byDir.Totals.PlainBytes != math.MaxInt64 || byDir.Totals.CompressedBytes != math.MaxInt64 {
+			t.Fatalf("ByDir byte counters wrapped: %+v", byDir)
+		}
 	})
 
 	t.Run("removed stale temporary is absent from totals", func(t *testing.T) {
@@ -282,8 +292,24 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			return testNow.Add(-48 * time.Hour), strings.HasPrefix(name, "log-2d")
 		}}
 		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-		if exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].BytesBefore != 10 || r.Sets[0].BytesAfter != 0 || r.Sets[0].Totals.PlainFiles+r.Sets[0].Totals.CompressedFiles != 0 {
+		if exists(t, dir, "log-2d.gz.tmp") || !r.Changed() || r.Sets[0].BytesBefore != 10 || r.Sets[0].BytesAfter != 0 || r.Sets[0].Totals.PlainFiles+r.Sets[0].Totals.CompressedFiles != 0 {
 			t.Fatalf("stale temporary totals: %+v", r)
+		}
+	})
+
+	t.Run("matcher is evaluated once per directory entry", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		calls := 0
+		set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+			if name == "log-2d" {
+				calls++
+			}
+			return testNow.Add(-48 * time.Hour), name == "log-2d"
+		}}
+		r := Apply(context.Background(), Policy{}, []FileSet{set})
+		if calls != 1 || r.Sets[0].Totals.PlainFiles != 1 {
+			t.Fatalf("matcher calls=%d report=%+v", calls, r)
 		}
 	})
 
