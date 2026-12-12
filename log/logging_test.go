@@ -37,6 +37,21 @@ type captureState struct {
 	attrs   map[string]any
 }
 
+type disabledHandler struct {
+	handled *bool
+}
+
+func (h disabledHandler) Enabled(context.Context, slog.Level) bool { return false }
+
+func (h disabledHandler) Handle(context.Context, slog.Record) error {
+	*h.handled = true
+	return nil
+}
+
+func (h disabledHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h disabledHandler) WithGroup(string) slog.Handler { return h }
+
 func newCaptureHandler() *captureHandler {
 	return &captureHandler{state: &captureState{attrs: map[string]any{}}}
 }
@@ -634,6 +649,36 @@ func TestFileRetentionFailureWarningBypassesFileVerbosity(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
+	records := readJSONLRecords(t, logger.JSONLLogPath())
+	if len(records) != 1 || records[0]["msg"] != "log retention" || records[0]["level"] != "WARN" || records[0]["failed"] != float64(1) {
+		t.Fatalf("records = %#v, want exactly one WARN log retention record with failed=1", records)
+	}
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionFailureWarningHonorsInjectedHandlerEnabled(t *testing.T) {
+	jsonlDir := t.TempDir()
+	handled := false
+	logger, err := logging.NewForTest(logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       "retention-failure-disabled-handler",
+		JSONLDir:      jsonlDir,
+		FileVerbosity: slog.LevelError,
+		FileRetention: 7 * 24 * time.Hour,
+		Handlers:      []slog.Handler{disabledHandler{handled: &handled}},
+	}, time.Now, func(context.Context, retention.Policy, []retention.FileSet) retention.Report {
+		return retention.Report{Sets: []retention.SetReport{{Name: "daily-jsonl", Dir: jsonlDir, Failed: 1}}}
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if handled {
+		t.Fatal("retention warning called Handle after the injected handler disabled WARN")
+	}
 	records := readJSONLRecords(t, logger.JSONLLogPath())
 	if len(records) != 1 || records[0]["msg"] != "log retention" || records[0]["level"] != "WARN" || records[0]["failed"] != float64(1) {
 		t.Fatalf("records = %#v, want exactly one WARN log retention record with failed=1", records)

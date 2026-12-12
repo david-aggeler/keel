@@ -352,6 +352,7 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 		runLogPath = path
 		runLog = counter
 	}
+	mandatoryHandlers := len(handlers)
 	hasInjectedHandler := false
 	for _, h := range cfg.Handlers {
 		if h == nil {
@@ -372,7 +373,7 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 
 	h := handlers[0]
 	if len(handlers) > 1 || hasInjectedHandler || split {
-		h = multiHandler{handlers: handlers}
+		h = multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers}
 	}
 	logger := &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
 	if cfg.FileRetention > 0 {
@@ -653,7 +654,8 @@ func (l *Logger) Close() error {
 }
 
 type multiHandler struct {
-	handlers []slog.Handler
+	handlers          []slog.Handler
+	mandatoryHandlers int
 }
 
 func (h multiHandler) Enabled(ctx context.Context, level slog.Level) bool {
@@ -676,8 +678,8 @@ func (h multiHandler) handleAll(ctx context.Context, r slog.Record) error {
 func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error {
 	r = redactRecord(r)
 	var err error
-	for _, handler := range h.handlers {
-		if all || handler.Enabled(ctx, r.Level) {
+	for i, handler := range h.handlers {
+		if all && i < h.mandatoryHandlers || handler.Enabled(ctx, r.Level) {
 			err = errors.Join(err, handler.Handle(ctx, r))
 		}
 	}
@@ -686,7 +688,7 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	attrs = redactAttrs(attrs)
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers))}
+	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers}
 	for _, handler := range h.handlers {
 		next.handlers = append(next.handlers, handler.WithAttrs(attrs))
 	}
@@ -694,7 +696,7 @@ func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func (h multiHandler) WithGroup(name string) slog.Handler {
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers))}
+	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers}
 	for _, handler := range h.handlers {
 		next.handlers = append(next.handlers, handler.WithGroup(name))
 	}
