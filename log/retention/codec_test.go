@@ -84,11 +84,11 @@ func TestApplyCompression(t *testing.T) {
 			t.Fatal(err)
 		}
 		oldLink := linkFile
-		linkFile = func(oldname, newname string) error {
-			if err := os.WriteFile(newname, []byte("racing writer"), 0o600); err != nil {
+		linkFile = func(oldPath, newPath string) error {
+			if err := os.WriteFile(newPath, []byte("racing writer"), 0o600); err != nil {
 				return err
 			}
-			return os.Link(oldname, newname)
+			return os.Link(oldPath, newPath)
 		}
 		t.Cleanup(func() { linkFile = oldLink })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})

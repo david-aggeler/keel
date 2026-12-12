@@ -214,7 +214,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
-	t.Run("cancellation after scan prevents stale temporary rescan", func(t *testing.T) {
+	t.Run("cancellation after scan prevents another stale temporary scan", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d.gz.tmp", 10)
 		ctx, cancel := context.WithCancel(context.Background())
