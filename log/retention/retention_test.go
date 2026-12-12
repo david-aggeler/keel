@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,31 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
+	t.Run("cancellation after scan prevents stale temporary rescan", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d.gz.tmp", 10)
+		ctx, cancel := context.WithCancel(context.Background())
+		calls := 0
+		set := FileSet{Name: "daily", Dir: dir, Match: func(string) (time.Time, bool) {
+			calls++
+			if calls == 2 {
+				cancel()
+			}
+			return testNow.Add(-48 * time.Hour), true
+		}}
+		oldReadDir := readDirectory
+		reads := 0
+		readDirectory = func(name string) ([]os.DirEntry, error) {
+			reads++
+			return os.ReadDir(name)
+		}
+		t.Cleanup(func() { readDirectory = oldReadDir })
+		r := Apply(ctx, Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		if !r.Incomplete || reads != 1 || !exists(t, dir, "log-2d.gz.tmp") {
+			t.Fatalf("post-scan cancellation: reads=%d report=%+v", reads, r)
+		}
+	})
+
 	t.Run("overlapping sets count and mutate a path once", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 10)
@@ -221,4 +247,54 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			t.Fatalf("overlap result: %+v", r)
 		}
 	})
+
+	t.Run("directory aliases share one pass lock", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		alias := dir + string(os.PathSeparator) + "."
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("first", dir), datedSet("second", alias)})
+		if exists(t, dir, "log-2d") || r.Sets[0].DirSkipped || r.Sets[1].DirSkipped || r.Sets[0].Failed+r.Sets[1].Failed != 0 {
+			t.Fatalf("directory aliases: %+v", r)
+		}
+	})
+
+	t.Run("byte budget cannot wrap", func(t *testing.T) {
+		total := sumEntryBytes([]*entry{{size: math.MaxInt64}, {size: 1}})
+		if !total.above(math.MaxInt64) {
+			t.Fatal("MaxInt64 + 1 did not exceed MaxInt64")
+		}
+		total.sub(1)
+		if total.above(math.MaxInt64) {
+			t.Fatal("MaxInt64 + 1 - 1 still exceeded MaxInt64")
+		}
+	})
+
+	t.Run("removed stale temporary is absent from totals", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d.gz.tmp", 10)
+		set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+			return testNow.Add(-48 * time.Hour), strings.HasPrefix(name, "log-2d")
+		}}
+		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		if exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].BytesBefore != 10 || r.Sets[0].BytesAfter != 0 || r.Sets[0].Totals.PlainFiles+r.Sets[0].Totals.CompressedFiles != 0 {
+			t.Fatalf("stale temporary totals: %+v", r)
+		}
+	})
+
+	t.Run("pass lock release failure is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		oldAcquire := acquireDirectoryPassLock
+		acquireDirectoryPassLock = func(context.Context, string) (passHandle, error) {
+			return failingPassHandle{}, nil
+		}
+		t.Cleanup(func() { acquireDirectoryPassLock = oldAcquire })
+		r := Apply(context.Background(), Policy{}, []FileSet{datedSet("daily", dir)})
+		if r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "release directory lock") {
+			t.Fatalf("release failure: %+v", r)
+		}
+	})
 }
+
+type failingPassHandle struct{}
+
+func (failingPassHandle) Release() error { return errors.New("release failed") }

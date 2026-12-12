@@ -52,7 +52,11 @@ func TestApplyCompression(t *testing.T) {
 		}
 		writeFile(t, dir, "log-0d", 10)
 		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || exists(t, dir, "log-2d.gz.tmp") || !exists(t, dir, "log-0d") || exists(t, dir, "log-0d.gz") || r.Sets[0].Compressed != 1 || r.Sets[0].BytesBefore != int64(len(original)+10) || r.Sets[0].BytesAfter <= 0 {
+		compressedInfo, err := os.Stat(filepath.Join(dir, "log-2d.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || exists(t, dir, "log-2d.gz.tmp") || !exists(t, dir, "log-0d") || exists(t, dir, "log-0d.gz") || r.Sets[0].Compressed != 1 || r.Sets[0].BytesBefore != int64(len(original)+10) || r.Sets[0].BytesAfter != 10+compressedInfo.Size() {
 			t.Fatalf("compression: %+v", r)
 		}
 		f, err := os.Open(filepath.Join(dir, "log-2d.gz"))
@@ -71,6 +75,61 @@ func TestApplyCompression(t *testing.T) {
 		_ = zr.Close()
 		if !bytes.Equal(got, original) {
 			t.Fatalf("got %q want %q", got, original)
+		}
+	})
+
+	t.Run("destination created during publication is never replaced", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oldLink := linkFile
+		linkFile = func(oldname, newname string) error {
+			if err := os.WriteFile(newname, []byte("racing writer"), 0o600); err != nil {
+				return err
+			}
+			return os.Link(oldname, newname)
+		}
+		t.Cleanup(func() { linkFile = oldLink })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("plain")) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("racing writer")) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 {
+			t.Fatalf("publication race: %+v", r)
+		}
+	})
+
+	t.Run("replacement source pathname is never removed", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oldHook := beforePathRemoval
+		replaced := false
+		beforePathRemoval = func(path string) {
+			if replaced {
+				return
+			}
+			replaced = true
+			if err := os.Rename(path, path+".rotated"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("replacement"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { beforePathRemoval = oldHook })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("replacement")) || !bytes.Equal(readFile(t, dir, "log-2d.rotated"), []byte("plain")) || r.Sets[0].Failed == 0 {
+			t.Fatalf("source replacement: %+v", r)
+		}
+	})
+
+	t.Run("codec suffix cannot occupy another codec temporary namespace", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d.gz.tmp", 10)
+		codecs := []Codec{Gzip(), headerCodec{suffix: ".gz.tmp"}}
+		r := Apply(context.Background(), Policy{Codecs: codecs, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "temporary namespace") {
+			t.Fatalf("overlapping codec namespace: %+v", r)
 		}
 	})
 

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
@@ -154,12 +156,19 @@ type entry struct {
 }
 
 var removeFile = os.Remove
+
+// A hard-link publication exposes the complete temporary inode atomically and
+// fails when the destination already exists, unlike os.Rename.
+var linkFile = os.Link
+var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
+var beforePathRemoval = func(string) {}
+var acquireDirectoryPassLock = acquirePassLock
 
 // Apply applies p to sets.
 // DHF-REQ: keel/requirement-197
-func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
-	r := Report{Sets: make([]SetReport, len(sets))}
+func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
+	r = Report{Sets: make([]SetReport, len(sets))}
 	for i, set := range sets {
 		r.Sets[i] = SetReport{Name: set.Name, Dir: set.Dir}
 	}
@@ -179,6 +188,17 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 			return r
 		}
 	}
+	for i, codec := range p.Codecs {
+		for j, other := range p.Codecs {
+			if i != j && codec.Suffix()+".tmp" == other.Suffix() {
+				if len(r.Sets) == 0 {
+					r.Sets = append(r.Sets, SetReport{})
+				}
+				fail(&r.Sets[0], fmt.Sprintf("invalid policy: codec suffix %q occupies the temporary namespace of %q", other.Suffix(), codec.Suffix()))
+				return r
+			}
+		}
+	}
 	now := time.Now()
 	if p.Now != nil {
 		now = p.Now()
@@ -186,7 +206,11 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 	skipped, handles := acquireDirectoryLocks(ctx, &r, sets)
 	defer func() {
 		for i := len(handles) - 1; i >= 0; i-- {
-			_ = handles[i].Release()
+			if err := handles[i].handle.Release(); err != nil {
+				for _, set := range handles[i].sets {
+					fail(&r.Sets[set], fmt.Sprintf("release directory lock: %v", err))
+				}
+			}
 		}
 	}()
 	entries := scan(ctx, &r, sets, p, skipped)
@@ -195,7 +219,7 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 		return r
 	}
 	protectNewest(entries, len(sets), p.KeepNewest)
-	removeStaleTemps(ctx, &r, sets, p, skipped)
+	removeStaleTemps(ctx, &r, sets, p, skipped, entries)
 	if p.CompressAfter > 0 && len(p.Codecs) > 0 && !r.Incomplete {
 		for _, e := range ordered(entries) {
 			if e.protected || e.compressed || e.removed || now.Sub(e.stamp) <= p.CompressAfter {
@@ -222,14 +246,9 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 		}
 	}
 	if p.MaxBytes > 0 && !r.Incomplete {
-		var total int64
-		for _, e := range entries {
-			if !e.removed {
-				total += e.size
-			}
-		}
+		total := sumEntryBytes(entries)
 		for _, e := range ordered(entries) {
-			if total <= p.MaxBytes {
+			if !total.above(p.MaxBytes) {
 				break
 			}
 			if e.protected || e.removed {
@@ -239,10 +258,10 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 				break
 			}
 			if remove(&r.Sets[e.set], e) {
-				total -= e.size
+				total.sub(e.size)
 			}
 		}
-		if total > p.MaxBytes {
+		if total.above(p.MaxBytes) {
 			for i := range r.Sets {
 				r.Sets[i].OverBudget = true
 			}
@@ -262,7 +281,7 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 		if !beforeOperation(ctx, r) {
 			break
 		}
-		dirEntries, err := os.ReadDir(set.Dir)
+		dirEntries, err := readDirectory(set.Dir)
 		if err != nil {
 			fail(&r.Sets[i], fmt.Sprintf("read directory: %v", err))
 			continue
@@ -288,10 +307,7 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 				continue
 			}
 			path := filepath.Join(set.Dir, de.Name())
-			identity, absErr := filepath.Abs(path)
-			if absErr != nil {
-				identity = filepath.Clean(path)
-			}
+			identity := canonicalPath(path)
 			if _, duplicate := seen[identity]; duplicate {
 				continue
 			}
@@ -301,7 +317,7 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 			}
 			e := &entry{set: i, path: path, name: de.Name(), stamp: stamp, size: info.Size(), compressed: compressed}
 			result = append(result, e)
-			r.Sets[i].BytesBefore += info.Size()
+			r.Sets[i].BytesBefore = addBytes(r.Sets[i].BytesBefore, info.Size())
 		}
 	}
 	return result
@@ -326,12 +342,19 @@ func matchName(set FileSet, codecs []Codec, name string) (base string, compresse
 	return "", false, false
 }
 
-func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bool) {
+func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bool, entries []*entry) {
+	byPath := make(map[string]*entry, len(entries))
+	for _, e := range entries {
+		byPath[canonicalPath(e.path)] = e
+	}
 	for i, set := range sets {
 		if skipped[i] {
 			continue
 		}
-		dirEntries, err := os.ReadDir(set.Dir)
+		if !beforeOperation(ctx, r) {
+			return
+		}
+		dirEntries, err := readDirectory(set.Dir)
 		if err != nil {
 			continue // scan already reported this directory failure
 		}
@@ -364,8 +387,12 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 				if !info.Mode().IsRegular() {
 					break
 				}
-				if err := removeFile(filepath.Join(set.Dir, de.Name())); err != nil && !os.IsNotExist(err) {
+				path := filepath.Join(set.Dir, de.Name())
+				err = removeFile(path)
+				if err != nil && !os.IsNotExist(err) {
 					fail(&r.Sets[i], fmt.Sprintf("remove stale temporary %s: %v", de.Name(), err))
+				} else if e := byPath[canonicalPath(path)]; e != nil {
+					e.removed = true
 				}
 				break
 			}
@@ -377,13 +404,6 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 func compress(report *SetReport, e *entry, codec Codec) *entry {
 	tempPath := e.path + codec.Suffix() + ".tmp"
 	finalPath := e.path + codec.Suffix()
-	if _, err := os.Lstat(finalPath); err == nil {
-		fail(report, fmt.Sprintf("compress %s: destination %s already exists", e.name, filepath.Base(finalPath)))
-		return nil
-	} else if !os.IsNotExist(err) {
-		fail(report, fmt.Sprintf("inspect compressed destination for %s: %v", e.name, err))
-		return nil
-	}
 	source, ok := operationFile(report, e)
 	if !ok {
 		return nil
@@ -438,12 +458,22 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		cleanup()
 		return nil
 	}
-	if err := os.Rename(tempPath, finalPath); err != nil {
-		fail(report, fmt.Sprintf("rename compressed %s: %v", e.name, err))
+	if err := linkFile(tempPath, finalPath); err != nil {
+		fail(report, fmt.Sprintf("publish compressed %s without replacing destination: %v", e.name, err))
 		cleanup()
 		return nil
 	}
+	if err := removeFile(tempPath); err != nil && !os.IsNotExist(err) {
+		fail(report, fmt.Sprintf("remove published temporary for %s: %v", e.name, err))
+	}
 	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
+	if same, missing := pathStillRefersTo(report, e, source); !same {
+		if missing {
+			report.Compressed++
+			e.removed = true
+		}
+		return published
+	}
 	if err := removeFile(e.path); err != nil {
 		if os.IsNotExist(err) {
 			report.Compressed++
@@ -504,6 +534,12 @@ func remove(report *SetReport, e *entry) bool {
 			fail(report, fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 		}
 	}()
+	if same, missing := pathStillRefersTo(report, e, f); !same {
+		if missing {
+			e.removed = true
+		}
+		return false
+	}
 	err := removeFile(e.path)
 	if os.IsNotExist(err) {
 		e.removed = true
@@ -517,6 +553,29 @@ func remove(report *SetReport, e *entry) bool {
 	report.Deleted++
 	report.DeletedBytes += e.size
 	return true
+}
+
+func pathStillRefersTo(report *SetReport, e *entry, opened *os.File) (same, missing bool) {
+	beforePathRemoval(e.path)
+	openedInfo, err := opened.Stat()
+	if err != nil {
+		fail(report, fmt.Sprintf("stat open source %s: %v", e.name, err))
+		return false, false
+	}
+	pathInfo, err := os.Stat(e.path)
+	if os.IsNotExist(err) {
+		return false, true
+	}
+	if err != nil {
+		fail(report, fmt.Sprintf("stat source pathname %s: %v", e.name, err))
+		return false, false
+	}
+	if !os.SameFile(openedInfo, pathInfo) {
+		fail(report, fmt.Sprintf("source pathname changed before removal: %s", e.name))
+		e.protected = true
+		return false, false
+	}
+	return true, false
 }
 
 func operationFile(report *SetReport, e *entry) (*os.File, bool) {
@@ -543,18 +602,24 @@ func operationFile(report *SetReport, e *entry) (*os.File, bool) {
 }
 
 // DHF-REQ: keel/requirement-199
-func acquireDirectoryLocks(ctx context.Context, r *Report, sets []FileSet) ([]bool, []passHandle) {
+type heldDirectoryLock struct {
+	handle passHandle
+	sets   []int
+}
+
+func acquireDirectoryLocks(ctx context.Context, r *Report, sets []FileSet) ([]bool, []heldDirectoryLock) {
 	skipped := make([]bool, len(sets))
 	indices := make(map[string][]int)
 	for i, set := range sets {
-		indices[set.Dir] = append(indices[set.Dir], i)
+		dir := canonicalDirectory(set.Dir)
+		indices[dir] = append(indices[dir], i)
 	}
 	dirs := make([]string, 0, len(indices))
 	for dir := range indices {
 		dirs = append(dirs, dir)
 	}
 	sort.Strings(dirs)
-	var handles []passHandle
+	var handles []heldDirectoryLock
 	for _, dir := range dirs {
 		if !beforeOperation(ctx, r) {
 			for _, i := range indices[dir] {
@@ -562,9 +627,9 @@ func acquireDirectoryLocks(ctx context.Context, r *Report, sets []FileSet) ([]bo
 			}
 			continue
 		}
-		handle, err := acquirePassLock(ctx, dir)
+		handle, err := acquireDirectoryPassLock(ctx, dir)
 		if err == nil {
-			handles = append(handles, handle)
+			handles = append(handles, heldDirectoryLock{handle: handle, sets: append([]int(nil), indices[dir]...)})
 			continue
 		}
 		for _, i := range indices[dir] {
@@ -576,6 +641,57 @@ func acquireDirectoryLocks(ctx context.Context, r *Report, sets []FileSet) ([]bo
 		}
 	}
 	return skipped, handles
+}
+
+func canonicalDirectory(path string) string {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = filepath.Clean(path)
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err == nil {
+		return resolved
+	}
+	return filepath.Clean(abs)
+}
+
+func canonicalPath(path string) string {
+	resolved, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return resolved
+	}
+	abs, err := filepath.Abs(path)
+	if err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(path)
+}
+
+type byteTotal struct{ value big.Int }
+
+func sumEntryBytes(entries []*entry) byteTotal {
+	var total byteTotal
+	for _, e := range entries {
+		if !e.removed {
+			total.value.Add(&total.value, big.NewInt(e.size))
+		}
+	}
+	return total
+}
+
+func (t *byteTotal) sub(size int64) { t.value.Sub(&t.value, big.NewInt(size)) }
+
+func (t *byteTotal) above(limit int64) bool {
+	var bound big.Int
+	bound.SetInt64(limit)
+	return t.value.Cmp(&bound) > 0
+}
+
+func addBytes(a, b int64) int64 {
+	if b > 0 && a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 func beforeOperation(ctx context.Context, r *Report) bool {
@@ -599,16 +715,16 @@ func finishTotals(r *Report, entries []*entry) {
 		t := &r.Sets[e.set].Totals
 		if e.compressed {
 			t.CompressedFiles++
-			t.CompressedBytes += e.size
+			t.CompressedBytes = addBytes(t.CompressedBytes, e.size)
 		} else {
 			t.PlainFiles++
-			t.PlainBytes += e.size
+			t.PlainBytes = addBytes(t.PlainBytes, e.size)
 		}
 		if t.Oldest.IsZero() || e.stamp.Before(t.Oldest) {
 			t.Oldest = e.stamp
 		}
 	}
 	for i := range r.Sets {
-		r.Sets[i].BytesAfter = r.Sets[i].Totals.PlainBytes + r.Sets[i].Totals.CompressedBytes
+		r.Sets[i].BytesAfter = addBytes(r.Sets[i].Totals.PlainBytes, r.Sets[i].Totals.CompressedBytes)
 	}
 }
