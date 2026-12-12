@@ -154,6 +154,8 @@ type entry struct {
 	path, name string
 	stamp      time.Time
 	size       int64
+	info       os.FileInfo
+	mtimeStamp bool
 	compressed bool
 	protected  bool
 	removed    bool
@@ -165,6 +167,7 @@ var statFile = os.Stat
 var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var beforePathRemoval = func(string) {}
+var beforeCompressedPublish = func(string) {}
 var acquireDirectoryPassLock = acquirePassLock
 
 // Apply applies p to sets.
@@ -254,6 +257,23 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 		}
 	}
 	if p.MaxBytes > 0 && !r.Incomplete {
+		for _, e := range entries {
+			if e.protected || e.removed {
+				continue
+			}
+			if !beforeOperation(ctx, &r) {
+				break
+			}
+			if f, ok := operationFile(&r.Sets[e.set], e); ok {
+				if err := f.Close(); err != nil {
+					fail(&r.Sets[e.set], fmt.Sprintf("release writer lock for %s: %v", e.name, err))
+				}
+			}
+		}
+		if r.Incomplete {
+			finishTotals(&r, entries)
+			return r
+		}
 		total := sumEntryBytes(entries)
 		for _, e := range ordered(entries) {
 			if !total.above(p.MaxBytes) {
@@ -304,7 +324,9 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 			}
 			info, err := de.Info()
 			if err != nil {
-				fail(&r.Sets[i], fmt.Sprintf("stat %s: %v", de.Name(), err))
+				if !os.IsNotExist(err) {
+					fail(&r.Sets[i], fmt.Sprintf("stat %s: %v", de.Name(), err))
+				}
 				continue
 			}
 			if !info.Mode().IsRegular() {
@@ -316,10 +338,11 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 				continue
 			}
 			seen[identity] = struct{}{}
-			if stamp.IsZero() {
+			mtimeStamp := stamp.IsZero()
+			if mtimeStamp {
 				stamp = info.ModTime()
 			}
-			e := &entry{set: i, path: path, name: de.Name(), stamp: stamp, size: info.Size(), compressed: compressed, protected: skipped[i]}
+			e := &entry{set: i, path: path, name: de.Name(), stamp: stamp, size: info.Size(), info: info, mtimeStamp: mtimeStamp, compressed: compressed, protected: skipped[i]}
 			result = append(result, e)
 			r.Sets[i].BytesBefore = addBytes(r.Sets[i].BytesBefore, info.Size())
 		}
@@ -392,10 +415,16 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 					break
 				}
 				path := filepath.Join(set.Dir, de.Name())
-				err = removeFile(path)
-				if err != nil && !os.IsNotExist(err) {
-					fail(&r.Sets[i], fmt.Sprintf("remove stale temporary %s: %v", de.Name(), err))
-				} else if err == nil {
+				temporary := &entry{set: i, path: path, name: de.Name(), size: info.Size(), info: info}
+				opened, ok := operationFile(&r.Sets[i], temporary)
+				if ok {
+					removed := removeOpened(&r.Sets[i], temporary, opened)
+					if closeErr := opened.Close(); closeErr != nil {
+						fail(&r.Sets[i], fmt.Sprintf("release writer lock for stale temporary %s: %v", de.Name(), closeErr))
+					}
+					if !removed {
+						break
+					}
 					r.changed = true
 					if e := byPath[canonicalPath(path)]; e != nil {
 						e.removed = true
@@ -486,13 +515,46 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
+	beforeCompressedPublish(finalPath)
+	if missing {
+		late, lateHeld, lateMissing, lateErr := acquireWriterFile(finalPath)
+		if lateErr != nil {
+			fail(report, fmt.Sprintf("revalidate destination writer lock for %s: %v", e.name, lateErr))
+			cleanup()
+			e.protected = true
+			return nil
+		}
+		if !lateMissing {
+			if late != nil {
+				_ = late.Close()
+			}
+			if lateHeld {
+				report.Skipped++
+			} else {
+				fail(report, fmt.Sprintf("compressed destination appeared before publication: %s", e.name))
+			}
+			cleanup()
+			e.protected = true
+			return nil
+		}
+	} else if !sameOpenFile(destination, finalPath) {
+		fail(report, fmt.Sprintf("compressed destination changed before publication: %s", e.name))
+		cleanup()
+		e.protected = true
+		return nil
+	}
 	if err := renameFile(tempPath, finalPath); err != nil {
 		fail(report, fmt.Sprintf("publish compressed %s by atomic rename: %v", e.name, err))
 		cleanup()
 		e.protected = true
 		return nil
 	}
-	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
+	publishedInfo, statErr := os.Stat(finalPath)
+	if statErr != nil {
+		fail(report, fmt.Sprintf("stat published compressed %s: %v", e.name, statErr))
+		publishedInfo = info
+	}
+	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), info: publishedInfo, compressed: true}
 	report.Compressed++
 	removeOpened(report, e, source)
 	return published
@@ -601,6 +663,10 @@ func removeOpened(report *SetReport, e *entry, opened *os.File) bool {
 		return false
 	}
 	if err := removeFile(tombPath); err != nil {
+		if os.IsNotExist(err) {
+			e.removed = true
+			return false
+		}
 		restoreIsolated(report, e, tombPath)
 		fail(report, fmt.Sprintf("remove %s: %v", e.name, err))
 		e.protected = true
@@ -611,14 +677,14 @@ func removeOpened(report *SetReport, e *entry, opened *os.File) bool {
 }
 
 func restoreIsolated(report *SetReport, e *entry, tombPath string) {
-	if err := renameFile(tombPath, e.path); err == nil {
-		return
-	}
 	if err := os.Link(tombPath, e.path); err != nil {
 		fail(report, fmt.Sprintf("restore %s: %v", e.name, err))
+		if removeErr := os.Remove(tombPath); removeErr != nil && !os.IsNotExist(removeErr) {
+			fail(report, fmt.Sprintf("remove unrestored isolation path for %s: %v", e.name, removeErr))
+		}
 		return
 	}
-	if err := removeFile(tombPath); err != nil {
+	if err := os.Remove(tombPath); err != nil {
 		fail(report, fmt.Sprintf("remove restored isolation path for %s: %v", e.name, err))
 	}
 }
@@ -643,7 +709,52 @@ func operationFile(report *SetReport, e *entry) (*os.File, bool) {
 		e.protected = true
 		return nil, false
 	}
+	info, statErr := f.Stat()
+	if statErr != nil {
+		_ = f.Close()
+		if os.IsNotExist(statErr) {
+			e.removed = true
+			return nil, false
+		}
+		fail(report, fmt.Sprintf("stat locked source %s: %v", e.name, statErr))
+		e.protected = true
+		return nil, false
+	}
+	if !info.Mode().IsRegular() {
+		_ = f.Close()
+		e.removed = true
+		return nil, false
+	}
+	if e.info != nil {
+		if !os.SameFile(e.info, info) {
+			_ = f.Close()
+			e.info = info
+			e.size = info.Size()
+			if e.mtimeStamp {
+				e.stamp = info.ModTime()
+			}
+			e.protected = true
+			return nil, false
+		}
+		e.info = info
+		e.size = info.Size()
+		if e.mtimeStamp {
+			e.stamp = info.ModTime()
+		}
+	}
 	return f, true
+}
+
+func sameOpenFile(opened *os.File, path string) bool {
+	if opened == nil {
+		return false
+	}
+	openedInfo, err := opened.Stat()
+	if err != nil {
+		return false
+	}
+	pathInfo, err := os.Stat(path)
+	return err == nil && os.SameFile(openedInfo, pathInfo)
 }
 
 // DHF-REQ: keel/requirement-199

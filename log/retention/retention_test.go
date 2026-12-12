@@ -186,6 +186,48 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
+	t.Run("disappeared while directory entry is inspected is handled", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		oldReadDir := readDirectory
+		readDirectory = func(path string) ([]os.DirEntry, error) {
+			entries, err := os.ReadDir(path)
+			if err == nil {
+				_ = os.Remove(filepath.Join(path, "log-2d"))
+			}
+			return entries, err
+		}
+		t.Cleanup(func() { readDirectory = oldReadDir })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if r.Sets[0].Failed != 0 || r.Sets[0].Deleted != 0 {
+			t.Fatalf("directory-entry disappearance: %+v", r)
+		}
+	})
+
+	t.Run("replacement after scan is preserved and recounted", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		oldHook := beforeFileOperation
+		replaced := false
+		beforeFileOperation = func(path string) {
+			if replaced || filepath.Base(path) != "log-2d" {
+				return
+			}
+			replaced = true
+			if err := os.Rename(path, path+".old"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte(strings.Repeat("n", 30)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { beforeFileOperation = oldHook })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte(strings.Repeat("n", 30))) || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 || r.Sets[0].BytesAfter != 30 {
+			t.Fatalf("replacement after scan: %+v", r)
+		}
+	})
+
 	t.Run("disappeared oldest file does not evict a newer file for size", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-3d", 10)
@@ -233,6 +275,28 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			if strings.Contains(entry.Name(), ".retention-delete-") {
 				t.Fatalf("stranded removal artifact: %v", entries)
 			}
+		}
+	})
+
+	t.Run("failed removal never restores over a recreated pathname", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		oldRemove := removeFile
+		injected := false
+		removeFile = func(path string) error {
+			if !injected && strings.Contains(filepath.Base(path), ".retention-delete-") {
+				injected = true
+				if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("new writer"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				return errors.New("injected removal failure")
+			}
+			return os.Remove(path)
+		}
+		t.Cleanup(func() { removeFile = oldRemove })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("new writer")) || r.Sets[0].Failed == 0 {
+			t.Fatalf("recreated pathname restoration: %+v", r)
 		}
 	})
 

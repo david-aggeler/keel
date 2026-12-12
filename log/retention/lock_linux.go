@@ -22,7 +22,7 @@ func LockWriter(f *os.File) error {
 }
 
 func acquireWriterFile(path string) (*os.File, bool, bool, error) {
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if os.IsNotExist(err) {
 		return nil, false, true, nil
 	}
