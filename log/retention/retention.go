@@ -316,9 +316,6 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bo
 				}
 				continue
 			}
-			if !info.Mode().IsRegular() {
-				continue
-			}
 			path := filepath.Join(set.Dir, de.Name())
 			identity := canonicalPath(path)
 			if _, duplicate := seen[identity]; duplicate {

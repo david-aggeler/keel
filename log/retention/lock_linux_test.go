@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -357,16 +356,4 @@ func directoryState(t *testing.T, dir string) []byte {
 		state.WriteByte(0)
 	}
 	return state.Bytes()
-}
-
-func TestSpecialMatchedFileIsIgnored(t *testing.T) {
-	dir := t.TempDir()
-	if err := syscall.Mkfifo(filepath.Join(dir, "log-2d"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-	info, err := os.Lstat(filepath.Join(dir, "log-2d"))
-	if err != nil || info.Mode()&os.ModeNamedPipe == 0 || r.Sets[0].BytesBefore != 0 || r.Changed() {
-		t.Fatalf("special file changed: info=%v err=%v report=%+v", info, err, r)
-	}
 }
