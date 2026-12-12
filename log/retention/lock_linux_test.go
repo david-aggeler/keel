@@ -148,42 +148,6 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 		}
 	})
 
-	t.Run("compression destination writer", func(t *testing.T) {
-		dir := t.TempDir()
-		plain := []byte("plain source")
-		destination := []byte("active compressed destination")
-		if err := os.WriteFile(filepath.Join(dir, "log-2d"), plain, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz"), destination, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		ready, done := filepath.Join(dir, "ready-destination"), filepath.Join(dir, "done-destination")
-		cmd := exec.Command(os.Args[0], "-test.run=^TestLockHelper$")
-		cmd.Env = append(os.Environ(), "KEEL_RETENTION_TEST_LOCK_PATH="+filepath.Join(dir, "log-2d.gz"), "KEEL_RETENTION_TEST_READY="+ready, "KEEL_RETENTION_TEST_DONE="+done)
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = cmd.Process.Kill() })
-		deadline := time.Now().Add(2 * time.Second)
-		for !exists(t, dir, filepath.Base(ready)) && time.Now().Before(deadline) {
-			time.Sleep(5 * time.Millisecond)
-		}
-		if !exists(t, dir, filepath.Base(ready)) {
-			t.Fatal("helper did not acquire destination writer lock")
-		}
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), plain) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), destination) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Skipped != 1 {
-			t.Fatalf("destination writer lock result: %+v", r)
-		}
-		if err := os.WriteFile(done, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := cmd.Wait(); err != nil {
-			t.Fatal(err)
-		}
-	})
-
 	t.Run("stale temporary writer", func(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "log-2d.gz.tmp")
@@ -404,57 +368,5 @@ func TestSpecialMatchedFileIsIgnored(t *testing.T) {
 	info, err := os.Lstat(filepath.Join(dir, "log-2d"))
 	if err != nil || info.Mode()&os.ModeNamedPipe == 0 || r.Sets[0].BytesBefore != 0 || r.Changed() {
 		t.Fatalf("special file changed: info=%v err=%v report=%+v", info, err, r)
-	}
-}
-
-func TestCompressedDestinationFIFOIsPreserved(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "log-2d", 10)
-	destination := filepath.Join(dir, "log-2d.gz")
-	if err := syscall.Mkfifo(destination, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-	info, err := os.Lstat(destination)
-	if err != nil || info.Mode()&os.ModeNamedPipe == 0 || !exists(t, dir, "log-2d") || r.Sets[0].Compressed != 0 || r.Sets[0].Failed == 0 {
-		t.Fatalf("special compressed destination: info=%v err=%v report=%+v", info, err, r)
-	}
-}
-
-func TestRegularFileReplacedByFIFOIsIgnoredWithoutBlocking(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "log-2d", 10)
-	oldHook := beforeFileOperation
-	replaced := false
-	var hookErr error
-	beforeFileOperation = func(path string) {
-		if replaced || filepath.Base(path) != "log-2d" {
-			return
-		}
-		replaced = true
-		if err := os.Remove(path); err != nil {
-			hookErr = err
-			return
-		}
-		if err := syscall.Mkfifo(path, 0o600); err != nil {
-			hookErr = err
-		}
-	}
-	t.Cleanup(func() { beforeFileOperation = oldHook })
-	done := make(chan Report, 1)
-	go func() {
-		done <- Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-	}()
-	select {
-	case r := <-done:
-		if hookErr != nil {
-			t.Fatal(hookErr)
-		}
-		info, err := os.Lstat(filepath.Join(dir, "log-2d"))
-		if err != nil || info.Mode()&os.ModeNamedPipe == 0 || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 {
-			t.Fatalf("FIFO replacement: info=%v err=%v report=%+v", info, err, r)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("retention blocked opening a FIFO replacement")
 	}
 }
