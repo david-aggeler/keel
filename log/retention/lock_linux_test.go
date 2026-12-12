@@ -113,13 +113,13 @@ func TestConcurrentPassesReachSinglePassState(t *testing.T) {
 		t.Fatalf("single pass failed: %+v", r)
 	}
 	for _, name := range []string{"log-3d", "log-3d.gz", "log-2d", "log-2d.gz", "log-1d", "log-1d.gz"} {
-		a, aerr := os.ReadFile(filepath.Join(concurrent, name))
-		b, berr := os.ReadFile(filepath.Join(single, name))
-		if os.IsNotExist(aerr) && os.IsNotExist(berr) {
+		concurrentData, concurrentErr := os.ReadFile(filepath.Join(concurrent, name))
+		singleData, singleErr := os.ReadFile(filepath.Join(single, name))
+		if os.IsNotExist(concurrentErr) && os.IsNotExist(singleErr) {
 			continue
 		}
-		if aerr != nil || berr != nil || !bytes.Equal(a, b) {
-			t.Fatalf("%s differs: concurrent=%v single=%v", name, aerr, berr)
+		if concurrentErr != nil || singleErr != nil || !bytes.Equal(concurrentData, singleData) {
+			t.Fatalf("%s differs: concurrent=%v single=%v", name, concurrentErr, singleErr)
 		}
 	}
 }
