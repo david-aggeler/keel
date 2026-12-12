@@ -55,6 +55,16 @@ func exists(t *testing.T, dir, name string) bool {
 
 // DHF-TEST: keel/requirement-197
 func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
+	t.Run("empty directory is rejected without touching cwd", func(t *testing.T) {
+		name := "log-99d"
+		writeFile(t, ".", name, 10)
+		t.Cleanup(func() { _ = os.Remove(name) })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", "")})
+		if !exists(t, ".", name) || r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "directory must not be empty") {
+			t.Fatalf("empty directory: %+v", r)
+		}
+	})
+
 	t.Run("age", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-10d", 10)
@@ -247,6 +257,28 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
+	t.Run("size enforcement uses current locked sizes", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-3d", 10)
+		writeFile(t, dir, "log-2d", 10)
+		oldHook := beforeFileOperation
+		grown := false
+		beforeFileOperation = func(path string) {
+			if grown || filepath.Base(path) != "log-3d" {
+				return
+			}
+			grown = true
+			if err := os.WriteFile(path, []byte(strings.Repeat("g", 30)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Cleanup(func() { beforeFileOperation = oldHook })
+		r := Apply(context.Background(), Policy{MaxBytes: 10, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if exists(t, dir, "log-3d") || !exists(t, dir, "log-2d") || r.Sets[0].Deleted != 1 || r.Sets[0].BytesAfter != 10 || r.Sets[0].OverBudget {
+			t.Fatalf("current size enforcement: %+v", r)
+		}
+	})
+
 	t.Run("isolated file is restored when validation fails", func(t *testing.T) {
 		dir := t.TempDir()
 		want := []byte("restore me")
@@ -295,8 +327,27 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		t.Cleanup(func() { removeFile = oldRemove })
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("new writer")) || r.Sets[0].Failed == 0 {
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("new writer")) || r.Sets[0].Failed == 0 || r.Sets[0].BytesAfter != int64(len("new writer")) {
 			t.Fatalf("recreated pathname restoration: %+v", r)
+		}
+	})
+
+	t.Run("second stale temporary directory read failure is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d.gz.tmp", 10)
+		oldReadDir := readDirectory
+		reads := 0
+		readDirectory = func(path string) ([]os.DirEntry, error) {
+			reads++
+			if reads == 2 {
+				return nil, errors.New("injected second read failure")
+			}
+			return os.ReadDir(path)
+		}
+		t.Cleanup(func() { readDirectory = oldReadDir })
+		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "read directory again") {
+			t.Fatalf("second stale temporary directory read: %+v", r)
 		}
 	})
 

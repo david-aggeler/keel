@@ -168,11 +168,22 @@ var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var beforePathRemoval = func(string) {}
 var beforeCompressedPublish = func(string) {}
+var beforeCompressedCommit = func(string) {}
 var acquireDirectoryPassLock = acquirePassLock
 
 // Apply applies p to sets.
 // DHF-REQ: keel/requirement-197
 func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
+	for _, set := range sets {
+		if set.Dir == "" {
+			r.Sets = make([]SetReport, len(sets))
+			for i, candidate := range sets {
+				r.Sets[i] = SetReport{Name: candidate.Name, Dir: candidate.Dir}
+			}
+			fail(&r.Sets[0], "invalid file set: directory must not be empty")
+			return r
+		}
+	}
 	sets = canonicalFileSets(sets)
 	r = Report{Sets: make([]SetReport, len(sets))}
 	for i, set := range sets {
@@ -257,6 +268,7 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 		}
 	}
 	if p.MaxBytes > 0 && !r.Incomplete {
+		locked := make(map[*entry]*os.File)
 		for _, e := range entries {
 			if e.protected || e.removed {
 				continue
@@ -265,11 +277,16 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 				break
 			}
 			if f, ok := operationFile(&r.Sets[e.set], e); ok {
+				locked[e] = f
+			}
+		}
+		defer func() {
+			for e, f := range locked {
 				if err := f.Close(); err != nil {
 					fail(&r.Sets[e.set], fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 				}
 			}
-		}
+		}()
 		if r.Incomplete {
 			finishTotals(&r, entries)
 			return r
@@ -285,7 +302,17 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 			if !beforeOperation(ctx, &r) {
 				break
 			}
-			if remove(&r.Sets[e.set], e) || e.removed {
+			removed := false
+			if f := locked[e]; f != nil {
+				removed = removeOpened(&r.Sets[e.set], e, f)
+				if removed {
+					r.Sets[e.set].Deleted++
+					r.Sets[e.set].DeletedBytes = addBytes(r.Sets[e.set].DeletedBytes, e.size)
+				}
+			} else if e.removed {
+				removed = true
+			}
+			if removed || e.removed {
 				total.sub(e.size)
 			}
 		}
@@ -383,7 +410,8 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 		}
 		dirEntries, err := readDirectory(set.Dir)
 		if err != nil {
-			continue // scan already reported this directory failure
+			fail(&r.Sets[i], fmt.Sprintf("read directory again for stale temporaries: %v", err))
+			continue
 		}
 		for _, de := range dirEntries {
 			if de.IsDir() {
@@ -461,6 +489,19 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		return nil
 	}
 	if !missing {
+		destinationInfo, statErr := destination.Stat()
+		if statErr != nil {
+			fail(report, fmt.Sprintf("stat compressed destination for %s: %v", e.name, statErr))
+			_ = destination.Close()
+			e.protected = true
+			return nil
+		}
+		if !destinationInfo.Mode().IsRegular() {
+			fail(report, fmt.Sprintf("compressed destination is not a regular file: %s", e.name))
+			_ = destination.Close()
+			e.protected = true
+			return nil
+		}
 		defer func() {
 			if err := destination.Close(); err != nil {
 				fail(report, fmt.Sprintf("release destination writer lock for %s: %v", e.name, err))
@@ -543,16 +584,27 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
-	if err := renameFile(tempPath, finalPath); err != nil {
-		fail(report, fmt.Sprintf("publish compressed %s by atomic rename: %v", e.name, err))
+	beforeCompressedCommit(finalPath)
+	var publishErr error
+	if missing {
+		publishErr = os.Link(tempPath, finalPath)
+		if publishErr == nil {
+			publishErr = removeFile(tempPath)
+		}
+	} else {
+		publishErr = renameFile(tempPath, finalPath)
+	}
+	if publishErr != nil {
+		fail(report, fmt.Sprintf("publish compressed %s atomically: %v", e.name, publishErr))
 		cleanup()
 		e.protected = true
 		return nil
 	}
-	publishedInfo, statErr := os.Stat(finalPath)
+	publishedInfo, statErr := statFile(finalPath)
 	if statErr != nil {
 		fail(report, fmt.Sprintf("stat published compressed %s: %v", e.name, statErr))
-		publishedInfo = info
+		e.protected = true
+		return nil
 	}
 	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), info: publishedInfo, compressed: true}
 	report.Compressed++
@@ -679,9 +731,9 @@ func removeOpened(report *SetReport, e *entry, opened *os.File) bool {
 func restoreIsolated(report *SetReport, e *entry, tombPath string) {
 	if err := os.Link(tombPath, e.path); err != nil {
 		fail(report, fmt.Sprintf("restore %s: %v", e.name, err))
-		if removeErr := os.Remove(tombPath); removeErr != nil && !os.IsNotExist(removeErr) {
-			fail(report, fmt.Sprintf("remove unrestored isolation path for %s: %v", e.name, removeErr))
-		}
+		// The isolated inode may be a writer-locked pathname replacement. Keep
+		// it under the isolation name when its original pathname was recreated;
+		// deleting it here would destroy a file retention never locked.
 		return
 	}
 	if err := os.Remove(tombPath); err != nil {
@@ -872,17 +924,38 @@ func fail(report *SetReport, message string) {
 }
 
 func finishTotals(r *Report, entries []*entry) {
+	for i := range r.Sets {
+		r.Sets[i].Totals = Totals{}
+	}
+	seen := make(map[string]struct{}, len(entries))
 	for _, e := range entries {
-		if e.removed {
+		identity := canonicalPath(e.path)
+		if _, duplicate := seen[identity]; duplicate {
 			continue
+		}
+		seen[identity] = struct{}{}
+		info, err := statFile(e.path)
+		if err != nil {
+			if !os.IsNotExist(err) {
+				fail(&r.Sets[e.set], fmt.Sprintf("stat final total %s: %v", e.name, err))
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		e.removed = false
+		e.size = info.Size()
+		if e.mtimeStamp {
+			e.stamp = info.ModTime()
 		}
 		t := &r.Sets[e.set].Totals
 		if e.compressed {
 			t.CompressedFiles++
-			t.CompressedBytes = addBytes(t.CompressedBytes, e.size)
+			t.CompressedBytes = addBytes(t.CompressedBytes, info.Size())
 		} else {
 			t.PlainFiles++
-			t.PlainBytes = addBytes(t.PlainBytes, e.size)
+			t.PlainBytes = addBytes(t.PlainBytes, info.Size())
 		}
 		if t.Oldest.IsZero() || e.stamp.Before(t.Oldest) {
 			t.Oldest = e.stamp

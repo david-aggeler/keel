@@ -407,6 +407,20 @@ func TestSpecialMatchedFileIsIgnored(t *testing.T) {
 	}
 }
 
+func TestCompressedDestinationFIFOIsPreserved(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "log-2d", 10)
+	destination := filepath.Join(dir, "log-2d.gz")
+	if err := syscall.Mkfifo(destination, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+	info, err := os.Lstat(destination)
+	if err != nil || info.Mode()&os.ModeNamedPipe == 0 || !exists(t, dir, "log-2d") || r.Sets[0].Compressed != 0 || r.Sets[0].Failed == 0 {
+		t.Fatalf("special compressed destination: info=%v err=%v report=%+v", info, err, r)
+	}
+}
+
 func TestRegularFileReplacedByFIFOIsIgnoredWithoutBlocking(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, dir, "log-2d", 10)

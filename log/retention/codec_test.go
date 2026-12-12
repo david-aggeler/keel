@@ -123,6 +123,25 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
+	t.Run("destination created after revalidation is not overwritten", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		finalPath := filepath.Join(dir, "log-2d.gz")
+		oldHook := beforeCompressedCommit
+		beforeCompressedCommit = func(path string) {
+			if path == finalPath {
+				if err := os.WriteFile(path, []byte("late destination"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		t.Cleanup(func() { beforeCompressedCommit = oldHook })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("late destination")) || !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed == 0 {
+			t.Fatalf("destination publication race: %+v", r)
+		}
+	})
+
 	t.Run("replacement source pathname is never removed", func(t *testing.T) {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
@@ -172,6 +191,24 @@ func TestApplyCompression(t *testing.T) {
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
 			t.Fatalf("source disappeared after publication: %+v", r)
+		}
+	})
+
+	t.Run("unverifiable publication preserves the source", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		finalPath := filepath.Join(dir, "log-2d.gz")
+		oldStat := statFile
+		statFile = func(path string) (os.FileInfo, error) {
+			if path == finalPath {
+				return nil, io.ErrUnexpectedEOF
+			}
+			return os.Stat(path)
+		}
+		t.Cleanup(func() { statFile = oldStat })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Compressed != 0 || r.Sets[0].Failed == 0 {
+			t.Fatalf("unverifiable publication: %+v", r)
 		}
 	})
 
