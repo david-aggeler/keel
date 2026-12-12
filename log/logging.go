@@ -70,8 +70,10 @@ type Config struct {
 	// FileRetention applies an age bound at logger construction to this
 	// service's daily text, daily JSONL, and per-run JSONL files, including
 	// gzip-compressed forms. A value less than or equal to zero performs no
-	// retention pass. Consumers that schedule retention.Apply leave this zero;
-	// active logger files are writer-locked so an external pass skips them.
+	// retention pass. Consumers that schedule retention.Apply leave this zero.
+	// On Linux, active logger files are writer-locked so an external pass skips
+	// them. Writer locks are no-ops on other platforms, where external retention
+	// does not guarantee protection of active file paths.
 	FileRetention time.Duration
 	// PerRun, when true, makes JSONLDir use a per-invocation JSON Lines file
 	// whose path and line counter back RunLogPath and RunLogLine. When false,

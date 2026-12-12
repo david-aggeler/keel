@@ -43,8 +43,10 @@
 // service's daily text, daily JSONL, and
 // <service>-<UTC stamp>-<pid>.jsonl per-run files, including gzip-compressed
 // forms. A consumer that schedules its own retention.Apply leaves
-// FileRetention zero. Keel/log writer-locks every active file so that external
-// retention passes skip it while the logger remains open.
+// FileRetention zero. On Linux, keel/log writer-locks every active file so that
+// external retention passes skip it while the logger remains open. Writer locks
+// are no-ops on other platforms, where external retention does not guarantee
+// protection of active file paths.
 //
 // # Four sinks
 //
