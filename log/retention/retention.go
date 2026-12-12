@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -134,8 +135,20 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 		return r
 	}
 	protectNewest(entries, len(sets), p.KeepNewest)
+	removeStaleTemps(ctx, &r, sets, p)
+	if p.CompressAfter > 0 && len(p.Codecs) > 0 && !r.Incomplete {
+		for _, e := range ordered(entries) {
+			if e.protected || e.compressed || e.removed || now.Sub(e.stamp) <= p.CompressAfter {
+				continue
+			}
+			if !beforeOperation(ctx, &r) {
+				break
+			}
+			compress(&r.Sets[e.set], e, p.Codecs[0])
+		}
+	}
 
-	if p.MaxAge > 0 {
+	if p.MaxAge > 0 && !r.Incomplete {
 		for _, e := range ordered(entries) {
 			if e.protected || e.removed || now.Sub(e.stamp) <= p.MaxAge {
 				continue
@@ -192,10 +205,11 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy) []*entry {
 			if de.IsDir() || set.Match == nil {
 				continue
 			}
-			stamp, ok := set.Match(de.Name())
+			base, compressed, ok := matchName(set, p.Codecs, de.Name())
 			if !ok {
 				continue
 			}
+			stamp, _ := set.Match(base)
 			info, err := de.Info()
 			if err != nil {
 				fail(&r.Sets[i], fmt.Sprintf("stat %s: %v", de.Name(), err))
@@ -204,12 +218,138 @@ func scan(ctx context.Context, r *Report, sets []FileSet, p Policy) []*entry {
 			if stamp.IsZero() {
 				stamp = info.ModTime()
 			}
-			e := &entry{set: i, path: filepath.Join(set.Dir, de.Name()), name: de.Name(), stamp: stamp, size: info.Size()}
+			e := &entry{set: i, path: filepath.Join(set.Dir, de.Name()), name: de.Name(), stamp: stamp, size: info.Size(), compressed: compressed}
 			result = append(result, e)
 			r.Sets[i].BytesBefore += info.Size()
 		}
 	}
 	return result
+}
+
+func matchName(set FileSet, codecs []Codec, name string) (base string, compressed, ok bool) {
+	if set.Match == nil {
+		return "", false, false
+	}
+	if _, ok := set.Match(name); ok {
+		return name, false, true
+	}
+	for _, codec := range codecs {
+		if codec == nil || codec.Suffix() == "" || !strings.HasSuffix(name, codec.Suffix()) {
+			continue
+		}
+		base = strings.TrimSuffix(name, codec.Suffix())
+		if _, ok := set.Match(base); ok {
+			return base, true, true
+		}
+	}
+	return "", false, false
+}
+
+func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy) {
+	for i, set := range sets {
+		dirEntries, err := os.ReadDir(set.Dir)
+		if err != nil {
+			continue // scan already reported this directory failure
+		}
+		for _, de := range dirEntries {
+			for _, codec := range p.Codecs {
+				if codec == nil || codec.Suffix() == "" {
+					continue
+				}
+				suffix := codec.Suffix() + ".tmp"
+				if !strings.HasSuffix(de.Name(), suffix) || set.Match == nil {
+					continue
+				}
+				base := strings.TrimSuffix(de.Name(), suffix)
+				if _, ok := set.Match(base); !ok {
+					continue
+				}
+				if !beforeOperation(ctx, r) {
+					return
+				}
+				if err := removeFile(filepath.Join(set.Dir, de.Name())); err != nil && !os.IsNotExist(err) {
+					fail(&r.Sets[i], fmt.Sprintf("remove stale temporary %s: %v", de.Name(), err))
+				}
+				break
+			}
+		}
+	}
+}
+
+// DHF-REQ: keel/requirement-198
+func compress(report *SetReport, e *entry, codec Codec) bool {
+	tempPath := e.path + codec.Suffix() + ".tmp"
+	finalPath := e.path + codec.Suffix()
+	source, err := os.Open(e.path)
+	if os.IsNotExist(err) {
+		e.removed = true
+		return false
+	}
+	if err != nil {
+		fail(report, fmt.Sprintf("open %s for compression: %v", e.name, err))
+		return false
+	}
+	defer source.Close()
+	temp, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail(report, fmt.Sprintf("create temporary for %s: %v", e.name, err))
+		return false
+	}
+	keepTemp := false
+	defer func() {
+		_ = temp.Close()
+		if !keepTemp {
+			_ = removeFile(tempPath)
+		}
+	}()
+	w, err := codec.NewWriter(temp)
+	if err == nil {
+		_, err = io.Copy(w, source)
+	}
+	if closeErr := closeIfNotNil(w); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = temp.Sync()
+	}
+	if closeErr := temp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		fail(report, fmt.Sprintf("compress %s: %v", e.name, err))
+		return false
+	}
+	if err := os.Rename(tempPath, finalPath); err != nil {
+		fail(report, fmt.Sprintf("rename compressed %s: %v", e.name, err))
+		return false
+	}
+	keepTemp = true // it has been renamed; there is no temp path to clean
+	info, err := os.Stat(finalPath)
+	if err != nil {
+		fail(report, fmt.Sprintf("stat compressed %s: %v", e.name, err))
+		return false
+	}
+	if err := removeFile(e.path); err != nil {
+		if os.IsNotExist(err) {
+			e.removed = true
+			return false
+		}
+		fail(report, fmt.Sprintf("remove plain %s after compression: %v", e.name, err))
+		return false
+	}
+	report.Compressed++
+	e.path = finalPath
+	e.name += codec.Suffix()
+	e.size = info.Size()
+	e.compressed = true
+	return true
+}
+
+func closeIfNotNil(w io.WriteCloser) error {
+	if w == nil {
+		return nil
+	}
+	return w.Close()
 }
 
 func protectNewest(entries []*entry, setCount, keep int) {
