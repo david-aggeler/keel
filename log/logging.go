@@ -281,6 +281,12 @@ func keyWords(key string) []string {
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, keel/requirement-200, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {
+	return newLogger(cfg, time.Now, retention.Apply)
+}
+
+type retentionApplyFunc func(context.Context, retention.Policy, []retention.FileSet) retention.Report
+
+func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Logger, error) {
 	if cfg.FailureTailLines < 0 || cfg.FailureTailLines > 1000 {
 		return nil, fmt.Errorf("keel/log: FailureTailLines must be between 0 and 1000: %d", cfg.FailureTailLines)
 	}
@@ -370,7 +376,7 @@ func New(cfg Config) (*Logger, error) {
 	}
 	logger := &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
 	if cfg.FileRetention > 0 {
-		report := applyFileRetention(cfg, textLogPath, runLogPath)
+		report := applyFileRetention(cfg, textLogPath, runLogPath, now(), apply)
 		failed := 0
 		for _, set := range report.Sets {
 			failed += set.Failed
@@ -1517,9 +1523,8 @@ func perRunJSONLogPath(dir string, service string) string {
 }
 
 // DHF-REQ: keel/requirement-175, keel/requirement-200
-func applyFileRetention(cfg Config, activeTextPath, activeJSONLPath string) retention.Report {
+func applyFileRetention(cfg Config, activeTextPath, activeJSONLPath string, now time.Time, apply retentionApplyFunc) retention.Report {
 	service := safeLogService(cfg.Service)
-	now := time.Now()
 	sets := make([]retention.FileSet, 0, 3)
 	if cfg.TextDir != "" {
 		sets = append(sets, retention.FileSet{
@@ -1540,7 +1545,7 @@ func applyFileRetention(cfg Config, activeTextPath, activeJSONLPath string) rete
 			retention.FileSet{Name: "per-run-jsonl", Dir: cfg.JSONLDir, Match: excludingActiveLog(perRunLogMatch(service), perRunActivePath)},
 		)
 	}
-	return retention.Apply(context.Background(), retention.Policy{
+	return apply(context.Background(), retention.Policy{
 		MaxAge: cfg.FileRetention,
 		Codecs: []retention.Codec{retention.Gzip()},
 		Now:    func() time.Time { return now },

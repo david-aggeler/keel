@@ -548,31 +548,42 @@ func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
 
 // DHF-TEST: keel/requirement-200
 func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("directory-entry removal permissions are Linux-specific")
-	}
 	textDir := t.TempDir()
 	jsonlDir := t.TempDir()
 	service := "retention-failure"
-	activeText := textLogPathForTest(textDir, service)
 	oldText := dailyLogPath(textDir, service, 10, ".log")
-	for _, path := range []string{activeText, oldText, filepath.Join(textDir, "retention.lock")} {
-		if err := os.WriteFile(path, []byte("seed\n"), 0o600); err != nil {
-			t.Fatalf("seed %s: %v", path, err)
+	if err := os.WriteFile(oldText, []byte("seed\n"), 0o600); err != nil {
+		t.Fatalf("seed %s: %v", oldText, err)
+	}
+	fixedNow := time.Date(2026, time.December, 12, 12, 0, 0, 0, time.Local)
+	failedRemoval := func(_ context.Context, policy retention.Policy, sets []retention.FileSet) retention.Report {
+		if got := policy.Now(); !got.Equal(fixedNow) {
+			t.Fatalf("retention clock = %v, want %v", got, fixedNow)
 		}
+		matched := false
+		for _, set := range sets {
+			if set.Dir != textDir {
+				continue
+			}
+			stamp, ok := set.Match(filepath.Base(oldText))
+			matched = ok && fixedNow.Sub(stamp) > policy.MaxAge
+		}
+		if !matched {
+			t.Fatalf("expired matched file %s was not presented to retention", oldText)
+		}
+		return retention.Report{Sets: []retention.SetReport{{Name: "daily-text", Dir: textDir, Failed: 1}}}
 	}
-	if err := os.Chmod(textDir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(textDir, 0o700) })
 
-	logger := mustNewLogger(t, logging.Config{
+	logger, err := logging.NewForTest(logging.Config{
 		Console:       logging.ConsoleNone,
 		Service:       service,
 		TextDir:       textDir,
 		JSONLDir:      jsonlDir,
 		FileRetention: 7 * 24 * time.Hour,
-	})
+	}, func() time.Time { return fixedNow }, failedRemoval)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	logger.Info("logger still works")
 	if err := logger.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -687,17 +698,21 @@ func TestFileRetentionAgesServicePerRunAndCompressedDailyFiles(t *testing.T) {
 func TestFileRetentionPreservesExactLocalDayBoundary(t *testing.T) {
 	dir := t.TempDir()
 	service := "retention-boundary"
-	boundary := dailyLogPath(dir, service, 7, ".log")
+	fixedNow := time.Date(2026, time.December, 12, 23, 59, 59, 0, time.Local)
+	boundary := filepath.Join(dir, service+"-"+fixedNow.AddDate(0, 0, -7).Format("2006-01-02")+".log")
 	if err := os.WriteFile(boundary, []byte("boundary\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	logger := mustNewLogger(t, logging.Config{
+	logger, err := logging.NewForTest(logging.Config{
 		Console:       logging.ConsoleNone,
 		Service:       service,
 		TextDir:       dir,
 		FileRetention: 7 * 24 * time.Hour,
-	})
+	}, func() time.Time { return fixedNow }, retention.Apply)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
 	if err := logger.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
