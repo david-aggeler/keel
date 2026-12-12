@@ -370,7 +370,7 @@ func New(cfg Config) (*Logger, error) {
 	}
 	logger := &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
 	if cfg.FileRetention > 0 {
-		report := applyFileRetention(cfg)
+		report := applyFileRetention(cfg, textLogPath, runLogPath)
 		failed := 0
 		for _, set := range report.Sets {
 			failed += set.Failed
@@ -1517,26 +1517,50 @@ func perRunJSONLogPath(dir string, service string) string {
 }
 
 // DHF-REQ: keel/requirement-175, keel/requirement-200
-func applyFileRetention(cfg Config) retention.Report {
+func applyFileRetention(cfg Config, activeTextPath, activeJSONLPath string) retention.Report {
 	service := safeLogService(cfg.Service)
+	now := time.Now()
 	sets := make([]retention.FileSet, 0, 3)
 	if cfg.TextDir != "" {
-		sets = append(sets, retention.FileSet{Name: "daily-text", Dir: cfg.TextDir, Match: dailyLogMatch(service, ".log")})
+		sets = append(sets, retention.FileSet{
+			Name:  "daily-text",
+			Dir:   cfg.TextDir,
+			Match: excludingActiveLog(dailyLogMatch(service, ".log", now), activeTextPath),
+		})
 	}
 	if cfg.JSONLDir != "" {
+		dailyActivePath := activeJSONLPath
+		perRunActivePath := ""
+		if cfg.PerRun {
+			dailyActivePath = ""
+			perRunActivePath = activeJSONLPath
+		}
 		sets = append(sets,
-			retention.FileSet{Name: "daily-jsonl", Dir: cfg.JSONLDir, Match: dailyLogMatch(service, ".jsonl")},
-			retention.FileSet{Name: "per-run-jsonl", Dir: cfg.JSONLDir, Match: perRunLogMatch(service)},
+			retention.FileSet{Name: "daily-jsonl", Dir: cfg.JSONLDir, Match: excludingActiveLog(dailyLogMatch(service, ".jsonl", now), dailyActivePath)},
+			retention.FileSet{Name: "per-run-jsonl", Dir: cfg.JSONLDir, Match: excludingActiveLog(perRunLogMatch(service), perRunActivePath)},
 		)
 	}
 	return retention.Apply(context.Background(), retention.Policy{
 		MaxAge: cfg.FileRetention,
 		Codecs: []retention.Codec{retention.Gzip()},
+		Now:    func() time.Time { return now },
 	}, sets)
 }
 
-func dailyLogMatch(service, extension string) func(string) (time.Time, bool) {
+func excludingActiveLog(match func(string) (time.Time, bool), activePath string) func(string) (time.Time, bool) {
+	activeName := filepath.Base(activePath)
+	return func(name string) (time.Time, bool) {
+		if activePath != "" && name == activeName {
+			return time.Time{}, false
+		}
+		return match(name)
+	}
+}
+
+func dailyLogMatch(service, extension string, now time.Time) func(string) (time.Time, bool) {
 	prefix := service + "-"
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	elapsedToday := now.Sub(today)
 	return func(name string) (time.Time, bool) {
 		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, extension) {
 			return time.Time{}, false
@@ -1546,7 +1570,7 @@ func dailyLogMatch(service, extension string) func(string) (time.Time, bool) {
 			return time.Time{}, false
 		}
 		stamp, err := time.ParseInLocation("2006-01-02", dateText, time.Local)
-		return stamp, err == nil
+		return stamp.Add(elapsedToday), err == nil
 	}
 }
 
@@ -1561,12 +1585,24 @@ func perRunLogMatch(service string) func(string) (time.Time, bool) {
 		if separator < 0 {
 			return time.Time{}, false
 		}
-		if _, err := strconv.Atoi(body[separator+1:]); err != nil {
+		if !decimalDigits(body[separator+1:]) {
 			return time.Time{}, false
 		}
 		stamp, err := time.Parse("20060102T150405.000000000Z", body[:separator])
 		return stamp, err == nil
 	}
+}
+
+func decimalDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func safeLogService(service string) string {

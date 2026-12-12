@@ -530,6 +530,20 @@ func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
 			t.Fatalf("shared daily text sink missing %q: %s", message, textBody)
 		}
 	}
+	jsonlBody, err := os.ReadFile(daily.JSONLLogPath())
+	if err != nil {
+		t.Fatalf("read daily JSONL sink: %v", err)
+	}
+	if !bytes.Contains(jsonlBody, []byte("first daily logger remains writable")) {
+		t.Fatalf("daily JSONL sink missing later record: %s", jsonlBody)
+	}
+	perRunBody, err := os.ReadFile(perRun.RunLogPath())
+	if err != nil {
+		t.Fatalf("read per-run JSONL sink: %v", err)
+	}
+	if !bytes.Contains(perRunBody, []byte("per-run remains writable")) {
+		t.Fatalf("per-run JSONL sink missing later record: %s", perRunBody)
+	}
 }
 
 // DHF-TEST: keel/requirement-200
@@ -580,6 +594,13 @@ func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
 	}
 	if warnings != 1 || !infoFound {
 		t.Fatalf("records contain warnings=%d info=%v, want one retention warning and working info sink: %#v", warnings, infoFound, records)
+	}
+	textBody, err := os.ReadFile(logger.TextLogPath())
+	if err != nil {
+		t.Fatalf("read text sink: %v", err)
+	}
+	if !bytes.Contains(textBody, []byte("logger still works")) {
+		t.Fatalf("text sink missing working info record: %s", textBody)
 	}
 }
 
@@ -659,6 +680,117 @@ func TestFileRetentionAgesServicePerRunAndCompressedDailyFiles(t *testing.T) {
 	}
 	if len(compressed) != 0 {
 		t.Fatalf("FileRetention created or retained compressed files: %v", compressed)
+	}
+}
+
+// DHF-TEST: keel/requirement-175, keel/requirement-200
+func TestFileRetentionPreservesExactLocalDayBoundary(t *testing.T) {
+	dir := t.TempDir()
+	service := "retention-boundary"
+	boundary := dailyLogPath(dir, service, 7, ".log")
+	if err := os.WriteFile(boundary, []byte("boundary\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       service,
+		TextDir:       dir,
+		FileRetention: 7 * 24 * time.Hour,
+	})
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	assertFilesExist(t, []string{boundary})
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionLeavesForeignSignedPIDNameUntouched(t *testing.T) {
+	dir := t.TempDir()
+	service := "retention-pid"
+	oldStamp := time.Now().AddDate(0, 0, -10).UTC().Format("20060102T150405.000000000Z")
+	foreign := filepath.Join(dir, service+"-"+oldStamp+"-+123.jsonl")
+	if err := os.WriteFile(foreign, []byte("foreign\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       service,
+		JSONLDir:      dir,
+		FileRetention: 7 * 24 * time.Hour,
+	})
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	assertFilesExist(t, []string{foreign})
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionNeverRemovesNewlyOpenedActiveFiles(t *testing.T) {
+	dir := t.TempDir()
+	logger := mustNewLogger(t, logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       "active-retention",
+		TextDir:       dir,
+		JSONLDir:      dir,
+		PerRun:        true,
+		FileRetention: time.Nanosecond,
+	})
+	logger.Info("active files remain reachable")
+	active := []string{logger.TextLogPath(), logger.RunLogPath()}
+	assertFilesExist(t, active)
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	for _, path := range active {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read active file %s: %v", path, err)
+		}
+		if !bytes.Contains(body, []byte("active files remain reachable")) {
+			t.Fatalf("active file %s missing later record: %s", path, body)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-200
+func TestFileRetentionZeroLeavesMixedFilesUnchanged(t *testing.T) {
+	dir := t.TempDir()
+	service := "retention-zero"
+	oldStamp := time.Now().AddDate(0, 0, -10).UTC().Format("20060102T150405.000000000Z")
+	oldDate := time.Now().AddDate(0, 0, -10).Format("2006-01-02")
+	paths := []string{
+		filepath.Join(dir, service+"-"+oldStamp+"-123.jsonl"),
+		filepath.Join(dir, service+"-"+oldDate+".log.gz"),
+		filepath.Join(dir, service+"-"+oldDate+".jsonl"),
+		filepath.Join(dir, oldStamp+"-456.jsonl"),
+	}
+	for _, path := range paths {
+		if err := os.WriteFile(path, []byte("unchanged\n"), 0o600); err != nil {
+			t.Fatalf("seed %s: %v", path, err)
+		}
+	}
+
+	logger := mustNewLogger(t, logging.Config{
+		Console:  logging.ConsoleNone,
+		Service:  service,
+		TextDir:  dir,
+		JSONLDir: dir,
+		PerRun:   true,
+	})
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	assertFilesExist(t, paths)
+	for _, path := range paths {
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		if string(body) != "unchanged\n" {
+			t.Fatalf("%s changed with FileRetention zero: %q", path, body)
+		}
 	}
 }
 
