@@ -1,0 +1,293 @@
+package retention
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"time"
+)
+
+// Codec creates compressed files with a stable name suffix.
+type Codec interface {
+	Suffix() string
+	NewWriter(io.Writer) (io.WriteCloser, error)
+}
+
+// FileSet identifies files managed together in one directory.
+type FileSet struct {
+	Name  string
+	Dir   string
+	Match func(name string) (stamp time.Time, ok bool)
+}
+
+// Policy controls one retention pass. Zero values disable their bound.
+type Policy struct {
+	MaxAge        time.Duration
+	MaxBytes      int64
+	CompressAfter time.Duration
+	KeepNewest    int
+	Codecs        []Codec
+	Now           func() time.Time
+}
+
+// Totals describes matched files after a pass.
+type Totals struct {
+	PlainFiles      int
+	PlainBytes      int64
+	CompressedFiles int
+	CompressedBytes int64
+	Oldest          time.Time
+}
+
+// SetReport describes one file set's pass and resulting state.
+type SetReport struct {
+	Name, Dir                 string
+	Deleted, Compressed       int
+	DeletedBytes, BytesBefore int64
+	BytesAfter                int64
+	Skipped, Failed           int
+	Errors                    []string
+	DirSkipped, OverBudget    bool
+	Totals                    Totals
+}
+
+// Report describes a complete retention pass.
+type Report struct {
+	Sets       []SetReport
+	Incomplete bool
+}
+
+// Changed reports whether any file was deleted or compressed.
+func (r Report) Changed() bool {
+	for _, set := range r.Sets {
+		if set.Deleted > 0 || set.Compressed > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ByDir aggregates set reports by directory.
+func (r Report) ByDir() map[string]SetReport {
+	byDir := make(map[string]SetReport)
+	for _, set := range r.Sets {
+		a := byDir[set.Dir]
+		a.Dir = set.Dir
+		a.Deleted += set.Deleted
+		a.DeletedBytes += set.DeletedBytes
+		a.Compressed += set.Compressed
+		a.BytesBefore += set.BytesBefore
+		a.BytesAfter += set.BytesAfter
+		a.Skipped += set.Skipped
+		a.Failed += set.Failed
+		a.Errors = append(a.Errors, set.Errors...)
+		a.DirSkipped = a.DirSkipped || set.DirSkipped
+		a.OverBudget = a.OverBudget || set.OverBudget
+		a.Totals.PlainFiles += set.Totals.PlainFiles
+		a.Totals.PlainBytes += set.Totals.PlainBytes
+		a.Totals.CompressedFiles += set.Totals.CompressedFiles
+		a.Totals.CompressedBytes += set.Totals.CompressedBytes
+		if a.Totals.Oldest.IsZero() || (!set.Totals.Oldest.IsZero() && set.Totals.Oldest.Before(a.Totals.Oldest)) {
+			a.Totals.Oldest = set.Totals.Oldest
+		}
+		byDir[set.Dir] = a
+	}
+	return byDir
+}
+
+type entry struct {
+	set        int
+	path, name string
+	stamp      time.Time
+	size       int64
+	compressed bool
+	protected  bool
+	removed    bool
+}
+
+var removeFile = os.Remove
+
+// Apply applies p to sets.
+// DHF-REQ: keel/requirement-197
+func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
+	r := Report{Sets: make([]SetReport, len(sets))}
+	for i, set := range sets {
+		r.Sets[i] = SetReport{Name: set.Name, Dir: set.Dir}
+	}
+	if p.MaxAge < 0 || p.MaxBytes < 0 || p.CompressAfter < 0 || p.KeepNewest < 0 {
+		if len(r.Sets) == 0 {
+			r.Sets = append(r.Sets, SetReport{})
+		}
+		fail(&r.Sets[0], "invalid policy: values must not be negative")
+		return r
+	}
+	now := time.Now()
+	if p.Now != nil {
+		now = p.Now()
+	}
+	entries := scan(ctx, &r, sets, p)
+	if r.Incomplete {
+		finishTotals(&r, entries)
+		return r
+	}
+	protectNewest(entries, len(sets), p.KeepNewest)
+
+	if p.MaxAge > 0 {
+		for _, e := range ordered(entries) {
+			if e.protected || e.removed || now.Sub(e.stamp) <= p.MaxAge {
+				continue
+			}
+			if !beforeOperation(ctx, &r) {
+				break
+			}
+			remove(&r.Sets[e.set], e)
+		}
+	}
+	if p.MaxBytes > 0 && !r.Incomplete {
+		var total int64
+		for _, e := range entries {
+			if !e.removed {
+				total += e.size
+			}
+		}
+		for _, e := range ordered(entries) {
+			if total <= p.MaxBytes {
+				break
+			}
+			if e.protected || e.removed {
+				continue
+			}
+			if !beforeOperation(ctx, &r) {
+				break
+			}
+			if remove(&r.Sets[e.set], e) {
+				total -= e.size
+			}
+		}
+		if total > p.MaxBytes {
+			for i := range r.Sets {
+				r.Sets[i].OverBudget = true
+			}
+		}
+	}
+	finishTotals(&r, entries)
+	return r
+}
+
+func scan(ctx context.Context, r *Report, sets []FileSet, p Policy) []*entry {
+	var result []*entry
+	for i, set := range sets {
+		if !beforeOperation(ctx, r) {
+			break
+		}
+		dirEntries, err := os.ReadDir(set.Dir)
+		if err != nil {
+			fail(&r.Sets[i], fmt.Sprintf("read directory: %v", err))
+			continue
+		}
+		for _, de := range dirEntries {
+			if de.IsDir() || set.Match == nil {
+				continue
+			}
+			stamp, ok := set.Match(de.Name())
+			if !ok {
+				continue
+			}
+			info, err := de.Info()
+			if err != nil {
+				fail(&r.Sets[i], fmt.Sprintf("stat %s: %v", de.Name(), err))
+				continue
+			}
+			if stamp.IsZero() {
+				stamp = info.ModTime()
+			}
+			e := &entry{set: i, path: filepath.Join(set.Dir, de.Name()), name: de.Name(), stamp: stamp, size: info.Size()}
+			result = append(result, e)
+			r.Sets[i].BytesBefore += info.Size()
+		}
+	}
+	return result
+}
+
+func protectNewest(entries []*entry, setCount, keep int) {
+	if keep == 0 {
+		return
+	}
+	for set := 0; set < setCount; set++ {
+		var own []*entry
+		for _, e := range entries {
+			if e.set == set {
+				own = append(own, e)
+			}
+		}
+		sort.SliceStable(own, func(i, j int) bool { return own[i].stamp.After(own[j].stamp) })
+		for i := 0; i < keep && i < len(own); i++ {
+			own[i].protected = true
+		}
+	}
+}
+
+func ordered(entries []*entry) []*entry {
+	result := append([]*entry(nil), entries...)
+	sort.SliceStable(result, func(i, j int) bool {
+		if result[i].stamp.Equal(result[j].stamp) {
+			return result[i].path < result[j].path
+		}
+		return result[i].stamp.Before(result[j].stamp)
+	})
+	return result
+}
+
+func remove(report *SetReport, e *entry) bool {
+	err := removeFile(e.path)
+	if os.IsNotExist(err) {
+		e.removed = true
+		return false
+	}
+	if err != nil {
+		fail(report, fmt.Sprintf("remove %s: %v", e.name, err))
+		return false
+	}
+	e.removed = true
+	report.Deleted++
+	report.DeletedBytes += e.size
+	return true
+}
+
+func beforeOperation(ctx context.Context, r *Report) bool {
+	if ctx.Err() == nil {
+		return true
+	}
+	r.Incomplete = true
+	return false
+}
+
+func fail(report *SetReport, message string) {
+	report.Failed++
+	report.Errors = append(report.Errors, message)
+}
+
+func finishTotals(r *Report, entries []*entry) {
+	for _, e := range entries {
+		if e.removed {
+			continue
+		}
+		t := &r.Sets[e.set].Totals
+		if e.compressed {
+			t.CompressedFiles++
+			t.CompressedBytes += e.size
+		} else {
+			t.PlainFiles++
+			t.PlainBytes += e.size
+		}
+		if t.Oldest.IsZero() || e.stamp.Before(t.Oldest) {
+			t.Oldest = e.stamp
+		}
+	}
+	for i := range r.Sets {
+		r.Sets[i].BytesAfter = r.Sets[i].Totals.PlainBytes + r.Sets[i].Totals.CompressedBytes
+	}
+}
