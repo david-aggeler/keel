@@ -2,6 +2,7 @@ package retention
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -110,6 +111,7 @@ type entry struct {
 }
 
 var removeFile = os.Remove
+var beforeFileOperation = func(string) {}
 
 // Apply applies p to sets.
 // DHF-REQ: keel/requirement-197
@@ -125,17 +127,32 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 		fail(&r.Sets[0], "invalid policy: values must not be negative")
 		return r
 	}
+	for _, codec := range p.Codecs {
+		if codec == nil || codec.Suffix() == "" {
+			if len(r.Sets) == 0 {
+				r.Sets = append(r.Sets, SetReport{})
+			}
+			fail(&r.Sets[0], "invalid policy: codecs must be non-nil and have a suffix")
+			return r
+		}
+	}
 	now := time.Now()
 	if p.Now != nil {
 		now = p.Now()
 	}
-	entries := scan(ctx, &r, sets, p)
+	skipped, handles := acquireDirectoryLocks(ctx, &r, sets)
+	defer func() {
+		for i := len(handles) - 1; i >= 0; i-- {
+			_ = handles[i].Release()
+		}
+	}()
+	entries := scan(ctx, &r, sets, p, skipped)
 	if r.Incomplete {
 		finishTotals(&r, entries)
 		return r
 	}
 	protectNewest(entries, len(sets), p.KeepNewest)
-	removeStaleTemps(ctx, &r, sets, p)
+	removeStaleTemps(ctx, &r, sets, p, skipped)
 	if p.CompressAfter > 0 && len(p.Codecs) > 0 && !r.Incomplete {
 		for _, e := range ordered(entries) {
 			if e.protected || e.compressed || e.removed || now.Sub(e.stamp) <= p.CompressAfter {
@@ -144,7 +161,9 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 			if !beforeOperation(ctx, &r) {
 				break
 			}
-			compress(&r.Sets[e.set], e, p.Codecs[0])
+			if operationAllowed(&r.Sets[e.set], e) {
+				compress(&r.Sets[e.set], e, p.Codecs[0])
+			}
 		}
 	}
 
@@ -190,9 +209,12 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 	return r
 }
 
-func scan(ctx context.Context, r *Report, sets []FileSet, p Policy) []*entry {
+func scan(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bool) []*entry {
 	var result []*entry
 	for i, set := range sets {
+		if skipped[i] {
+			continue
+		}
 		if !beforeOperation(ctx, r) {
 			break
 		}
@@ -245,8 +267,11 @@ func matchName(set FileSet, codecs []Codec, name string) (base string, compresse
 	return "", false, false
 }
 
-func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy) {
+func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, skipped []bool) {
 	for i, set := range sets {
+		if skipped[i] {
+			continue
+		}
 		dirEntries, err := os.ReadDir(set.Dir)
 		if err != nil {
 			continue // scan already reported this directory failure
@@ -303,6 +328,9 @@ func compress(report *SetReport, e *entry, codec Codec) bool {
 		}
 	}()
 	w, err := codec.NewWriter(temp)
+	if err == nil && w == nil {
+		err = errors.New("codec returned a nil writer")
+	}
 	if err == nil {
 		_, err = io.Copy(w, source)
 	}
@@ -331,8 +359,12 @@ func compress(report *SetReport, e *entry, codec Codec) bool {
 	}
 	if err := removeFile(e.path); err != nil {
 		if os.IsNotExist(err) {
-			e.removed = true
-			return false
+			report.Compressed++
+			e.path = finalPath
+			e.name += codec.Suffix()
+			e.size = info.Size()
+			e.compressed = true
+			return true
 		}
 		fail(report, fmt.Sprintf("remove plain %s after compression: %v", e.name, err))
 		return false
@@ -382,6 +414,9 @@ func ordered(entries []*entry) []*entry {
 }
 
 func remove(report *SetReport, e *entry) bool {
+	if !operationAllowed(report, e) {
+		return false
+	}
 	err := removeFile(e.path)
 	if os.IsNotExist(err) {
 		e.removed = true
@@ -395,6 +430,65 @@ func remove(report *SetReport, e *entry) bool {
 	report.Deleted++
 	report.DeletedBytes += e.size
 	return true
+}
+
+func operationAllowed(report *SetReport, e *entry) bool {
+	if e.protected || e.removed {
+		return false
+	}
+	beforeFileOperation(e.path)
+	available, missing, err := writerAvailable(e.path)
+	if missing {
+		e.removed = true
+		return false
+	}
+	if err != nil {
+		fail(report, fmt.Sprintf("probe writer lock for %s: %v", e.name, err))
+		e.protected = true
+		return false
+	}
+	if !available {
+		report.Skipped++
+		e.protected = true
+		return false
+	}
+	return true
+}
+
+// DHF-REQ: keel/requirement-199
+func acquireDirectoryLocks(ctx context.Context, r *Report, sets []FileSet) ([]bool, []passHandle) {
+	skipped := make([]bool, len(sets))
+	indices := make(map[string][]int)
+	for i, set := range sets {
+		indices[set.Dir] = append(indices[set.Dir], i)
+	}
+	dirs := make([]string, 0, len(indices))
+	for dir := range indices {
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	var handles []passHandle
+	for _, dir := range dirs {
+		if !beforeOperation(ctx, r) {
+			for _, i := range indices[dir] {
+				skipped[i] = true
+			}
+			continue
+		}
+		handle, err := acquirePassLock(ctx, dir)
+		if err == nil {
+			handles = append(handles, handle)
+			continue
+		}
+		for _, i := range indices[dir] {
+			skipped[i] = true
+			r.Sets[i].DirSkipped = true
+			if !passLockHeld(err) {
+				fail(&r.Sets[i], fmt.Sprintf("acquire directory lock: %v", err))
+			}
+		}
+	}
+	return skipped, handles
 }
 
 func beforeOperation(ctx context.Context, r *Report) bool {

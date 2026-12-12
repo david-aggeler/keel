@@ -103,4 +103,34 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			t.Fatalf("failure continuation: %+v", r)
 		}
 	})
+
+	t.Run("disappeared file is handled", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-3d", 10)
+		writeFile(t, dir, "log-2d", 10)
+		oldHook := beforeFileOperation
+		removed := false
+		beforeFileOperation = func(path string) {
+			if !removed && strings.HasSuffix(path, "log-3d") {
+				removed = true
+				_ = os.Remove(path)
+			}
+		}
+		t.Cleanup(func() { beforeFileOperation = oldHook })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if r.Sets[0].Failed != 0 || r.Sets[0].Deleted != 1 || exists(t, dir, "log-2d") {
+			t.Fatalf("disappeared file: %+v", r)
+		}
+	})
+
+	t.Run("canceled context stops before operation", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		r := Apply(ctx, Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !r.Incomplete || !exists(t, dir, "log-2d") {
+			t.Fatalf("canceled pass: %+v", r)
+		}
+	})
 }
