@@ -551,11 +551,11 @@ func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
 	textDir := t.TempDir()
 	jsonlDir := t.TempDir()
 	service := "retention-failure"
-	oldText := dailyLogPath(textDir, service, 10, ".log")
+	fixedNow := time.Date(2026, time.December, 12, 12, 0, 0, 0, time.Local)
+	oldText := filepath.Join(textDir, service+"-"+fixedNow.AddDate(0, 0, -10).Format("2006-01-02")+".log")
 	if err := os.WriteFile(oldText, []byte("seed\n"), 0o600); err != nil {
 		t.Fatalf("seed %s: %v", oldText, err)
 	}
-	fixedNow := time.Date(2026, time.December, 12, 12, 0, 0, 0, time.Local)
 	failedRemoval := func(_ context.Context, policy retention.Policy, sets []retention.FileSet) retention.Report {
 		if got := policy.Now(); !got.Equal(fixedNow) {
 			t.Fatalf("retention clock = %v, want %v", got, fixedNow)
