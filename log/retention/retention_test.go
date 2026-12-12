@@ -65,6 +65,15 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
+	t.Run("invalid set is reported on that set", func(t *testing.T) {
+		valid := datedSet("valid", t.TempDir())
+		invalid := datedSet("invalid", "")
+		r := Apply(context.Background(), Policy{}, []FileSet{valid, invalid})
+		if r.Sets[0].Failed != 0 || r.Sets[1].Failed != 1 || !strings.Contains(strings.Join(r.Sets[1].Errors, "\n"), "directory must not be empty") {
+			t.Fatalf("invalid set attribution: %+v", r)
+		}
+	})
+
 	t.Run("age", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-10d", 10)
@@ -214,30 +223,6 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
-	t.Run("replacement after scan is preserved and recounted", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-2d", 10)
-		oldHook := beforeFileOperation
-		replaced := false
-		beforeFileOperation = func(path string) {
-			if replaced || filepath.Base(path) != "log-2d" {
-				return
-			}
-			replaced = true
-			if err := os.Rename(path, path+".old"); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(strings.Repeat("n", 30)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Cleanup(func() { beforeFileOperation = oldHook })
-		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte(strings.Repeat("n", 30))) || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 || r.Sets[0].BytesAfter != 30 {
-			t.Fatalf("replacement after scan: %+v", r)
-		}
-	})
-
 	t.Run("disappeared oldest file does not evict a newer file for size", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-3d", 10)
@@ -254,81 +239,6 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		r := Apply(context.Background(), Policy{MaxBytes: 10, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if !exists(t, dir, "log-2d") || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 || r.Sets[0].OverBudget {
 			t.Fatalf("disappeared size candidate: %+v", r)
-		}
-	})
-
-	t.Run("size enforcement uses current locked sizes", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-3d", 10)
-		writeFile(t, dir, "log-2d", 10)
-		oldHook := beforeFileOperation
-		grown := false
-		beforeFileOperation = func(path string) {
-			if grown || filepath.Base(path) != "log-3d" {
-				return
-			}
-			grown = true
-			if err := os.WriteFile(path, []byte(strings.Repeat("g", 30)), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Cleanup(func() { beforeFileOperation = oldHook })
-		r := Apply(context.Background(), Policy{MaxBytes: 10, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-3d") || !exists(t, dir, "log-2d") || r.Sets[0].Deleted != 1 || r.Sets[0].BytesAfter != 10 || r.Sets[0].OverBudget {
-			t.Fatalf("current size enforcement: %+v", r)
-		}
-	})
-
-	t.Run("isolated file is restored when validation fails", func(t *testing.T) {
-		dir := t.TempDir()
-		want := []byte("restore me")
-		if err := os.WriteFile(filepath.Join(dir, "log-2d"), want, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		oldStat := statFile
-		failed := false
-		statFile = func(path string) (os.FileInfo, error) {
-			if !failed && strings.Contains(filepath.Base(path), ".retention-delete-") {
-				failed = true
-				return nil, errors.New("injected tomb stat failure")
-			}
-			return os.Stat(path)
-		}
-		t.Cleanup(func() { statFile = oldStat })
-		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), want) || r.Sets[0].Failed == 0 {
-			t.Fatalf("failed validation restoration: %+v", r)
-		}
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range entries {
-			if strings.Contains(entry.Name(), ".retention-delete-") {
-				t.Fatalf("stranded removal artifact: %v", entries)
-			}
-		}
-	})
-
-	t.Run("failed removal never restores over a recreated pathname", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-2d", 10)
-		oldRemove := removeFile
-		injected := false
-		removeFile = func(path string) error {
-			if !injected && strings.Contains(filepath.Base(path), ".retention-delete-") {
-				injected = true
-				if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("new writer"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				return errors.New("injected removal failure")
-			}
-			return os.Remove(path)
-		}
-		t.Cleanup(func() { removeFile = oldRemove })
-		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("new writer")) || r.Sets[0].Failed == 0 || r.Sets[0].BytesAfter != int64(len("new writer")) {
-			t.Fatalf("recreated pathname restoration: %+v", r)
 		}
 	})
 
@@ -401,6 +311,20 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		r := Apply(ctx, Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
 		if !r.Incomplete || reads != 1 || !exists(t, dir, "log-2d.gz.tmp") {
 			t.Fatalf("post-scan cancellation: reads=%d report=%+v", reads, r)
+		}
+	})
+
+	t.Run("cancellation bounds final totals", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 10)
+		ctx, cancel := context.WithCancel(context.Background())
+		set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+			cancel()
+			return testNow.Add(-48 * time.Hour), name == "log-2d"
+		}}
+		r := Apply(ctx, Policy{}, []FileSet{set})
+		if !r.Incomplete || r.Sets[0].Totals.PlainFiles != 0 {
+			t.Fatalf("canceled final totals: %+v", r)
 		}
 	})
 

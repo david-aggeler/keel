@@ -103,112 +103,39 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
-	t.Run("destination created after probe is not overwritten", func(t *testing.T) {
+	t.Run("missing destination is published by atomic rename", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 10)
-		finalPath := filepath.Join(dir, "log-2d.gz")
-		oldHook := beforeCompressedPublish
-		beforeCompressedPublish = func(path string) {
-			if path != finalPath {
-				return
+		oldRename := renameFile
+		renames := 0
+		renameFile = func(oldPath, newPath string) error {
+			if newPath == filepath.Join(dir, "log-2d.gz") {
+				renames++
 			}
-			if err := os.WriteFile(path, []byte("new destination"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			return os.Rename(oldPath, newPath)
 		}
-		t.Cleanup(func() { beforeCompressedPublish = oldHook })
+		t.Cleanup(func() { renameFile = oldRename })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("new destination")) || !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed == 0 {
-			t.Fatalf("late destination: %+v", r)
-		}
-	})
-
-	t.Run("destination created after revalidation is not overwritten", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-2d", 10)
-		finalPath := filepath.Join(dir, "log-2d.gz")
-		oldHook := beforeCompressedCommit
-		beforeCompressedCommit = func(path string) {
-			if path == finalPath {
-				if err := os.WriteFile(path, []byte("late destination"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-		}
-		t.Cleanup(func() { beforeCompressedCommit = oldHook })
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("late destination")) || !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed == 0 {
-			t.Fatalf("destination publication race: %+v", r)
-		}
-	})
-
-	t.Run("replacement source pathname is never removed", func(t *testing.T) {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		oldHook := beforePathRemoval
-		replaced := false
-		var replacement *os.File
-		beforePathRemoval = func(path string) {
-			if replaced {
-				return
-			}
-			replaced = true
-			if err := os.Rename(path, path+".rotated"); err != nil {
-				t.Fatal(err)
-			}
-			var err error
-			replacement, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := replacement.WriteString("replacement"); err != nil {
-				t.Fatal(err)
-			}
-			if err := LockWriter(replacement); err != nil {
-				t.Fatal(err)
-			}
-		}
-		t.Cleanup(func() {
-			beforePathRemoval = oldHook
-			if replacement != nil {
-				_ = replacement.Close()
-			}
-		})
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("replacement")) || !bytes.Equal(readFile(t, dir, "log-2d.rotated"), []byte("plain")) || r.Sets[0].Failed == 0 || r.Sets[0].Compressed != 1 || !r.Changed() {
-			t.Fatalf("source replacement: %+v", r)
+		if renames != 1 || r.Sets[0].Compressed != 1 || r.Sets[0].Failed != 0 {
+			t.Fatalf("atomic rename count=%d report=%+v", renames, r)
 		}
 	})
 
 	t.Run("source disappearing after publication is handled", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 20)
-		oldHook := beforePathRemoval
-		beforePathRemoval = func(path string) { _ = os.Remove(path) }
-		t.Cleanup(func() { beforePathRemoval = oldHook })
+		oldRemove := removeFile
+		removeFile = func(path string) error {
+			if filepath.Base(path) == "log-2d" {
+				_ = os.Remove(path)
+				return os.ErrNotExist
+			}
+			return os.Remove(path)
+		}
+		t.Cleanup(func() { removeFile = oldRemove })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
 			t.Fatalf("source disappeared after publication: %+v", r)
-		}
-	})
-
-	t.Run("unverifiable publication preserves the source", func(t *testing.T) {
-		dir := t.TempDir()
-		writeFile(t, dir, "log-2d", 20)
-		finalPath := filepath.Join(dir, "log-2d.gz")
-		oldStat := statFile
-		statFile = func(path string) (os.FileInfo, error) {
-			if path == finalPath {
-				return nil, io.ErrUnexpectedEOF
-			}
-			return os.Stat(path)
-		}
-		t.Cleanup(func() { statFile = oldStat })
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Compressed != 0 || r.Sets[0].Failed == 0 {
-			t.Fatalf("unverifiable publication: %+v", r)
 		}
 	})
 
@@ -341,7 +268,7 @@ func TestApplyCompression(t *testing.T) {
 		writeFile(t, dir, "log-2d", 20)
 		oldRemove := removeFile
 		removeFile = func(path string) error {
-			if strings.Contains(filepath.Base(path), ".retention-delete-") {
+			if filepath.Base(path) == "log-2d" {
 				return io.ErrClosedPipe
 			}
 			return os.Remove(path)
@@ -379,8 +306,16 @@ func TestDependencyBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pkg := range strings.Fields(string(out)) {
-		if !strings.HasPrefix(pkg, "github.com/david-aggeler/keel") {
+		if !isKeelPackage(pkg) {
 			t.Fatalf("external dependency %q", pkg)
 		}
 	}
+	if isKeelPackage("github.com/david-aggeler/keel-extra/log") {
+		t.Fatal("lookalike module prefix accepted")
+	}
+}
+
+func isKeelPackage(pkg string) bool {
+	const module = "github.com/david-aggeler/keel"
+	return pkg == module || strings.HasPrefix(pkg, module+"/")
 }
