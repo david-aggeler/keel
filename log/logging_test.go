@@ -616,6 +616,31 @@ func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-200
+func TestFileRetentionFailureWarningBypassesFileVerbosity(t *testing.T) {
+	jsonlDir := t.TempDir()
+	logger, err := logging.NewForTest(logging.Config{
+		Console:       logging.ConsoleNone,
+		Service:       "retention-failure-threshold",
+		JSONLDir:      jsonlDir,
+		FileVerbosity: slog.LevelError,
+		FileRetention: 7 * 24 * time.Hour,
+	}, time.Now, func(context.Context, retention.Policy, []retention.FileSet) retention.Report {
+		return retention.Report{Sets: []retention.SetReport{{Name: "daily-jsonl", Dir: jsonlDir, Failed: 1}}}
+	})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	records := readJSONLRecords(t, logger.JSONLLogPath())
+	if len(records) != 1 || records[0]["msg"] != "log retention" || records[0]["level"] != "WARN" || records[0]["failed"] != float64(1) {
+		t.Fatalf("records = %#v, want exactly one WARN log retention record with failed=1", records)
+	}
+}
+
+// DHF-TEST: keel/requirement-200
 func TestFileRetentionPassLockContentionIsSilent(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("directory pass locks are Linux-specific")

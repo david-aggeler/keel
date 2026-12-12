@@ -382,7 +382,7 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 			failed += set.Failed
 		}
 		if failed > 0 {
-			logger.Warn("log retention", "failed", failed)
+			logger.warnAllHandlers("log retention", "failed", failed)
 		}
 	}
 	return logger, nil
@@ -535,6 +535,21 @@ func (l *Logger) Info(msg string, args ...any) { l.slog().Info(msg, l.argsWithAu
 // Warn emits a WARN record.
 func (l *Logger) Warn(msg string, args ...any) { l.slog().Warn(msg, l.argsWithAutoSource(args)...) }
 
+// warnAllHandlers records a mandatory construction warning even when a sink's
+// configured verbosity is stricter than Warn.
+func (l *Logger) warnAllHandlers(msg string, args ...any) {
+	record := slog.NewRecord(time.Now(), slog.LevelWarn, msg, 0)
+	record.Add(l.argsWithAutoSource(args)...)
+	handler := l.slog().Handler()
+	if fanout, ok := handler.(interface {
+		handleAll(context.Context, slog.Record) error
+	}); ok {
+		_ = fanout.handleAll(context.Background(), record)
+		return
+	}
+	_ = handler.Handle(context.Background(), record)
+}
+
 // Error emits an ERROR record.
 func (l *Logger) Error(msg string, args ...any) { l.slog().Error(msg, l.argsWithAutoSource(args)...) }
 
@@ -651,10 +666,18 @@ func (h multiHandler) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h multiHandler) Handle(ctx context.Context, r slog.Record) error {
+	return h.handle(ctx, r, false)
+}
+
+func (h multiHandler) handleAll(ctx context.Context, r slog.Record) error {
+	return h.handle(ctx, r, true)
+}
+
+func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error {
 	r = redactRecord(r)
 	var err error
 	for _, handler := range h.handlers {
-		if handler.Enabled(ctx, r.Level) {
+		if all || handler.Enabled(ctx, r.Level) {
 			err = errors.Join(err, handler.Handle(ctx, r))
 		}
 	}
