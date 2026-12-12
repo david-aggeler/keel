@@ -165,6 +165,17 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
+	t.Run("codec suffix is confined to the file-set directory", func(t *testing.T) {
+		dir := t.TempDir()
+		outside := filepath.Join(filepath.Dir(dir), "outside.gz")
+		writeFile(t, dir, "log-2d", 10)
+		codec := headerCodec{suffix: string(os.PathSeparator) + ".." + string(os.PathSeparator) + filepath.Base(outside)}
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{codec}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d") || exists(t, filepath.Dir(outside), filepath.Base(outside)) || r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "invalid policy") {
+			t.Fatalf("unsafe codec suffix: %+v", r)
+		}
+	})
+
 	t.Run("overlapping codec namespace without sets is reported", func(t *testing.T) {
 		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip(), headerCodec{suffix: ".gz.tmp"}}}, nil)
 		if len(r.Sets) != 1 || r.Sets[0].Failed != 1 {

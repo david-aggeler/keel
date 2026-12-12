@@ -161,6 +161,7 @@ type entry struct {
 
 var removeFile = os.Remove
 var renameFile = os.Rename
+var statFile = os.Stat
 var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var beforePathRemoval = func(string) {}
@@ -169,6 +170,7 @@ var acquireDirectoryPassLock = acquirePassLock
 // Apply applies p to sets.
 // DHF-REQ: keel/requirement-197
 func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
+	sets = canonicalFileSets(sets)
 	r = Report{Sets: make([]SetReport, len(sets))}
 	for i, set := range sets {
 		r.Sets[i] = SetReport{Name: set.Name, Dir: set.Dir}
@@ -181,11 +183,11 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 		return r
 	}
 	for _, codec := range p.Codecs {
-		if codec == nil || codec.Suffix() == "" {
+		if codec == nil || codec.Suffix() == "" || strings.ContainsAny(codec.Suffix(), `/\\`) {
 			if len(r.Sets) == 0 {
 				r.Sets = append(r.Sets, SetReport{})
 			}
-			fail(&r.Sets[0], "invalid policy: codecs must be non-nil and have a suffix")
+			fail(&r.Sets[0], "invalid policy: codecs must be non-nil and have a filename suffix without path separators")
 			return r
 		}
 	}
@@ -263,7 +265,7 @@ func Apply(ctx context.Context, p Policy, sets []FileSet) (r Report) {
 			if !beforeOperation(ctx, &r) {
 				break
 			}
-			if remove(&r.Sets[e.set], e) {
+			if remove(&r.Sets[e.set], e) || e.removed {
 				total.sub(e.size)
 			}
 		}
@@ -418,6 +420,24 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 			fail(report, fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 		}
 	}()
+	destination, held, missing, err := acquireWriterFile(finalPath)
+	if err != nil {
+		fail(report, fmt.Sprintf("probe destination writer lock for %s: %v", e.name, err))
+		e.protected = true
+		return nil
+	}
+	if held {
+		report.Skipped++
+		e.protected = true
+		return nil
+	}
+	if !missing {
+		defer func() {
+			if err := destination.Close(); err != nil {
+				fail(report, fmt.Sprintf("release destination writer lock for %s: %v", e.name, err))
+			}
+		}()
+	}
 	temp, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		fail(report, fmt.Sprintf("create temporary for %s: %v", e.name, err))
@@ -563,36 +583,44 @@ func removeOpened(report *SetReport, e *entry, opened *os.File) bool {
 		e.protected = true
 		return false
 	}
-	tombInfo, err := os.Stat(tombPath)
+	tombInfo, err := statFile(tombPath)
 	if os.IsNotExist(err) {
 		e.removed = true
 		return false
 	}
 	if err != nil {
 		fail(report, fmt.Sprintf("stat isolated source %s: %v", e.name, err))
+		restoreIsolated(report, e, tombPath)
 		e.protected = true
 		return false
 	}
 	if !os.SameFile(openedInfo, tombInfo) {
-		if err := os.Link(tombPath, e.path); err != nil {
-			fail(report, fmt.Sprintf("restore replacement source %s: %v", e.name, err))
-		} else if err := removeFile(tombPath); err != nil {
-			fail(report, fmt.Sprintf("remove isolated replacement link %s: %v", e.name, err))
-		}
+		restoreIsolated(report, e, tombPath)
 		fail(report, fmt.Sprintf("source pathname changed before removal: %s", e.name))
 		e.protected = true
 		return false
 	}
 	if err := removeFile(tombPath); err != nil {
-		if linkErr := os.Link(tombPath, e.path); linkErr != nil {
-			fail(report, fmt.Sprintf("restore %s after removal failure: %v", e.name, linkErr))
-		}
+		restoreIsolated(report, e, tombPath)
 		fail(report, fmt.Sprintf("remove %s: %v", e.name, err))
 		e.protected = true
 		return false
 	}
 	e.removed = true
 	return true
+}
+
+func restoreIsolated(report *SetReport, e *entry, tombPath string) {
+	if err := renameFile(tombPath, e.path); err == nil {
+		return
+	}
+	if err := os.Link(tombPath, e.path); err != nil {
+		fail(report, fmt.Sprintf("restore %s: %v", e.name, err))
+		return
+	}
+	if err := removeFile(tombPath); err != nil {
+		fail(report, fmt.Sprintf("remove restored isolation path for %s: %v", e.name, err))
+	}
 }
 
 func operationFile(report *SetReport, e *entry) (*os.File, bool) {
@@ -670,6 +698,14 @@ func canonicalDirectory(path string) string {
 		return resolved
 	}
 	return filepath.Clean(abs)
+}
+
+func canonicalFileSets(sets []FileSet) []FileSet {
+	canonical := append([]FileSet(nil), sets...)
+	for i := range canonical {
+		canonical[i].Dir = canonicalDirectory(canonical[i].Dir)
+	}
+	return canonical
 }
 
 func canonicalPath(path string) string {

@@ -186,6 +186,54 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 	})
 
+	t.Run("disappeared oldest file does not evict a newer file for size", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-3d", 10)
+		writeFile(t, dir, "log-2d", 10)
+		oldHook := beforeFileOperation
+		removed := false
+		beforeFileOperation = func(path string) {
+			if !removed && strings.HasSuffix(path, "log-3d") {
+				removed = true
+				_ = os.Remove(path)
+			}
+		}
+		t.Cleanup(func() { beforeFileOperation = oldHook })
+		r := Apply(context.Background(), Policy{MaxBytes: 10, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d") || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 || r.Sets[0].OverBudget {
+			t.Fatalf("disappeared size candidate: %+v", r)
+		}
+	})
+
+	t.Run("isolated file is restored when validation fails", func(t *testing.T) {
+		dir := t.TempDir()
+		want := []byte("restore me")
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), want, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		oldStat := statFile
+		failed := false
+		statFile = func(path string) (os.FileInfo, error) {
+			if !failed && strings.Contains(filepath.Base(path), ".retention-delete-") {
+				failed = true
+				return nil, errors.New("injected tomb stat failure")
+			}
+			return os.Stat(path)
+		}
+		t.Cleanup(func() { statFile = oldStat })
+		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), want) || r.Sets[0].Failed == 0 {
+			t.Fatalf("failed validation restoration: %+v", r)
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 1 || entries[0].Name() != "log-2d" {
+			t.Fatalf("stranded removal artifact: %v", entries)
+		}
+	})
+
 	t.Run("canceled context stops before operation", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 10)

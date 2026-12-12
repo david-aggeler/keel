@@ -148,6 +148,42 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 		}
 	})
 
+	t.Run("compression destination writer", func(t *testing.T) {
+		dir := t.TempDir()
+		plain := []byte("plain source")
+		destination := []byte("active compressed destination")
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), plain, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz"), destination, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		ready, done := filepath.Join(dir, "ready-destination"), filepath.Join(dir, "done-destination")
+		cmd := exec.Command(os.Args[0], "-test.run=^TestLockHelper$")
+		cmd.Env = append(os.Environ(), "KEEL_RETENTION_TEST_LOCK_PATH="+filepath.Join(dir, "log-2d.gz"), "KEEL_RETENTION_TEST_READY="+ready, "KEEL_RETENTION_TEST_DONE="+done)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		deadline := time.Now().Add(2 * time.Second)
+		for !exists(t, dir, filepath.Base(ready)) && time.Now().Before(deadline) {
+			time.Sleep(5 * time.Millisecond)
+		}
+		if !exists(t, dir, filepath.Base(ready)) {
+			t.Fatal("helper did not acquire destination writer lock")
+		}
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), plain) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), destination) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Skipped != 1 {
+			t.Fatalf("destination writer lock result: %+v", r)
+		}
+		if err := os.WriteFile(done, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("pass", func(t *testing.T) {
 		dir := t.TempDir()
 		unlocked := t.TempDir()
@@ -179,6 +215,42 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+func TestDirectorySymlinkRetargetCannotEscapeAcquiredLock(t *testing.T) {
+	root := t.TempDir()
+	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
+	if err := os.Mkdir(a, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(b, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, a, "log-2d", 10)
+	writeFile(t, b, "log-2d", 10)
+	alias := filepath.Join(root, "current")
+	if err := os.Symlink(a, alias); err != nil {
+		t.Fatal(err)
+	}
+	oldAcquire := acquireDirectoryPassLock
+	acquireDirectoryPassLock = func(ctx context.Context, dir string) (passHandle, error) {
+		h, err := acquirePassLock(ctx, dir)
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(b, alias); err != nil {
+			t.Fatal(err)
+		}
+		return h, nil
+	}
+	t.Cleanup(func() { acquireDirectoryPassLock = oldAcquire })
+	r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", alias)})
+	if exists(t, a, "log-2d") || !exists(t, b, "log-2d") || r.Sets[0].Failed != 0 {
+		t.Fatalf("retargeted directory symlink: %+v", r)
+	}
 }
 
 // DHF-TEST: keel/requirement-199
