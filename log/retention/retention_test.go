@@ -259,13 +259,19 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 	})
 
 	t.Run("byte budget cannot wrap", func(t *testing.T) {
-		total := sumEntryBytes([]*entry{{size: math.MaxInt64}, {size: 1}})
+		total := sumEntryBytes([]*entry{{size: math.MaxInt64}, {size: 1}, {size: math.MaxInt64, removed: true}})
 		if !total.above(math.MaxInt64) {
 			t.Fatal("MaxInt64 + 1 did not exceed MaxInt64")
 		}
 		total.sub(1)
 		if total.above(math.MaxInt64) {
 			t.Fatal("MaxInt64 + 1 - 1 still exceeded MaxInt64")
+		}
+		if got := addBytes(math.MaxInt64, 1); got != math.MaxInt64 {
+			t.Fatalf("saturated report bytes = %d", got)
+		}
+		if got := addBytes(20, 22); got != 42 {
+			t.Fatalf("ordinary report bytes = %d", got)
 		}
 	})
 

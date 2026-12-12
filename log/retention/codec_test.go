@@ -123,6 +123,35 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
+	t.Run("source disappearing after publication is handled", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		oldHook := beforePathRemoval
+		beforePathRemoval = func(path string) { _ = os.Remove(path) }
+		t.Cleanup(func() { beforePathRemoval = oldHook })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+			t.Fatalf("source disappeared after publication: %+v", r)
+		}
+	})
+
+	t.Run("published temporary cleanup failure is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		oldRemove := removeFile
+		removeFile = func(path string) error {
+			if strings.HasSuffix(path, ".tmp") {
+				return io.ErrClosedPipe
+			}
+			return os.Remove(path)
+		}
+		t.Cleanup(func() { removeFile = oldRemove })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || !exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 1 {
+			t.Fatalf("published temporary cleanup: %+v", r)
+		}
+	})
+
 	t.Run("codec suffix cannot occupy another codec temporary namespace", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d.gz.tmp", 10)
@@ -130,6 +159,13 @@ func TestApplyCompression(t *testing.T) {
 		r := Apply(context.Background(), Policy{Codecs: codecs, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if !exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "temporary namespace") {
 			t.Fatalf("overlapping codec namespace: %+v", r)
+		}
+	})
+
+	t.Run("overlapping codec namespace without sets is reported", func(t *testing.T) {
+		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip(), headerCodec{suffix: ".gz.tmp"}}}, nil)
+		if len(r.Sets) != 1 || r.Sets[0].Failed != 1 {
+			t.Fatalf("empty-set codec policy: %+v", r)
 		}
 	})
 
