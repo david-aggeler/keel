@@ -11,14 +11,17 @@ import (
 	"github.com/david-aggeler/keel/lock"
 )
 
-// LockWriter takes an exclusive advisory lock on f for the lifetime of its
-// open file descriptor. Retention skips a file while another process holds
-// this lock. Writers in other languages may use flock(fd, LOCK_EX).
+// LockWriter takes a shared advisory lock on f for the lifetime of its open
+// file descriptor. Multiple writers may hold the lock; retention probes with
+// an exclusive lock and skips the file while any writer is active. Writers in
+// other languages may use flock(fd, LOCK_SH).
+//
+// DHF-REQ: keel/requirement-199, keel/requirement-200
 func LockWriter(f *os.File) error {
 	if f == nil {
 		return errors.New("keel/log/retention: writer file is nil")
 	}
-	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_SH)
 }
 
 func acquireWriterFile(path string) (*os.File, bool, bool, error) {
