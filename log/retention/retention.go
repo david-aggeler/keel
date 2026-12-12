@@ -20,45 +20,88 @@ type Codec interface {
 
 // FileSet identifies files managed together in one directory.
 type FileSet struct {
-	Name  string
-	Dir   string
+	// Name identifies the set in reports.
+	Name string
+	// Dir is the directory containing the set's files.
+	Dir string
+	// Match accepts a plain file name and returns its logical timestamp. A
+	// zero timestamp makes Apply use the file's modification time.
 	Match func(name string) (stamp time.Time, ok bool)
 }
 
 // Policy controls one retention pass. Zero values disable their bound.
 type Policy struct {
-	MaxAge        time.Duration
-	MaxBytes      int64
+	// MaxAge deletes files older than this duration. Zero disables the bound.
+	MaxAge time.Duration
+	// MaxBytes bounds the total matched on-disk bytes across all sets. Zero
+	// disables the bound.
+	MaxBytes int64
+	// CompressAfter compresses plain files older than this duration. Zero
+	// disables compression.
 	CompressAfter time.Duration
-	KeepNewest    int
-	Codecs        []Codec
-	Now           func() time.Time
+	// KeepNewest protects this many newest files in each set from compression
+	// and deletion. Zero disables protection.
+	KeepNewest int
+	// Codecs lists recognized compressed suffixes. The first codec writes new
+	// compressed files.
+	Codecs []Codec
+	// Now supplies the pass clock. Nil uses time.Now.
+	Now func() time.Time
 }
 
 // Totals describes matched files after a pass.
 type Totals struct {
-	PlainFiles      int
-	PlainBytes      int64
+	// PlainFiles is the number of matched plain files after the pass.
+	PlainFiles int
+	// PlainBytes is their combined on-disk size.
+	PlainBytes int64
+	// CompressedFiles is the number of matched codec-suffixed files after the
+	// pass.
 	CompressedFiles int
+	// CompressedBytes is their combined on-disk size.
 	CompressedBytes int64
-	Oldest          time.Time
+	// Oldest is the oldest logical timestamp after the pass, or zero when the
+	// set is empty.
+	Oldest time.Time
 }
 
 // SetReport describes one file set's pass and resulting state.
 type SetReport struct {
-	Name, Dir                 string
-	Deleted, Compressed       int
-	DeletedBytes, BytesBefore int64
-	BytesAfter                int64
-	Skipped, Failed           int
-	Errors                    []string
-	DirSkipped, OverBudget    bool
-	Totals                    Totals
+	// Name identifies the source file set.
+	Name string
+	// Dir is the source directory.
+	Dir string
+	// Deleted counts files deleted by age or size bounds.
+	Deleted int
+	// Compressed counts plain files replaced with compressed files.
+	Compressed int
+	// DeletedBytes is the combined pre-deletion on-disk size.
+	DeletedBytes int64
+	// BytesBefore is the combined matched on-disk size before the pass.
+	BytesBefore int64
+	// BytesAfter is the combined matched on-disk size after the pass.
+	BytesAfter int64
+	// Skipped counts files protected by a held writer lock.
+	Skipped int
+	// Failed counts file or directory operations that failed.
+	Failed int
+	// Errors contains the corresponding operation failure messages.
+	Errors []string
+	// DirSkipped reports that another process held the directory pass lock.
+	DirSkipped bool
+	// OverBudget reports that protected or failed files left the shared size
+	// bound unmet.
+	OverBudget bool
+	// Totals describes the set after the pass.
+	Totals Totals
 }
 
 // Report describes a complete retention pass.
 type Report struct {
-	Sets       []SetReport
+	// Sets contains one report for each input FileSet, in input order.
+	Sets []SetReport
+	// Incomplete reports that context cancellation stopped the pass before its
+	// next file operation.
 	Incomplete bool
 }
 
