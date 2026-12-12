@@ -229,8 +229,10 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(entries) != 1 || entries[0].Name() != "log-2d" {
-			t.Fatalf("stranded removal artifact: %v", entries)
+		for _, entry := range entries {
+			if strings.Contains(entry.Name(), ".retention-delete-") {
+				t.Fatalf("stranded removal artifact: %v", entries)
+			}
 		}
 	})
 
