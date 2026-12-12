@@ -217,7 +217,7 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 	})
 }
 
-func TestDirectorySymlinkRetargetCannotEscapeAcquiredLock(t *testing.T) {
+func TestDirectorySymlinkSwitchCannotEscapeAcquiredLock(t *testing.T) {
 	root := t.TempDir()
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	if err := os.Mkdir(a, 0o700); err != nil {
@@ -249,7 +249,7 @@ func TestDirectorySymlinkRetargetCannotEscapeAcquiredLock(t *testing.T) {
 	t.Cleanup(func() { acquireDirectoryPassLock = oldAcquire })
 	r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", alias)})
 	if exists(t, a, "log-2d") || !exists(t, b, "log-2d") || r.Sets[0].Failed != 0 {
-		t.Fatalf("retargeted directory symlink: %+v", r)
+		t.Fatalf("switched directory symlink: %+v", r)
 	}
 }
 
