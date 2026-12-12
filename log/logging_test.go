@@ -2123,10 +2123,6 @@ func dailyLogPath(dir, service string, daysAgo int, extension string) string {
 	return filepath.Join(dir, service+"-"+date+extension)
 }
 
-func textLogPathForTest(dir, service string) string {
-	return filepath.Join(dir, service+"-"+time.Now().Format("2006-01-02")+".log")
-}
-
 func readJSONLRecords(t testing.TB, path string) []map[string]any {
 	t.Helper()
 	data, err := os.ReadFile(path)
