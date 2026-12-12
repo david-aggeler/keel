@@ -17,19 +17,30 @@ type headerCodec struct{ suffix string }
 
 func (c headerCodec) Suffix() string { return c.suffix }
 func (c headerCodec) NewWriter(w io.Writer) (io.WriteCloser, error) {
-	return nopWriteCloser{Writer: io.MultiWriter(w)}, nil
+	if _, err := io.WriteString(w, "TEST-CODEC:"); err != nil {
+		return nil, err
+	}
+	return nopWriteCloser{Writer: w}, nil
 }
 
 type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
 
-type failingCodec struct{}
+type partialFailCodec struct{}
 
-func (failingCodec) Suffix() string { return ".bad" }
-func (failingCodec) NewWriter(io.Writer) (io.WriteCloser, error) {
-	return nil, io.ErrClosedPipe
+func (partialFailCodec) Suffix() string { return ".bad" }
+func (partialFailCodec) NewWriter(w io.Writer) (io.WriteCloser, error) {
+	if _, err := io.WriteString(w, "partial"); err != nil {
+		return nil, err
+	}
+	return partialFailWriter{}, nil
 }
+
+type partialFailWriter struct{}
+
+func (partialFailWriter) Write([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+func (partialFailWriter) Close() error              { return nil }
 
 // DHF-TEST: keel/requirement-198
 func TestApplyCompression(t *testing.T) {
@@ -41,7 +52,7 @@ func TestApplyCompression(t *testing.T) {
 		}
 		writeFile(t, dir, "log-0d", 10)
 		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || !exists(t, dir, "log-0d") || r.Sets[0].Compressed != 1 {
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || exists(t, dir, "log-2d.gz.tmp") || !exists(t, dir, "log-0d") || exists(t, dir, "log-0d.gz") || r.Sets[0].Compressed != 1 || r.Sets[0].BytesBefore != int64(len(original)+10) || r.Sets[0].BytesAfter <= 0 {
 			t.Fatalf("compression: %+v", r)
 		}
 		f, err := os.Open(filepath.Join(dir, "log-2d.gz"))
@@ -63,6 +74,54 @@ func TestApplyCompression(t *testing.T) {
 		}
 	})
 
+	t.Run("twelve-hour file remains plain", func(t *testing.T) {
+		dir := t.TempDir()
+		original := []byte("young payload")
+		if err := os.WriteFile(filepath.Join(dir, "young.log"), original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+			return testNow.Add(-12 * time.Hour), name == "young.log"
+		}}
+		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		if !bytes.Equal(readFile(t, dir, "young.log"), original) || exists(t, dir, "young.log.gz") || r.Sets[0].Compressed != 0 {
+			t.Fatalf("plain window: %+v", r)
+		}
+	})
+
+	t.Run("stale gzip temp recovers exact bytes", func(t *testing.T) {
+		dir := t.TempDir()
+		original := []byte("recover me")
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), original, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz.tmp"), []byte("truncated"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		f, err := os.Open(filepath.Join(dir, "log-2d.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		zr, err := gzip.NewReader(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(zr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := zr.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, original) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Compressed != 1 {
+			t.Fatalf("stale gzip recovery: %+v", r)
+		}
+	})
+
 	t.Run("stale temp and injected suffixes", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-4d.gz", 20)
@@ -70,7 +129,7 @@ func TestApplyCompression(t *testing.T) {
 		writeFile(t, dir, "log-2d.zst.tmp", 5)
 		writeFile(t, dir, "log-2d", 20)
 		codecs := []Codec{headerCodec{suffix: ".zst"}, Gzip()}
-		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, MaxBytes: 30, Codecs: codecs, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, MaxBytes: 31, Codecs: codecs, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if exists(t, dir, "log-2d.zst.tmp") || exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.zst") {
 			t.Fatalf("codec/temp result: %+v", r)
 		}
@@ -80,14 +139,81 @@ func TestApplyCompression(t *testing.T) {
 		if r.Sets[0].Totals.CompressedFiles != 1 {
 			t.Fatalf("totals: %+v", r.Sets[0])
 		}
+		if got := readFile(t, dir, "log-2d.zst"); !bytes.HasPrefix(got, []byte("TEST-CODEC:")) {
+			t.Fatalf("injected codec output %q lacks header", got)
+		}
 	})
 
 	t.Run("codec failure preserves plain file", func(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 20)
-		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{failingCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{partialFailCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.bad.tmp") || exists(t, dir, "log-2d.bad") || r.Sets[0].Failed != 1 {
 			t.Fatalf("failed codec: %+v", r)
+		}
+	})
+
+	t.Run("failed partial cleanup is reported", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		oldRemove := removeFile
+		removeFile = func(path string) error {
+			if strings.HasSuffix(path, ".tmp") {
+				return io.ErrClosedPipe
+			}
+			return os.Remove(path)
+		}
+		t.Cleanup(func() { removeFile = oldRemove })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{partialFailCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.bad.tmp") || r.Sets[0].Failed != 2 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "remove temporary") {
+			t.Fatalf("cleanup failure: %+v", r)
+		}
+	})
+
+	t.Run("published output remains accounted when plain removal fails", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		oldRemove := removeFile
+		removeFile = func(path string) error {
+			if filepath.Base(path) == "log-2d" {
+				return io.ErrClosedPipe
+			}
+			return os.Remove(path)
+		}
+		t.Cleanup(func() { removeFile = oldRemove })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		compressedInfo, err := os.Stat(filepath.Join(dir, "log-2d.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !exists(t, dir, "log-2d") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 0 || r.Sets[0].Totals.PlainFiles != 1 || r.Sets[0].Totals.CompressedFiles != 1 || r.Sets[0].BytesAfter != 20+compressedInfo.Size() {
+			t.Fatalf("post-publication accounting: %+v", r)
+		}
+	})
+
+	t.Run("existing destination is never replaced", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "log-2d"), []byte("plain"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "log-2d.gz"), []byte("existing"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !bytes.Equal(readFile(t, dir, "log-2d"), []byte("plain")) || !bytes.Equal(readFile(t, dir, "log-2d.gz"), []byte("existing")) || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 1 {
+			t.Fatalf("destination collision: %+v", r)
+		}
+	})
+
+	t.Run("stale temp directory is not removed", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "log-2d.gz.tmp"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		info, err := os.Stat(filepath.Join(dir, "log-2d.gz.tmp"))
+		if err != nil || !info.IsDir() || r.Sets[0].Failed != 0 {
+			t.Fatalf("temporary directory changed: info=%v err=%v report=%+v", info, err, r)
 		}
 	})
 }

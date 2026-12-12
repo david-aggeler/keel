@@ -17,7 +17,13 @@ func LockWriter(f *os.File) error {
 	return nil
 }
 
-func writerAvailable(string) (bool, bool, error) { return true, false, nil }
+func acquireWriterFile(path string) (*os.File, bool, bool, error) {
+	f, err := os.Open(path)
+	if os.IsNotExist(err) {
+		return nil, false, true, nil
+	}
+	return f, false, false, err
+}
 
 type passHandle interface{ Release() error }
 type noopPassHandle struct{}

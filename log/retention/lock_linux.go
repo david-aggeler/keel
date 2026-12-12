@@ -21,26 +21,26 @@ func LockWriter(f *os.File) error {
 	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX)
 }
 
-func writerAvailable(path string) (bool, bool, error) {
+func acquireWriterFile(path string) (*os.File, bool, bool, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
-		return false, true, nil
+		return nil, false, true, nil
 	}
 	if err != nil {
-		return false, false, err
+		return nil, false, false, err
 	}
-	defer f.Close()
 	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-		return false, false, nil
+		if closeErr := f.Close(); closeErr != nil {
+			return nil, false, false, closeErr
+		}
+		return nil, true, false, nil
 	}
 	if err != nil {
-		return false, false, err
+		_ = f.Close()
+		return nil, false, false, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_UN); err != nil {
-		return false, false, err
-	}
-	return true, false, nil
+	return f, false, false, nil
 }
 
 type passHandle interface{ Release() error }
