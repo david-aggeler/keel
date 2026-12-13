@@ -115,6 +115,44 @@ func TestApplyCompressionChangedSource(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-199
+// DHF-TEST: keel/ac-917
+func TestApplyCompressionSourceDisappearsBeforeUnlinkCheck(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.log")
+	original := []byte("original payload")
+	if err := os.WriteFile(path, original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldRename := renameFile
+	renameFile = func(from, to string) error {
+		if err := os.Rename(from, to); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	t.Cleanup(func() { renameFile = oldRename })
+	set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+		return testNow.Add(-48 * time.Hour), name == "a.log"
+	}}
+	r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+	if exists(t, dir, "a.log") || !exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Compressed != 1 || r.Sets[0].Failed != 0 {
+		t.Fatalf("source disappeared before unlink check: %+v", r)
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(readFile(t, dir, "a.log.gz")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(zr)
+	closeErr := zr.Close()
+	if err != nil || closeErr != nil || !bytes.Equal(got, original) {
+		t.Fatalf("archive content=%q read=%v close=%v", got, err, closeErr)
+	}
+}
+
 type partialFailCodec struct{}
 
 func (partialFailCodec) Suffix() string { return ".bad" }
