@@ -422,6 +422,7 @@ func removeStaleTemps(ctx context.Context, r *Report, sets []FileSet, p Policy, 
 }
 
 // DHF-REQ: keel/requirement-198
+// DHF-REQ: keel/requirement-199 keel/ac-916
 func compress(report *SetReport, e *entry, codec Codec) *entry {
 	tempPath := e.path + codec.Suffix() + ".tmp"
 	finalPath := e.path + codec.Suffix()
@@ -481,6 +482,13 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
+	afterCopy, err := source.Stat()
+	if err != nil || !sameSource(sourceInfo, afterCopy) {
+		fail(report, fmt.Sprintf("source changed during compression of %s (stat error: %v)", e.name, err))
+		cleanup()
+		e.protected = true
+		return nil
+	}
 	mtime := sourceInfo.ModTime()
 	if err := chtimesFile(tempPath, mtime, mtime); err != nil {
 		fail(report, fmt.Sprintf("preserve modification time for %s: %v", e.name, err))
@@ -501,10 +509,24 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
+	beforeUnlink, err := os.Lstat(e.path)
+	if err != nil || !sameSource(sourceInfo, beforeUnlink) {
+		fail(report, fmt.Sprintf("source changed before unlink of %s (stat error: %v)", e.name, err))
+		if err := removeFile(finalPath); err != nil && !os.IsNotExist(err) {
+			fail(report, fmt.Sprintf("remove compressed archive for %s: %v", e.name, err))
+		}
+		e.protected = true
+		return nil
+	}
 	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
 	report.Compressed++
 	removeOpened(report, e)
 	return published
+}
+
+// DHF-REQ: keel/requirement-199 keel/ac-916
+func sameSource(before, after os.FileInfo) bool {
+	return os.SameFile(before, after) && before.Size() == after.Size() && before.ModTime().Equal(after.ModTime())
 }
 
 func closeIfNotNil(w io.WriteCloser) error {

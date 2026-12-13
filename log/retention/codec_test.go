@@ -27,6 +27,94 @@ type nopWriteCloser struct{ io.Writer }
 
 func (nopWriteCloser) Close() error { return nil }
 
+type appendingCodec struct{ appendSource func() }
+
+func (appendingCodec) Suffix() string { return ".gz" }
+func (c appendingCodec) NewWriter(w io.Writer) (io.WriteCloser, error) {
+	return &appendingWriter{Writer: w, appendSource: c.appendSource}, nil
+}
+
+type appendingWriter struct {
+	io.Writer
+	appendSource func()
+}
+
+func (w *appendingWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if w.appendSource != nil {
+		w.appendSource()
+		w.appendSource = nil
+	}
+	return n, err
+}
+
+func (*appendingWriter) Close() error { return nil }
+
+// DHF-TEST: keel/requirement-199 keel/ac-916
+func TestApplyCompressionChangedSource(t *testing.T) {
+	for _, phase := range []string{"during encoding", "after publication"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "a.log")
+			if err := os.WriteFile(path, []byte("original"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			appendSource := func() {
+				f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, writeErr := f.WriteString(" appended")
+				closeErr := f.Close()
+				if writeErr != nil || closeErr != nil {
+					t.Fatalf("append: write=%v close=%v", writeErr, closeErr)
+				}
+			}
+			var codec Codec = appendingCodec{appendSource: appendSource}
+			if phase == "after publication" {
+				codec = Gzip()
+				oldRename := renameFile
+				renameFile = func(from, to string) error {
+					if err := os.Rename(from, to); err != nil {
+						return err
+					}
+					appendSource()
+					return nil
+				}
+				t.Cleanup(func() { renameFile = oldRename })
+			}
+			set := FileSet{Name: "daily", Dir: dir, Match: func(name string) (time.Time, bool) {
+				return testNow.Add(-48 * time.Hour), name == "a.log"
+			}}
+			policy := Policy{CompressAfter: time.Hour, MaxBytes: 1, Codecs: []Codec{codec}, Now: func() time.Time { return testNow }}
+			r := Apply(context.Background(), policy, []FileSet{set})
+			if !exists(t, dir, "a.log") || exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 0 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "a.log") {
+				t.Fatalf("changed source: %+v", r)
+			}
+			if got := string(readFile(t, dir, "a.log")); got != "original appended" {
+				t.Fatalf("source content = %q", got)
+			}
+			// Restore publication before retrying with an ordinary codec.
+			renameFile = os.Rename
+			policy.Codecs = []Codec{Gzip()}
+			policy.MaxBytes = 0
+			r = Apply(context.Background(), policy, []FileSet{set})
+			if exists(t, dir, "a.log") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+				t.Fatalf("retry: %+v", r)
+			}
+			zr, err := gzip.NewReader(bytes.NewReader(readFile(t, dir, "a.log.gz")))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(zr)
+			closeErr := zr.Close()
+			if err != nil || closeErr != nil || string(got) != "original appended" {
+				t.Fatalf("retry content=%q read=%v close=%v", got, err, closeErr)
+			}
+		})
+	}
+}
+
 type partialFailCodec struct{}
 
 func (partialFailCodec) Suffix() string { return ".bad" }
