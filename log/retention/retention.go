@@ -161,6 +161,7 @@ type entry struct {
 
 var removeFile = os.Remove
 var renameFile = os.Rename
+var chtimesFile = os.Chtimes
 var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var acquireDirectoryPassLock = acquirePassLock
@@ -433,6 +434,12 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 			fail(report, fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 		}
 	}()
+	sourceInfo, err := source.Stat()
+	if err != nil {
+		fail(report, fmt.Sprintf("stat source for %s: %v", e.name, err))
+		e.protected = true
+		return nil
+	}
 	temp, err := os.OpenFile(tempPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		fail(report, fmt.Sprintf("create temporary for %s: %v", e.name, err))
@@ -470,6 +477,13 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 	closed = true
 	if err != nil {
 		fail(report, fmt.Sprintf("compress %s: %v", e.name, err))
+		cleanup()
+		e.protected = true
+		return nil
+	}
+	mtime := sourceInfo.ModTime()
+	if err := chtimesFile(tempPath, mtime, mtime); err != nil {
+		fail(report, fmt.Sprintf("preserve modification time for %s: %v", e.name, err))
 		cleanup()
 		e.protected = true
 		return nil
