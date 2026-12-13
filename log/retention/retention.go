@@ -509,7 +509,15 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
+	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
 	beforeUnlink, err := os.Lstat(e.path)
+	// DHF-REQ: keel/requirement-199
+	// DHF-REQ: keel/ac-917
+	if os.IsNotExist(err) {
+		e.removed = true
+		report.Compressed++
+		return published
+	}
 	if err != nil || !sameSource(sourceInfo, beforeUnlink) {
 		fail(report, fmt.Sprintf("source changed before unlink of %s (stat error: %v)", e.name, err))
 		if err := removeFile(finalPath); err != nil && !os.IsNotExist(err) {
@@ -518,7 +526,6 @@ func compress(report *SetReport, e *entry, codec Codec) *entry {
 		e.protected = true
 		return nil
 	}
-	published := &entry{set: e.set, path: finalPath, name: e.name + codec.Suffix(), stamp: e.stamp, size: info.Size(), compressed: true}
 	report.Compressed++
 	removeOpened(report, e)
 	return published
