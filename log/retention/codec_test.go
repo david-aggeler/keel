@@ -44,6 +44,40 @@ func (partialFailWriter) Close() error              { return nil }
 
 // DHF-TEST: keel/requirement-198
 func TestApplyCompression(t *testing.T) {
+	t.Run("zero-stamp files keep their age across passes", func(t *testing.T) {
+		dir := t.TempDir()
+		oldTime := testNow.Add(-48 * time.Hour).Truncate(time.Second)
+		newTime := testNow.Add(-2 * time.Hour).Truncate(time.Second)
+		for name, stamp := range map[string]time.Time{"a.log": oldTime, "b.log": newTime} {
+			writeFile(t, dir, name, 10)
+			if err := os.Chtimes(filepath.Join(dir, name), stamp, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+		set := FileSet{Name: "zero-stamp", Dir: dir, Match: func(name string) (time.Time, bool) {
+			return time.Time{}, name == "a.log" || name == "b.log"
+		}}
+
+		first := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		archiveInfo, err := os.Stat(filepath.Join(dir, "a.log.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !archiveInfo.ModTime().Truncate(time.Second).Equal(oldTime) || exists(t, dir, "a.log") || first.Sets[0].Compressed != 1 {
+			t.Fatalf("first pass: archive mtime=%s want=%s report=%+v", archiveInfo.ModTime(), oldTime, first)
+		}
+
+		second := Apply(context.Background(), Policy{KeepNewest: 1, CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		if !exists(t, dir, "b.log") || exists(t, dir, "b.log.gz") || second.Sets[0].Compressed != 0 {
+			t.Fatalf("second pass did not protect newest plain file: %+v", second)
+		}
+
+		third := Apply(context.Background(), Policy{MaxAge: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
+		if exists(t, dir, "a.log.gz") || !exists(t, dir, "b.log") || third.Sets[0].Deleted != 1 {
+			t.Fatalf("age pass did not delete old archive only: %+v", third)
+		}
+	})
+
 	t.Run("gzip round trip and plain window", func(t *testing.T) {
 		dir := t.TempDir()
 		original := []byte("retention payload")
@@ -243,6 +277,18 @@ func TestApplyCompression(t *testing.T) {
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, MaxAge: time.Hour, MaxBytes: 1, Codecs: []Codec{partialFailCodec{}}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		if !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.bad.tmp") || exists(t, dir, "log-2d.bad") || r.Sets[0].Failed != 1 {
 			t.Fatalf("failed codec: %+v", r)
+		}
+	})
+
+	t.Run("modification-time failure preserves plain file", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, dir, "log-2d", 20)
+		oldChtimes := chtimesFile
+		chtimesFile = func(string, time.Time, time.Time) error { return io.ErrClosedPipe }
+		t.Cleanup(func() { chtimesFile = oldChtimes })
+		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
+		if !exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 1 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "preserve modification time") {
+			t.Fatalf("failed modification-time preservation: %+v", r)
 		}
 	})
 
