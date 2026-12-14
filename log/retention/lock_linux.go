@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"github.com/david-aggeler/keel/lock"
@@ -56,3 +57,22 @@ func passLockHeld(err error) bool {
 	var timeout *lock.WaitTimeoutError
 	return errors.As(err, &timeout)
 }
+
+// DHF-REQ: keel/requirement-201
+func acquireExistingPassLock(ctx context.Context, dir string) (passHandle, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f, held, missing, err := acquireWriterFile(filepath.Join(dir, "retention.lock"))
+	if err != nil || missing {
+		return nil, err
+	}
+	if held {
+		return nil, &lock.WaitTimeoutError{Lock: "retention"}
+	}
+	return existingPassHandle{file: f}, nil
+}
+
+type existingPassHandle struct{ file *os.File }
+
+func (h existingPassHandle) Release() error { return h.file.Close() }
