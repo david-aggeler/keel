@@ -122,6 +122,32 @@ func TestPlanMatchesApplyWithoutMutation(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-201 keel/ac-925
+func TestPlanSymlinkCompressionMatchesApply(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	for _, dir := range []string{a, b} {
+		writeFile(t, dir, "target", 100)
+		if err := os.Symlink("target", filepath.Join(dir, "log-2d")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
+	before := planSnapshot(t, a)
+	planned := Plan(context.Background(), p, []FileSet{datedSet("a", a)})
+	if !reflect.DeepEqual(before, planSnapshot(t, a)) {
+		t.Fatal("Plan mutated the symlink layout")
+	}
+	applied := Apply(context.Background(), p, []FileSet{datedSet("a", b)})
+	pr, ar := planned.Sets[0], applied.Sets[0]
+	pr.Dir = ar.Dir
+	if !reflect.DeepEqual(pr, ar) {
+		t.Fatalf("symlink reports: plan=%+v apply=%+v", pr, ar)
+	}
+	if pr.Compressed != 0 || len(pr.CompressedFiles) != 0 || pr.Failed != 1 || pr.BytesAfter != pr.BytesBefore {
+		t.Fatalf("expected protected source after failed compression: %+v", pr)
+	}
+}
+
 // DHF-TEST: keel/requirement-201 keel/ac-921
 func TestPlanEncodedSizeBoundary(t *testing.T) {
 	var encoded bytes.Buffer

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 )
 
 // Plan evaluates the same pass as Apply without creating or modifying files.
@@ -88,6 +89,14 @@ func (evaluateExecutor) compress(report *SetReport, e *entry, codec Codec) *entr
 	after, err := source.Stat()
 	if err != nil || !sameSource(before, after) {
 		fail(report, fmt.Sprintf("source changed during compression of %s (stat error: %v)", e.name, err))
+		e.protected = true
+		return nil
+	}
+	// Evaluate Apply's pathname identity check without publishing an archive.
+	// DHF-REQ: keel/requirement-201 keel/ac-925
+	beforeUnlink, err := os.Lstat(e.path)
+	if !os.IsNotExist(err) && (err != nil || !sameSource(before, beforeUnlink)) {
+		fail(report, fmt.Sprintf("source changed before unlink of %s (stat error: %v)", e.name, err))
 		e.protected = true
 		return nil
 	}
