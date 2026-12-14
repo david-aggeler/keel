@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -71,5 +72,37 @@ func TestPlanHeldLocksMatchApply(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// DHF-TEST: keel/requirement-201
+func TestPlanReleasesWriterProbeBeforeEncoding(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "log-2d", 100)
+	codec := appendingCodec{appendSource: func() {
+		f, err := os.Open(filepath.Join(dir, "log-2d"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB); err != nil {
+			t.Fatalf("Plan kept the writer probe during encoding: %v", err)
+		}
+	}}
+	r := Plan(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{codec}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("a", dir)})
+	if r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+		t.Fatalf("probe release report: %+v", r)
+	}
+}
+
+// DHF-TEST: keel/requirement-201
+func TestPlanInvalidExistingPassLock(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "retention.lock"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r := Plan(context.Background(), Policy{}, []FileSet{datedSet("a", dir)})
+	if !r.Sets[0].DirSkipped || r.Sets[0].Failed != 1 {
+		t.Fatalf("invalid pass lock: %+v", r)
 	}
 }

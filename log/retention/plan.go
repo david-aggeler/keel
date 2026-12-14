@@ -58,6 +58,11 @@ func (evaluateExecutor) compress(report *SetReport, e *entry, codec Codec) *entr
 			fail(report, fmt.Sprintf("release writer lock for %s: %v", e.name, err))
 		}
 	}()
+	if err := releaseWriterProbe(source); err != nil {
+		fail(report, fmt.Sprintf("release writer probe for %s: %v", e.name, err))
+		e.protected = true
+		return nil
+	}
 	before, err := source.Stat()
 	if err != nil {
 		fail(report, fmt.Sprintf("stat source for %s: %v", e.name, err))

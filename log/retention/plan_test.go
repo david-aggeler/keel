@@ -40,13 +40,13 @@ func planSnapshot(t *testing.T, dir string) map[string]planFileState {
 	return result
 }
 func planPolicy() Policy {
-	return Policy{MaxAge: 7 * 24 * time.Hour, CompressAfter: 36 * time.Hour, KeepNewest: 1, MaxBytes: 70, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
+	return Policy{MaxAge: 7 * 24 * time.Hour, CompressAfter: 36 * time.Hour, KeepNewest: 1, MaxBytes: 320, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
 }
 func planLayout(t *testing.T) []FileSet {
 	t.Helper()
 	sets := []FileSet{datedSet("a", t.TempDir()), datedSet("b", t.TempDir())}
 	for _, set := range sets {
-		for _, name := range []string{"log-10d", "log-4d", "log-3d", "log-1d"} {
+		for _, name := range []string{"log-10d.gz", "log-4d", "log-3d", "log-1d"} {
 			writeFile(t, set.Dir, name, 100)
 		}
 		writeFile(t, set.Dir, "log-8d.gz.tmp", 20)
@@ -96,12 +96,13 @@ func TestPlanMatchesApplyWithoutMutation(t *testing.T) {
 						deleted = append(deleted, name)
 					}
 				}
-				// A compressed source can itself be deleted later in the pass. Those
-				// deletions are reported using the archive name.
+
 				for _, name := range r.CompressedFiles {
-					if _, ok := after[name+".gz"]; !ok {
-						deleted = slices.DeleteFunc(deleted, func(s string) bool { return s == name })
-						deleted = append(deleted, name+".gz")
+					if _, present := after[name]; present {
+						t.Fatalf("compressed source still exists: %s", name)
+					}
+					if _, present := after[name+".gz"]; !present {
+						t.Fatalf("archive absent: %s", name)
 					}
 				}
 				slices.Sort(deleted)
@@ -165,6 +166,13 @@ func TestPlanByDirFileListsAndStaleTemporary(t *testing.T) {
 	writeFile(t, dir, "log-3d", 100)
 	sets := []FileSet{datedSet("a", dir), {Name: "b", Dir: dir, Match: func(name string) (time.Time, bool) { return testNow.Add(-4 * 24 * time.Hour), name == "other" }}}
 	writeFile(t, dir, "other", 100)
+	compression := Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
+	for _, run := range []func(context.Context, Policy, []FileSet) Report{Plan, Apply} {
+		r := run(context.Background(), compression, sets)
+		if got := r.ByDir()[dir]; len(got.CompressedFiles) != 3 || got.Compressed != 3 {
+			t.Fatalf("ByDir compression: %+v", got)
+		}
+	}
 	p := Policy{MaxAge: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
 	for _, run := range []func(context.Context, Policy, []FileSet) Report{Plan, Apply} {
 		r := run(context.Background(), p, sets)

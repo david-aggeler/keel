@@ -63,12 +63,20 @@ func acquireExistingPassLock(ctx context.Context, dir string) (passHandle, error
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	f, held, missing, err := acquireWriterFile(filepath.Join(dir, "retention.lock"))
-	if err != nil || missing {
+	f, err := os.OpenFile(filepath.Join(dir, "retention.lock"), os.O_RDWR|syscall.O_NONBLOCK, 0)
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
-	if held {
-		return nil, &lock.WaitTimeoutError{Lock: "retention"}
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
+			return nil, &lock.WaitTimeoutError{Lock: "retention"}
+		}
+		return nil, err
 	}
 	return existingPassHandle{file: f}, nil
 }
@@ -76,3 +84,5 @@ func acquireExistingPassLock(ctx context.Context, dir string) (passHandle, error
 type existingPassHandle struct{ file *os.File }
 
 func (h existingPassHandle) Release() error { return h.file.Close() }
+
+func releaseWriterProbe(f *os.File) error { return syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }
