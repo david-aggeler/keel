@@ -31,3 +31,9 @@ type noopPassHandle struct{}
 func (noopPassHandle) Release() error                             { return nil }
 func acquirePassLock(context.Context, string) (passHandle, error) { return noopPassHandle{}, nil }
 func passLockHeld(error) bool                                     { return false }
+
+func acquireExistingPassLock(ctx context.Context, dir string) (passHandle, error) {
+	return acquirePassLock(ctx, dir)
+}
+
+func releaseWriterProbe(*os.File) error { return nil }
