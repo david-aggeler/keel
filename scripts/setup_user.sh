@@ -234,7 +234,7 @@ fi
 # installs nodejs + npm.
 # ---------------------------------------------------------------------------
 CSPELL_BIN="$(command -v cspell 2>/dev/null || true)"
-if [[ -n "$CSPELL_BIN" ]] && cspell --version 2>/dev/null | grep -qF "$CSPELL_VERSION"; then
+if [[ -n "$CSPELL_BIN" ]] && grep -qF "$CSPELL_VERSION" <<<"$(cspell --version 2>/dev/null)"; then
 	echo "cspell already installed: $(cspell --version 2>&1 | head -n1) (${CSPELL_BIN})"
 elif command -v pnpm >/dev/null 2>&1; then
 	echo "Installing cspell ${CSPELL_VERSION} via pnpm add -g..."
