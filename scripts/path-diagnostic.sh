@@ -39,7 +39,7 @@ codex_ver() {
 	else codex --version 2>&1; fi
 }
 
-on_path() { case ":$PATH:" in *":$1:"*) echo yes ;; *) echo no ;; esac }
+on_path() { case ":$PATH:" in *":$1:"*) echo yes ;; *) echo no ;; esac; }
 hr() { printf '%s\n' "----------------------------------------------------------------"; }
 
 # ---- the whole report is a function so we can `| tee` it robustly ------------
