@@ -147,8 +147,8 @@ func TestBlockingReportHandlerDoesNotExtendMaxWait(t *testing.T) {
 		}
 	case <-time.After(500 * time.Millisecond):
 		close(handler.release)
-		<-result
-		t.Fatal("blocking report handler prevented max-wait return")
+		lateErr := <-result
+		t.Fatalf("blocking report handler prevented max-wait return (late result: %v)", lateErr)
 	}
 }
 
@@ -184,7 +184,9 @@ func TestBlockingReportHandlerDoesNotSuppressAnotherWaiter(t *testing.T) {
 	otherOptions.Logger = slog.New(capture)
 	_, err := lock.Acquire(context.Background(), otherOptions, "b", lock.Exclusive)
 	close(blocked.release)
-	<-blockedResult
+	if blockedErr := <-blockedResult; blockedErr == nil {
+		t.Fatal("blocked waiter acquired a lock held by another process")
+	}
 
 	var timeout *lock.WaitTimeoutError
 	if !errors.As(err, &timeout) {
