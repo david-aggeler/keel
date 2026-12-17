@@ -103,31 +103,31 @@ func defaultKeelDevConfig() keelDevConfig {
 		},
 		Tools: toolsConfig{
 			Pins: []toolPinConfig{
-				// golangci-lint carries no leading "v": the v2.12 line prints
+				// golangci-lint carries no leading "v": the v2.12+ line prints
 				// "has version 2.12.2" where v2.0.2 printed "has version v2.0.2",
 				// and Want is matched as a plain substring. The install version is
 				// the module version, which does carry the "v".
 				{
-					Name: "golangci-lint", VersionArgs: []string{"--version"}, Want: "2.12.2",
-					Install: toolInstallConfig{Method: toolInstallGo, Package: "github.com/golangci/golangci-lint/v2/cmd/golangci-lint", Version: "v2.12.2"},
+					Name: "golangci-lint", VersionArgs: []string{"--version"}, Want: "2.16.0",
+					Install: toolInstallConfig{Method: toolInstallGo, Package: "github.com/golangci/golangci-lint/v2/cmd/golangci-lint", Version: "v2.16.0"},
 				},
 				{
-					Name: "govulncheck", VersionArgs: []string{"--version"}, Want: "v1.7.0",
-					Install: toolInstallConfig{Method: toolInstallGo, Package: "golang.org/x/vuln/cmd/govulncheck", Version: "v1.7.0"},
+					Name: "govulncheck", VersionArgs: []string{"--version"}, Want: "v1.11.0",
+					Install: toolInstallConfig{Method: toolInstallGo, Package: "golang.org/x/vuln/cmd/govulncheck", Version: "v1.11.0"},
 				},
 				// cspell is an npm package, not a Go binary: keel does not install
 				// it, so it stays host-global and is verified where it is found.
-				{Name: "cspell", VersionArgs: []string{"--version"}, Want: "10.0.1", Install: toolInstallConfig{Method: toolInstallPath}},
+				{Name: "cspell", VersionArgs: []string{"--version"}, Want: "10.7.0", Install: toolInstallConfig{Method: toolInstallPath}},
 				// shellcheck ships as a distro/static release, not go-installable.
-				{Name: "shellcheck", VersionArgs: []string{"--version"}, Want: "0.10.0", Install: toolInstallConfig{Method: toolInstallPath}},
+				{Name: "shellcheck", VersionArgs: []string{"--version"}, Want: "0.12.0", Install: toolInstallConfig{Method: toolInstallPath}},
 				{
-					Name: "shfmt", VersionArgs: []string{"--version"}, Want: "v3.13.1",
-					Install: toolInstallConfig{Method: toolInstallGo, Package: "mvdan.cc/sh/v3/cmd/shfmt", Version: "v3.13.1"},
+					Name: "shfmt", VersionArgs: []string{"--version"}, Want: "v3.15.0",
+					Install: toolInstallConfig{Method: toolInstallGo, Package: "mvdan.cc/sh/v3/cmd/shfmt", Version: "v3.15.0"},
 				},
 				// deadcode and gitleaks have no stable version probe, so the pin is
 				// presence-only — but the cache key is still the exact installed
 				// module version, so a branch gets the version it declares.
-				{Name: "deadcode", Install: toolInstallConfig{Method: toolInstallGo, Package: "golang.org/x/tools/cmd/deadcode", Version: "v0.28.0"}},
+				{Name: "deadcode", Install: toolInstallConfig{Method: toolInstallGo, Package: "golang.org/x/tools/cmd/deadcode", Version: "v0.54.0"}},
 				{Name: "gitleaks", Install: toolInstallConfig{Method: toolInstallGo, Package: "github.com/zricethezav/gitleaks/v8", Version: "v8.30.1"}},
 			},
 		},

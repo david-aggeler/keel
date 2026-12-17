@@ -33,8 +33,8 @@ var vsixHeldDependencyBaselines = []struct {
 	name    string
 	current string
 }{
-	{name: "@types/vscode", current: "1.138.0"},
-	{name: "@types/node", current: "26.6.2"},
+	{name: "@types/vscode", current: "1.150.0"},
+	{name: "@types/node", current: "26.6.12"},
 	{name: "typescript", current: "7.0.2"},
 }
 

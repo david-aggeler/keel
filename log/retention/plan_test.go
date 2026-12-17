@@ -39,8 +39,30 @@ func planSnapshot(t *testing.T, dir string) map[string]planFileState {
 	}
 	return result
 }
+
+// planPolicy's byte budget sits 12 bytes above what planLayout's two sets hold
+// after the age pass: per set one 100-byte plain file plus two archives of a
+// 100-byte fixture. The archive size is measured, not assumed, because the
+// stdlib gzip encoder's output differs across Go releases (27 bytes on go1.26,
+// 44 on go1.27), and a constant budget would turn into a size-pass deletion.
 func planPolicy() Policy {
-	return Policy{MaxAge: 7 * 24 * time.Hour, CompressAfter: 36 * time.Hour, KeepNewest: 1, MaxBytes: 320, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
+	archive := gzipFixtureSize(100)
+	return Policy{MaxAge: 7 * 24 * time.Hour, CompressAfter: 36 * time.Hour, KeepNewest: 1, MaxBytes: 2*(100+2*archive) + 12, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
+}
+
+func gzipFixtureSize(size int) int64 {
+	var out bytes.Buffer
+	w, err := Gzip().NewWriter(&out)
+	if err != nil {
+		panic(err)
+	}
+	if _, err := w.Write([]byte(strings.Repeat("x", size))); err != nil {
+		panic(err)
+	}
+	if err := w.Close(); err != nil {
+		panic(err)
+	}
+	return int64(out.Len())
 }
 func planLayout(t *testing.T) []FileSet {
 	t.Helper()

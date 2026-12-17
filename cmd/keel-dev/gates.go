@@ -949,7 +949,7 @@ func emptyChildStderrFilter() *childStderrFilter {
 func cspellStderrFilter() *childStderrFilter {
 	return &childStderrFilter{patterns: []acceptedStderrPattern{
 		{
-			blessedVersion: "10.0.1",
+			blessedVersion: "10.7.0",
 			prefix:         "CSpell: Files checked:",
 			contains:       "Issues found: 0 in 0 files.",
 		},
@@ -962,8 +962,8 @@ func golangciLintStderrFilter() *childStderrFilter {
 			"debug": slog.LevelDebug, "info": slog.LevelInfo, "warning": slog.LevelWarn, "error": slog.LevelError,
 		}},
 		severities: []acceptedStderrSeverity{
-			{blessedVersion: "2.12.2", token: "warning", level: slog.LevelWarn},
-			{blessedVersion: "2.12.2", token: "error", level: slog.LevelError},
+			{blessedVersion: "2.16.0", token: "warning", level: slog.LevelWarn},
+			{blessedVersion: "2.16.0", token: "error", level: slog.LevelError},
 		},
 	}
 }

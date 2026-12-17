@@ -60,17 +60,17 @@ exit 0`)
 	// otherwise exit 0. deadcode is presence-only (no --version probe).
 	stub(t, bin, callsFile, "golangci-lint", `
 case "$1" in
-  --version) echo "golangci-lint has version 2.12.2" ;;
+  --version) echo "golangci-lint has version 2.16.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "govulncheck", `
 case "$1" in
-  --version) echo "Scanner: govulncheck@v1.7.0" ;;
+  --version) echo "Scanner: govulncheck@v1.11.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "cspell", `
 case "$1" in
-  --version) echo "10.0.1" ;;
+  --version) echo "10.7.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "deadcode", "exit 0")
@@ -170,7 +170,7 @@ func moduleFixture(t *testing.T) string {
 	writeFile(t, dir, filepath.Join("vsix", "package.json"),
 		"{\n  \"name\": \"keel-test-bridge\",\n  \"version\": \"0.0.0\",\n  \"engines\": {\n    \"vscode\": \"^1.125.0\"\n  },\n  \"scripts\": {\n    \"package:vsix\": \"true\",\n    \"ci\": \"true\",\n    \"test:coverage\": \"true\"\n  },\n  \"devDependencies\": {\n    \"@types/node\": \"^22.20.1\",\n    \"@types/vscode\": \"1.102.0\",\n    \"typescript\": \"^5.9.3\"\n  }\n}\n")
 	writeFile(t, dir, filepath.Join("vsix", "SUPPORTED_VSCODE.md"),
-		"# Keel Test Bridge Supported VS Code\n\nMinimum supported VS Code: ^1.125.0\nVS Code runtime Node major: 24\nVS Code runtime Node major source: VS Code 1.125.0 ships Electron 42.3.0 with Node.js 24.15.0 — https://github.com/ewanharris/vscode-versions\n\nReason: fixture\n\nDependency hold notes:\n\n- `@types/vscode` is held at `1.102.0` (current: `1.138.0`).\n  Reason: it must not describe APIs above the declared VS Code engine floor.\n  Release condition: `keel/change_request-180` raises it to the declared floor.\n- `@types/node` is held at `22.20.1` (current: `26.6.2`).\n  Reason: it must not describe a Node runtime above the VS Code release named by the declared floor.\n  Release condition: `keel/change_request-180` completes the coupled VSIX toolchain update.\n- `typescript` is held at `5.9.3` (current: `7.0.2`).\n  Reason: TypeScript 7 cannot compile this workspace against the old Node type line.\n  Release condition: `keel/change_request-180` moves the type packages and TypeScript together.\n")
+		"# Keel Test Bridge Supported VS Code\n\nMinimum supported VS Code: ^1.125.0\nVS Code runtime Node major: 24\nVS Code runtime Node major source: VS Code 1.125.0 ships Electron 42.3.0 with Node.js 24.15.0 — https://github.com/ewanharris/vscode-versions\n\nReason: fixture\n\nDependency hold notes:\n\n- `@types/vscode` is held at `1.102.0` (current: `1.150.0`).\n  Reason: it must not describe APIs above the declared VS Code engine floor.\n  Release condition: `keel/change_request-180` raises it to the declared floor.\n- `@types/node` is held at `22.20.1` (current: `26.6.12`).\n  Reason: it must not describe a Node runtime above the VS Code release named by the declared floor.\n  Release condition: `keel/change_request-180` completes the coupled VSIX toolchain update.\n- `typescript` is held at `5.9.3` (current: `7.0.2`).\n  Reason: TypeScript 7 cannot compile this workspace against the old Node type line.\n  Release condition: `keel/change_request-180` moves the type packages and TypeScript together.\n")
 	return dir
 }
 

@@ -840,7 +840,7 @@ func TestCspellGateIgnoresUntrackedAndIgnoredFilesButFailsTrackedOffenders(t *te
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cspell := `#!/bin/sh
 if [ "$1" = "--version" ]; then
-  echo "10.0.1"
+  echo "10.7.0"
   exit 0
 fi
 for arg in "$@"; do
@@ -891,7 +891,7 @@ func TestCspellGateExcludesCommittedGatePathsWithoutToolIgnore(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cspell := `#!/bin/sh
 if [ "$1" = "--version" ]; then
-  echo "10.0.1"
+  echo "10.7.0"
   exit 0
 fi
 for arg in "$@"; do

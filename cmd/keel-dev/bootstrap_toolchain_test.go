@@ -40,7 +40,7 @@ func TestSetupUserPnpmConvergenceAndMismatchAreObservable(t *testing.T) {
 	for _, tc := range []struct {
 		name, reported string
 		wantOK         bool
-	}{{"converges", "12.4.2", true}, {"mismatch", "11.0.9", false}} {
+	}{{"converges", "12.29.0", true}, {"mismatch", "11.0.9", false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			stubDir := filepath.Join(home, "stubs")
