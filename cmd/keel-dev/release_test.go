@@ -60,17 +60,17 @@ exit 0`)
 	// otherwise exit 0. deadcode is presence-only (no --version probe).
 	stub(t, bin, callsFile, "golangci-lint", `
 case "$1" in
-  --version) echo "golangci-lint has version 2.12.2" ;;
+  --version) echo "golangci-lint has version 2.16.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "govulncheck", `
 case "$1" in
-  --version) echo "Scanner: govulncheck@v1.7.0" ;;
+  --version) echo "Scanner: govulncheck@v1.11.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "cspell", `
 case "$1" in
-  --version) echo "10.0.1" ;;
+  --version) echo "10.7.0" ;;
 esac
 exit 0`)
 	stub(t, bin, callsFile, "deadcode", "exit 0")
