@@ -32,7 +32,7 @@
 
 tools:
   - name: go
-    version: "1.26.12"
+    version: "1.27.5"
     purpose: Go toolchain used to compile the module and every binary. Pinned in scripts/install_go.sh; moved off 1.26.11 under keel/change_request-332 because govulncheck found the reachable stdlib advisories GO-2026-7049, GO-2026-7051, and GO-2026-7052 there (keel/issue-288).
     license: BSD-3-Clause
     source: https://go.dev
@@ -44,13 +44,13 @@ tools:
     source: https://github.com/casey/just
 
   - name: golangci-lint
-    version: "2.12.2"
+    version: "2.16.0"
     purpose: Blocking gate step — aggregator running errcheck, govet, ineffassign, staticcheck, unused against the curated .golangci.yml battery.
     license: GPL-3.0-only
     source: https://golangci-lint.run
 
   - name: govulncheck
-    version: "v1.7.0"
+    version: "v1.11.0"
     purpose: Blocking gate step — call-graph-aware vulnerability scan over the stdlib and the module graph.
     license: BSD-3-Clause
     source: https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck
@@ -62,31 +62,31 @@ tools:
     source: https://github.com/gitleaks/gitleaks
 
   - name: cspell
-    version: "10.0.1"
+    version: "10.7.0"
     purpose: Blocking gate step — spell check over tracked markdown and Go sources. Installed as an npm/pnpm global, not a Go tool.
     license: MIT
     source: https://cspell.org
 
   - name: shellcheck
-    version: "0.10.0"
-    purpose: Blocking gate step — static analysis of the committed bootstrap shell scripts. Tracks the OS package; Debian's candidate is 0.10.0-1 even though upstream is at 0.11.0.
+    version: "0.12.0"
+    purpose: Blocking gate step — static analysis of the committed bootstrap shell scripts. Upstream static release installed by scripts/setup_as_root.sh; moved to 0.12.0 under keel/change_request-337.
     license: GPL-3.0-or-later
     source: https://www.shellcheck.net
 
   - name: shfmt
-    version: "v3.13.1"
+    version: "v3.15.0"
     purpose: Blocking gate step — shell formatter; the gate checks -d (diff) against tracked .sh files.
     license: BSD-3-Clause
     source: https://github.com/mvdan/sh
 
   - name: deadcode
-    version: "v0.28.0"
+    version: "v0.54.0"
     purpose: ADVISORY gate step — unreachable-function report, run with -test so library packages do not produce false positives. Findings are printed; they never fail the gate. Presence-only pin.
     license: BSD-3-Clause
     source: https://pkg.go.dev/golang.org/x/tools/cmd/deadcode
 
   - name: gofumpt
-    version: "v0.7.0"
+    version: "v0.12.0"
     purpose: Stricter gofmt superset, installed for developer use. The gate itself enforces plain gofmt.
     license: BSD-3-Clause
     source: https://github.com/mvdan/gofumpt
@@ -104,7 +104,7 @@ tools:
     source: https://nodejs.org
 
   - name: pnpm
-    version: "11.0.9"
+    version: "12.29.0"
     purpose: Package manager for the vsix/ workspace; drives the build, lint, and headless test suite behind `keel-dev vsix ci`.
     license: MIT
     source: https://pnpm.io

@@ -25,18 +25,18 @@ set -euo pipefail
 
 # pin-block: begin
 # DHF-REQ: keel/requirement-12 (keel/ac-39)
-GO_VERSION=1.26.12            # pin: go pinned
+GO_VERSION=1.27.5             # pin: go pinned
 NODE_MAJOR=24                 # pin: node pinned
-PNPM_VERSION=12.4.2           # pin: pnpm pinned
-CSPELL_VERSION=10.0.1         # pin: cspell pinned
-GOLANGCI_LINT_VERSION=v2.12.2 # pin: golangci-lint pinned
-GOVULNCHECK_VERSION=v1.7.0    # pin: govulncheck pinned
-GOFUMPT_VERSION=v0.7.0        # pin: gofumpt pinned
-SHFMT_VERSION=v3.13.1         # pin: shfmt pinned
-DEADCODE_VERSION=v0.28.0      # pin: deadcode pinned
+PNPM_VERSION=12.29.0          # pin: pnpm pinned
+CSPELL_VERSION=10.7.0         # pin: cspell pinned
+GOLANGCI_LINT_VERSION=v2.16.0 # pin: golangci-lint pinned
+GOVULNCHECK_VERSION=v1.11.0   # pin: govulncheck pinned
+GOFUMPT_VERSION=v0.12.0       # pin: gofumpt pinned
+SHFMT_VERSION=v3.15.0         # pin: shfmt pinned
+DEADCODE_VERSION=v0.54.0      # pin: deadcode pinned
 GITLEAKS_VERSION=v8.30.1      # pin: gitleaks pinned
 # pin: xvfb-run system -- provided by the apt package xvfb
-SHELLCHECK_VERSION=0.10.0 # pin: shellcheck pinned
+SHELLCHECK_VERSION=0.12.0 # pin: shellcheck pinned
 # pin: just system -- distro package; recipe runner is not a gate dependency
 # pin: gh system -- distro package; release authentication is host-owned
 # pin: gopls float -- editor LSP, not a build or gate dependency

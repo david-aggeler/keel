@@ -22,7 +22,7 @@ set -euo pipefail
 
 # Pinned latest stable. Bump in lockstep with go.mod's `go <version>` line.
 # DHF-REQ: keel/requirement-12 (keel/ac-39)
-GO_VERSION="1.26.12"
+GO_VERSION="1.27.5"
 ARCH="amd64"
 TARBALL="go${GO_VERSION}.linux-${ARCH}.tar.gz"
 DOWNLOAD_URL="https://dl.google.com/go/${TARBALL}"
