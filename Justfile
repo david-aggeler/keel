@@ -14,6 +14,11 @@ go-build:
 test:
     go test ./...
 
+# On-demand heap diagnostics; heavy tests skip in the regular gate.
+# DHF-REQ: keel/requirement-81 (keel/ac-928, keel/ac-929)
+exec-memtest:
+    KEEL_EXEC_MEMTEST=1 go test -count=1 -run '^TestExecMemtest' -v ./exec/...
+
 # Build admitted cmd/ binaries and the VSIX release artifact into ./bin + vsix/.
 # The build number (commit count since the repository's first commit) is
 # stamped so --version renders MAJOR.MINOR.PATCH.BUILD.
