@@ -46,7 +46,7 @@ func TestSharedValueWriterWithInterfaceField(t *testing.T) {
 			if err != nil || result.ExitCode != 0 {
 				t.Fatalf("result=%+v Wait=%v", result, err)
 			}
-			if got := capture.String(); got != "stdoutstderr" && got != "stderrstdout" {
+			if got := capture.String(); got != "stdout"+"stderr" && got != "stderr"+"stdout" {
 				t.Fatalf("combined output = %q", got)
 			}
 			if ends := recordsWithEvent(parseJSONLogRecords(t, logs.String()), "process_end"); len(ends) != 1 {
