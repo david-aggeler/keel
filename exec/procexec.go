@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,7 +39,7 @@ type processLogger interface {
 const DefaultMaxOutputBytes = 64 * 1024 * 1024
 
 // ErrOutputLimitExceeded identifies runs killed because their combined captured
-// stdout and stderr reached the configured output ceiling.
+// stdout and stderr exceeded the configured output ceiling.
 //
 // DHF-REQ: keel/requirement-81
 var ErrOutputLimitExceeded = errors.New("keel/exec: output limit exceeded")
@@ -65,13 +66,19 @@ type Request struct {
 	// child's stdout, and it then becomes the caller's only copy: [Result.Stdout]
 	// is left empty so the same bytes cannot be read twice. Set CaptureWithTee to
 	// have both carry the stream. Nil selects the capture instead, and the
-	// line-wise child-output log is emitted either way.
+	// line-wise child-output log is emitted either way. A writer that never
+	// returns blocks Wait; the caller owns its writer's liveness.
+	// Delivery to Stdout and Stderr is serialized when their values are equal
+	// or either value cannot be compared. Use distinct comparable pointers for
+	// writers that require independent delivery on the two streams.
 	Stdout io.Writer
 	// Stderr, when non-nil, is the tee that receives a verbatim copy of the
 	// child's stderr, and it then becomes the caller's only copy: [Result.Stderr]
 	// is left empty so the same bytes cannot be read twice. Set CaptureWithTee to
 	// have both carry the stream. Nil selects the capture instead, and the
-	// line-wise child-output log is emitted either way.
+	// line-wise child-output log is emitted either way. A writer that never
+	// returns blocks Wait; the caller owns its writer's liveness.
+	// Delivery follows the serialization rules documented on Stdout.
 	Stderr io.Writer
 	// CaptureWithTee delivers a stream through both paths at once — the tee
 	// writer and the Result capture — for every stream whose tee writer is
@@ -185,17 +192,18 @@ type Process struct {
 	processID string
 	// startAttrs is the process start record's attribute set minus event_type.
 	// The process end record repeats it verbatim (keel/requirement-183).
-	startAttrs []any
-	started    time.Time
-	stdout     *captureWriter
-	stderr     *captureWriter
-	logger     processLogger
-	tail       *outputTail
-	failure    slog.Level
-	waitErr    error
-	result     Result
-	waitCh     chan error
-	once       sync.Once
+	startAttrs    []any
+	started       time.Time
+	stdout        *captureWriter
+	stderr        *captureWriter
+	logger        processLogger
+	tail          *outputTail
+	failure       slog.Level
+	waitErr       error
+	result        Result
+	waitCh        chan error
+	once          sync.Once
+	outputFailure *outputFailure
 }
 
 // ProcessStart launches the command described by req and returns a running
@@ -222,7 +230,12 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		return nil, errors.New("keel/exec: program is required")
 	}
 
-	cmd := exec.CommandContext(ctx, req.Program, req.Args...)
+	// Output failures cancel the command context too, so os/exec starts the
+	// configured WaitDelay even when a graceful Cancel leaves the child alive.
+	// The caller's context remains owned by the caller.
+	// DHF-REQ: keel/requirement-203
+	commandCtx, cancelCommand := context.WithCancel(ctx)
+	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
 	if req.Env != nil {
 		cmd.Env = req.Env
@@ -263,10 +276,37 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	}
 	logger.InfoContext(ctx, "process start", append([]any{"event_type", "process_start"}, startAttrs...)...)
 
-	outputLimit := newOutputLimit(req.MaxOutputBytes, func() {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+	// All termination paths share the configured cancellation operation,
+	// including context cancellation and output failures.
+	// DHF-REQ: keel/requirement-203
+	failureState := &outputFailure{}
+	cancel := cmd.Cancel
+	var cancelOnce sync.Once
+	var cancelErr error
+	terminate := func() error {
+		cancelOnce.Do(func() {
+			failureState.setReason("context_cancel")
+			if cancel != nil {
+				cancelErr = cancel()
+			} else if cmd.Process != nil {
+				cancelErr = cmd.Process.Kill()
+			}
+		})
+		return cancelErr
+	}
+	// A caller can disable context cancellation by setting Cancel to nil.
+	// Preserve that choice; output failures still use the direct-kill fallback.
+	if cancel != nil {
+		cmd.Cancel = terminate
+	}
+	failureState.cancel = func() error {
+		err := terminate()
+		cancelCommand()
+		return err
+	}
+	var outputLimit *outputLimit
+	outputLimit = newOutputLimit(req.MaxOutputBytes, func() {
+		failureState.fail(outputLimit.Err())
 	})
 	// A stream with a tee writer delivers through that tee alone unless the caller
 	// asked for both paths, so the capture cannot silently hand back a second copy
@@ -281,6 +321,17 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	stderr := &captureWriter{stream: req.Stderr, logger: logger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
 		suppressCapture: req.Stderr != nil && !req.CaptureWithTee, exemptFromLimit: req.Stderr != nil && !req.CaptureWithTee && req.UnboundedTee,
 		classify: req.Classify, tail: tail}
+	stdout.onError = failureState.fail
+	stderr.onError = failureState.fail
+	// Check values, including dynamic values in nested interface fields,
+	// before comparing writers; a comparable type alone can still panic.
+	// Values that cannot be compared may share a sink; serialize conservatively.
+	if req.Stdout != nil && req.Stderr != nil &&
+		(!reflect.ValueOf(req.Stdout).Comparable() || !reflect.ValueOf(req.Stderr).Comparable() || req.Stdout == req.Stderr) {
+		streamMu := &sync.Mutex{}
+		stdout.streamMu = streamMu
+		stderr.streamMu = streamMu
+	}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 
@@ -294,6 +345,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	}
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
+		cancelCommand()
 		// The start record already holds a process_id; close it with one end
 		// record. No exit_code: no process exists to have one.
 		// DHF-REQ: keel/requirement-183
@@ -302,20 +354,23 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	}
 
 	p := &Process{
-		cmd:        cmd,
-		program:    req.Program,
-		processID:  processID,
-		startAttrs: startAttrs,
-		started:    started,
-		stdout:     stdout,
-		stderr:     stderr,
-		logger:     logger,
-		tail:       tail,
-		failure:    failure,
-		waitCh:     make(chan error, 1),
+		cmd:           cmd,
+		program:       req.Program,
+		processID:     processID,
+		startAttrs:    startAttrs,
+		started:       started,
+		stdout:        stdout,
+		stderr:        stderr,
+		logger:        logger,
+		tail:          tail,
+		failure:       failure,
+		waitCh:        make(chan error, 1),
+		outputFailure: failureState,
 	}
 	go func() {
-		p.waitCh <- cmd.Wait()
+		err := cmd.Wait()
+		cancelCommand()
+		p.waitCh <- err
 		close(p.waitCh)
 	}()
 	return p, nil
@@ -325,8 +380,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 // be called more than once; the process is reaped, captured result assembled,
 // and "process end" lifecycle record emitted only on the first call.
 //
-// The exit status is the only source of a child's severity. A zero exit ends
-// at Info. Any other status, including -1 for a child that never produced one,
+// The first output-writer error takes precedence over exit and context errors.
+// A zero exit with no error ends at Info. Any other outcome, including -1 for
+// a child that never produced an exit status,
 // first replays the last [FailureTailLines] output lines at Error and then
 // ends at Error, so the reason for a failure is visible at the default console
 // floor without re-running at Debug. [Request.FailureLevel] replaces Error for
@@ -363,10 +419,10 @@ func (p *Process) Wait() (Result, error) {
 			Stdout:   p.stdout.capture(),
 			Stderr:   p.stderr.capture(),
 		}
-		if limitErr := p.stdout.limit.Err(); limitErr != nil {
-			p.waitErr = limitErr
+		if outputErr := p.outputFailure.Err(); outputErr != nil {
+			p.waitErr = outputErr
 		}
-		if p.result.ExitCode == 0 {
+		if p.result.ExitCode == 0 && p.waitErr == nil {
 			p.logger.Info("process end", p.endArgs(
 				"exit_code", p.result.ExitCode,
 				"elapsed_ms", p.result.Duration.Milliseconds(),
@@ -403,6 +459,9 @@ func (p *Process) Wait() (Result, error) {
 //
 // DHF-REQ: keel/requirement-183
 func (p *Process) endArgs(extra ...any) []any {
+	if reason := p.outputFailure.Reason(); reason != "" {
+		extra = append(extra, "kill_reason", reason)
+	}
 	return endArgs(p.startAttrs, p.started, extra...)
 }
 
@@ -429,6 +488,8 @@ type captureWriter struct {
 	pendingUTF8    [utf8.UTFMax]byte
 	pendingUTF8Len int
 	stream         io.Writer
+	streamMu       *sync.Mutex
+	onError        func(error)
 	logger         processLogger
 	// program is the Request's Program; it tags output records at Warn or
 	// higher so a line that reaches the default console names its command.
@@ -485,7 +546,18 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 		}
 	}
 	if w.stream != nil {
-		if _, err := w.stream.Write(p); err != nil {
+		if w.streamMu != nil {
+			w.streamMu.Lock()
+			defer w.streamMu.Unlock()
+		}
+		n, err := w.stream.Write(p)
+		if err == nil && n != len(p) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			if w.onError != nil {
+				w.onError(err)
+			}
 			// The capture buffer and the output-limit budget have both already
 			// committed this chunk, and neither is reversible, so the honest
 			// count is what was kept — not what the tee accepted. Reporting
@@ -782,7 +854,7 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated u
 		for cut > 0 && !utf8.RuneStart(data[cut]) {
 			cut--
 		}
-		line.data = data[:cut]
+		line.data = strings.Clone(data[:cut])
 		line.truncated = saturatingAddUint64(line.truncated, uint64(len(data)-cut))
 	}
 	t.mu.Lock()
@@ -869,7 +941,7 @@ func (l *outputLimit) Reserve(n int) (int, error) {
 	}
 	remaining := l.max - l.used
 	allowed := n
-	reached := n >= remaining
+	reached := n > remaining
 	if reached {
 		allowed = remaining
 		l.err = fmt.Errorf("%w: counted child output reached %d bytes", ErrOutputLimitExceeded, l.max)
