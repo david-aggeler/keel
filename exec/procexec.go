@@ -230,7 +230,12 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		return nil, errors.New("keel/exec: program is required")
 	}
 
-	cmd := exec.CommandContext(ctx, req.Program, req.Args...)
+	// Output failures cancel the command context too, so os/exec starts the
+	// configured WaitDelay even when a graceful Cancel leaves the child alive.
+	// The caller's context remains owned by the caller.
+	// DHF-REQ: keel/requirement-203
+	commandCtx, cancelCommand := context.WithCancel(ctx)
+	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
 	if req.Env != nil {
 		cmd.Env = req.Env
@@ -294,7 +299,11 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	if cancel != nil {
 		cmd.Cancel = terminate
 	}
-	failureState.cancel = terminate
+	failureState.cancel = func() error {
+		err := terminate()
+		cancelCommand()
+		return err
+	}
 	var outputLimit *outputLimit
 	outputLimit = newOutputLimit(req.MaxOutputBytes, func() {
 		failureState.fail(outputLimit.Err())
@@ -336,6 +345,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	}
 	started := time.Now()
 	if err := cmd.Start(); err != nil {
+		cancelCommand()
 		// The start record already holds a process_id; close it with one end
 		// record. No exit_code: no process exists to have one.
 		// DHF-REQ: keel/requirement-183
@@ -358,7 +368,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		outputFailure: failureState,
 	}
 	go func() {
-		p.waitCh <- cmd.Wait()
+		err := cmd.Wait()
+		cancelCommand()
+		p.waitCh <- err
 		close(p.waitCh)
 	}()
 	return p, nil
