@@ -1,0 +1,183 @@
+// Package redact masks credentials in strings, byte slices and line-oriented
+// streams. Engines are immutable and safe for concurrent use. A Writer belongs
+// to one stream and must not be used concurrently.
+package redact
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"sync/atomic"
+)
+
+// Rule adds a consumer-specific mask. ID is a 1–64 byte ASCII label containing
+// letters, digits, dots, underscores or hyphens. Pattern is an RE2 expression;
+// capture group 1 is masked when present, otherwise the whole match is masked.
+// Trigger is a literal of at least three bytes, matched without ASCII case.
+// Every input matched by Pattern must contain Trigger. The marker is
+// [REDACTED:<ID>]. Build validates all fields.
+type Rule struct {
+	ID      string
+	Pattern string
+	Trigger string
+}
+
+// Builder collects consumer rules in addition to the defaults. Its zero value
+// is ready for use. Builders are not safe for concurrent modification.
+type Builder struct{ rules []Rule }
+
+// NewBuilder starts a builder containing the default rules.
+func NewBuilder() *Builder { return &Builder{} }
+
+// AddRule collects a rule. Validation is deferred until Build.
+func (b *Builder) AddRule(r Rule) *Builder { b.rules = append(b.rules, r); return b }
+
+// Build validates all collected rules and returns an independent engine.
+// Further changes to the builder do not affect the returned engine.
+//
+// DHF-REQ: keel/requirement-206
+func (b *Builder) Build() (*Engine, error) {
+	rules := append([]compiledRule(nil), defaultRules...)
+	ids := make(map[string]bool, len(rules)+len(b.rules))
+	for _, r := range rules {
+		ids[r.id] = true
+	}
+	for _, r := range b.rules {
+		if !labelPattern.MatchString(r.ID) {
+			return nil, fmt.Errorf("keel/redact: invalid rule ID %q", r.ID)
+		}
+		if ids[r.ID] {
+			return nil, fmt.Errorf("keel/redact: duplicate rule ID %q", r.ID)
+		}
+		if len(r.Trigger) < 3 {
+			return nil, fmt.Errorf("keel/redact: rule %q trigger must contain at least 3 bytes", r.ID)
+		}
+		re, err := regexp.Compile(r.Pattern)
+		if err != nil {
+			return nil, fmt.Errorf("keel/redact: rule %q pattern: %w", r.ID, err)
+		}
+		rules = append(rules, compiledRule{id: r.ID, trigger: asciiLower(r.Trigger), re: re, capture: true})
+		ids[r.ID] = true
+	}
+	return &Engine{rules: rules}, nil
+}
+
+// Engine is an immutable redactor. A nil *Engine uses Default.
+//
+// DHF-REQ: keel/requirement-206
+type Engine struct {
+	rules []compiledRule
+	// The observer is set only by test helpers, never by the public API.
+	observe atomic.Pointer[func(string)]
+}
+
+type compiledRule struct {
+	id          string
+	trigger     string
+	re          *regexp.Regexp
+	replacement func(string) string
+	capture     bool
+}
+
+var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+var defaultEngine = &Engine{rules: defaultRules}
+
+// Default returns the shared engine containing only the default rules.
+func Default() *Engine { return defaultEngine }
+
+func (e *Engine) effective() *Engine {
+	if e == nil {
+		return defaultEngine
+	}
+	return e
+}
+
+// Append appends the masked src to dst. Clean input allocates nothing when dst
+// has sufficient capacity. It does not modify src except through dst's append
+// storage, following the usual append convention.
+//
+// DHF-REQ: keel/requirement-206
+func (e *Engine) Append(dst, src []byte) []byte {
+	e = e.effective()
+	for _, r := range e.rules {
+		if containsFold(src, r.trigger) {
+			return append(dst, e.RedactString(string(src))...)
+		}
+	}
+	return append(dst, src...)
+}
+
+// RedactString returns s with credentials masked. Clean input is returned
+// unchanged without allocating.
+//
+// DHF-REQ: keel/requirement-206
+func (e *Engine) RedactString(s string) string {
+	s, _ = e.RedactStringWithOffsets(s, nil)
+	return s
+}
+
+// RedactStringWithOffsets also maps byte offsets into the masked result. An
+// offset strictly inside a replaced span maps to -1; the start and end map to
+// the marker's start and end. The input offsets slice is never modified.
+//
+// DHF-REQ: keel/requirement-206
+func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int) {
+	e = e.effective()
+	if observer := e.observe.Load(); observer != nil {
+		(*observer)(s)
+	}
+	mapped := append([]int(nil), offsets...)
+	for _, r := range e.rules {
+		if !containsFold(s, r.trigger) {
+			continue
+		}
+		if !r.capture {
+			s, mapped = replace(s, mapped, r.re, r.replacement)
+			continue
+		}
+		matches := r.re.FindAllStringSubmatchIndex(s, -1)
+		spans := make([][]int, 0, len(matches))
+		for _, m := range matches {
+			span := m[:2]
+			if len(m) > 2 {
+				span = m[2:4]
+			}
+			if span[0] >= 0 {
+				spans = append(spans, span)
+			}
+		}
+		s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:" + r.id + "]" })
+	}
+	return s, mapped
+}
+
+func containsFold[T ~string | ~[]byte](s T, trigger string) bool {
+	for i := 0; i+len(trigger) <= len(s); i++ {
+		if lower(s[i]) != trigger[0] {
+			continue
+		}
+		j := 1
+		for j < len(trigger) && lower(s[i+j]) == trigger[j] {
+			j++
+		}
+		if j == len(trigger) {
+			return true
+		}
+	}
+	return false
+}
+
+func lower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, s)
+}

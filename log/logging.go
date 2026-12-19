@@ -17,8 +17,9 @@ import (
 	"time"
 	"unicode"
 
-	redaction "github.com/david-aggeler/keel/internal/redact"
+	redacted "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/log/retention"
+	redaction "github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -152,6 +153,12 @@ func FromContext(ctx context.Context) *slog.Logger {
 // uppercase levels, drops "source", and redacts rendered string values before
 // they reach either the JSON or console sink.
 func replaceForOpenBrain(groups []string, a slog.Attr) slog.Attr {
+	if _, ok := a.Value.Any().(redacted.Value); ok {
+		if isSensitiveAttrKey(a.Key) {
+			a.Value = slog.StringValue("[REDACTED]")
+		}
+		return a
+	}
 	if a.Key == slog.TimeKey {
 		a.Key = "ts"
 		if t, ok := a.Value.Any().(time.Time); ok {
@@ -736,6 +743,12 @@ func redactAttr(a slog.Attr) slog.Attr {
 }
 
 func redactValue(key string, v slog.Value) slog.Value {
+	if _, ok := v.Any().(redacted.Value); ok {
+		if isSensitiveAttrKey(key) {
+			return slog.StringValue("[REDACTED]")
+		}
+		return v
+	}
 	if v.Kind() == slog.KindString && isSensitiveAttrKey(key) {
 		return slog.StringValue("[REDACTED]")
 	}
@@ -866,6 +879,9 @@ func (h *sparseAIHandler) clone() *sparseAIHandler {
 }
 
 func sparseFieldValue(v slog.Value) any {
+	if text, ok := v.Any().(redacted.Value); ok {
+		return text.String()
+	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
@@ -1242,6 +1258,9 @@ func consoleColor(w io.Writer, force bool, disable bool) bool {
 }
 
 func formatConsoleValue(v slog.Value) string {
+	if text, ok := v.Any().(redacted.Value); ok {
+		return text.String()
+	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
@@ -1835,7 +1854,7 @@ func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 // redactString strips DSN passwords and bearer tokens from a rendered string.
 // The single shared implementation behind both RedactErr and RedactString. (KD7.)
 func redactString(s string) string {
-	return redaction.String(s)
+	return redaction.Default().RedactString(s)
 }
 
 // RedactString strips DSN passwords and bearer tokens from a rendered string.

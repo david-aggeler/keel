@@ -1,0 +1,161 @@
+package redact_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	procexec "github.com/david-aggeler/keel/exec"
+	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/log/logtest"
+	"github.com/david-aggeler/keel/redact"
+)
+
+// DHF-TEST: keel/requirement-206, keel/ac-946
+func TestExecRedactsEachObservedLineOnce(t *testing.T) {
+	const line = "line-counter-sentinel Bearer synthetic.token"
+	for _, mode := range []logging.Console{logging.ConsoleJSON, logging.ConsolePlain, logging.ConsoleSparseAI} {
+		t.Run(string(mode), func(t *testing.T) {
+			var calls atomic.Int64
+			restore := redact.ObserveForTest(redact.Default(), func(s string) {
+				if strings.Contains(s, "line-counter-sentinel") {
+					calls.Add(1)
+				}
+			})
+			defer restore()
+			var dst bytes.Buffer
+			capture := logtest.NewCapture()
+			logger, err := logging.New(logging.Config{Console: mode, Writer: &dst, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := logger.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("line engine invocations = %d, want 1", got)
+			}
+			if strings.Contains(dst.String(), "synthetic.token") || !strings.Contains(dst.String(), "Bearer [REDACTED]") {
+				t.Fatalf("sink: %s", dst.String())
+			}
+			var found bool
+			for _, rec := range capture.AllJSON() {
+				if rec["event_type"] == "process_output" {
+					found = true
+					if rec["data"] != "line-counter-sentinel Bearer [REDACTED]" {
+						t.Fatalf("injected sink = %#v", rec)
+					}
+				}
+			}
+			if !found {
+				t.Fatal("missing injected line record")
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-206, keel/ac-946
+func TestExecWithoutLoggerSkipsLineRedaction(t *testing.T) {
+	const line = "unseen-counter-sentinel Bearer synthetic.token"
+	var calls atomic.Int64
+	restore := redact.ObserveForTest(redact.Default(), func(s string) {
+		if strings.Contains(s, "unseen-counter-sentinel") {
+			calls.Add(1)
+		}
+	})
+	defer restore()
+	var raw bytes.Buffer
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n"), Stdout: &raw})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("unseen line engine invocations = %d", calls.Load())
+	}
+	if raw.String() != line+"\n" {
+		t.Fatal("raw delivery changed")
+	}
+}
+
+type levelCapture struct {
+	mu   sync.Mutex
+	tail string
+}
+
+func (*levelCapture) Enabled(_ context.Context, level slog.Level) bool {
+	return level >= slog.LevelInfo
+}
+func (c *levelCapture) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if r.Message == "process output tail" {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "data" {
+				c.tail = a.Value.String()
+			}
+			return true
+		})
+	}
+	return nil
+}
+func (c *levelCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *levelCapture) WithGroup(string) slog.Handler      { return c }
+
+type enabledLogger struct {
+	*slog.Logger
+	calls atomic.Int64
+}
+
+func (l *enabledLogger) Log(ctx context.Context, level slog.Level, message string, args ...any) {
+	if message == "process output" {
+		l.calls.Add(1)
+	}
+	l.Logger.Log(ctx, level, message, args...)
+}
+
+// DHF-TEST: keel/requirement-206, keel/ac-946
+func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
+	// The bearer token begins before byte 4096 and ends after it.
+	line := "tail-counter-sentinel " + strings.Repeat("x", 4060) + " Bearer " + strings.Repeat("a", 100)
+	var calls atomic.Int64
+	restore := redact.ObserveForTest(redact.Default(), func(s string) {
+		if strings.Contains(s, "tail-counter-sentinel") {
+			calls.Add(1)
+		}
+	})
+	defer restore()
+	capture := &levelCapture{}
+	logger := &enabledLogger{Logger: slog.New(capture)}
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 7"}, Stdin: strings.NewReader(line + "\n")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Wait(); err == nil {
+		t.Fatal("expected child failure")
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("disabled line engine invocations = %d", calls.Load())
+	}
+	if logger.calls.Load() != 0 {
+		t.Fatalf("built %d disabled line records", logger.calls.Load())
+	}
+	if capture.tail == "" || strings.Contains(capture.tail, "Bearer a") || strings.Contains(capture.tail, strings.Repeat("a", 8)) {
+		t.Fatalf("unsafe tail %q", capture.tail)
+	}
+}
