@@ -94,6 +94,15 @@ func memtestChildEnv(volume int64, mode string) []string {
 	return append(os.Environ(), "KEEL_EXEC_MEMTEST_CHILD="+mode, "KEEL_EXEC_MEMTEST_CHILD_BYTES="+strconv.FormatInt(volume, 10))
 }
 
+func memtestVisibleLines(volume int64) int64 {
+	lines := volume / memtestLineBytes
+	// A one-byte remainder is only a newline. Blank lines produce no log record.
+	if volume%memtestLineBytes > 1 {
+		lines++
+	}
+	return lines
+}
+
 // The handler accepts every level, so per-line record creation is exercised;
 // it retains only a count, never record data or attributes.
 type memtestHandler struct{ lines atomic.Int64 }
@@ -128,7 +137,10 @@ func TestExecMemtestStream(t *testing.T) {
 			for _, n := range []int64{volume / 4, volume} {
 				t.Run(strconv.FormatInt(n, 10), func(t *testing.T) {
 					h := &memtestHandler{}
-					lines := (n + memtestLineBytes - 1) / memtestLineBytes
+					lines := n / memtestLineBytes
+					if n%memtestLineBytes != 0 {
+						lines++
+					}
 					growths = append(growths, memtestHeap(t, n, lines, memtestStreamBound, func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 						defer cancel()
@@ -144,8 +156,8 @@ func TestExecMemtestStream(t *testing.T) {
 						if err != nil || result.ExitCode != 0 {
 							t.Fatalf("Wait: result=%+v err=%v", result, err)
 						}
-						if got := h.lines.Load(); got != lines {
-							t.Errorf("logged lines=%d, want %d", got, lines)
+						if got, want := h.lines.Load(), memtestVisibleLines(n); got != want {
+							t.Errorf("logged lines=%d, want %d", got, want)
 						}
 					}))
 				})
@@ -156,6 +168,60 @@ func TestExecMemtestStream(t *testing.T) {
 				if difference >= memtestStreamBound {
 					t.Errorf("heap growth depends on volume: difference=%d", difference)
 				}
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-81, keel/ac-928
+func TestExecMemtestStreamBoundaries(t *testing.T) {
+	requireMemtest(t)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		volume int64
+		logged int64
+	}{
+		{1, 0}, {2, 1}, {4, 1},
+		{16383, 1}, {16384, 1}, {16385, 1}, {16386, 2},
+		{65537, 4}, {65540, 5},
+	} {
+		t.Run(strconv.FormatInt(tc.volume, 10), func(t *testing.T) {
+			if got := memtestVisibleLines(tc.volume); got != tc.logged {
+				t.Errorf("expected visible lines=%d, want %d", got, tc.logged)
+			}
+			var output bytes.Buffer
+			h := &memtestHandler{}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			p, err := procexec.ProcessStart(ctx, procexec.Request{
+				Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
+				Env: memtestChildEnv(tc.volume, "stream"), Stdout: &output,
+				Logger: slog.New(h), MaxOutputBytes: 0,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := p.Wait()
+			if err != nil || result.ExitCode != 0 {
+				t.Fatalf("Wait: result=%+v err=%v", result, err)
+			}
+			if int64(output.Len()) != tc.volume {
+				t.Fatalf("written bytes=%d, want %d", output.Len(), tc.volume)
+			}
+			for i, b := range output.Bytes() {
+				want := byte('x')
+				if (i+1)%memtestLineBytes == 0 || i == output.Len()-1 {
+					want = '\n'
+				}
+				if b != want {
+					t.Fatalf("output byte %d=%q, want %q", i, b, want)
+				}
+			}
+			if got := h.lines.Load(); got != tc.logged {
+				t.Errorf("logged lines=%d, want %d", got, tc.logged)
 			}
 		})
 	}
