@@ -310,9 +310,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		classify: req.Classify, tail: tail}
 	stdout.onError = failureState.fail
 	stderr.onError = failureState.fail
-	// Match os/exec's identity rule: interface equality is meaningful only
-	// for comparable writer values. Never compare a slice-bearing writer.
-	if req.Stdout != nil && reflect.TypeOf(req.Stdout).Comparable() && req.Stdout == req.Stderr {
+	// Check the value, including dynamic values in nested interface fields,
+	// before comparing writers; a comparable type alone can still panic.
+	if req.Stdout != nil && reflect.ValueOf(req.Stdout).Comparable() && req.Stdout == req.Stderr {
 		streamMu := &sync.Mutex{}
 		stdout.streamMu = streamMu
 		stderr.streamMu = streamMu

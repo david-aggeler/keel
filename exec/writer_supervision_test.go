@@ -18,6 +18,44 @@ type outputWriterFunc func([]byte) (int, error)
 
 func (f outputWriterFunc) Write(p []byte) (int, error) { return f(p) }
 
+// DHF-TEST: keel/requirement-203
+func TestSharedValueWriterWithInterfaceField(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tag  any
+	}{
+		{"comparable", "tag"},
+		{"slice", []byte{1}},
+		{"nested_interface", struct{ Value any }{Value: []byte{1}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			capture := procexec.NewCapture(12)
+			writer := struct {
+				io.Writer
+				Tag any
+			}{Writer: capture, Tag: tc.tag}
+			var logs bytes.Buffer
+			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+				Program: "sh", Args: []string{"-c", "printf stdout & printf stderr >&2 & wait"},
+				Stdout: writer, Stderr: writer, Logger: loggerWithTask(&logs),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := p.Wait()
+			if err != nil || result.ExitCode != 0 {
+				t.Fatalf("result=%+v Wait=%v", result, err)
+			}
+			if got := capture.String(); got != "stdoutstderr" && got != "stderrstdout" {
+				t.Fatalf("combined output = %q", got)
+			}
+			if ends := recordsWithEvent(parseJSONLogRecords(t, logs.String()), "process_end"); len(ends) != 1 {
+				t.Fatalf("END = %#v", ends)
+			}
+		})
+	}
+}
+
 // DHF-TEST: keel/requirement-202, keel/ac-932, keel/ac-934
 func TestProcessCaptureBoundaryAndSharedStreams(t *testing.T) {
 	for _, tc := range []struct {
