@@ -628,13 +628,18 @@ func runSlowDemoStep(ctx context.Context, id string, emit vscode.RunEventWriter)
 	return 0, nil
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func runGoLane(ctx context.Context, root, id string, pass bool, emit vscode.RunEventWriter) (int, error) {
 	pkgDir, err := writeGoFixture(root, pass)
 	if err != nil {
 		return 1, err
 	}
 	emit(vscode.RunEvent{Event: "test_started", TestID: id})
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  stderr,
 		Program: "go",
 		Args:    []string{"test", "."},
 		Dir:     pkgDir,
@@ -644,7 +649,7 @@ func runGoLane(ctx context.Context, root, id string, pass bool, emit vscode.RunE
 		return 1, err
 	}
 	result, waitErr := proc.Wait()
-	out := strings.TrimSpace(result.Stdout + result.Stderr)
+	out := strings.TrimSpace(stdout.String() + stderr.String())
 	if out != "" {
 		emit(vscode.RunEvent{Event: "output", TestID: id, Message: out})
 	}

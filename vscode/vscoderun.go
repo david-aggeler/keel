@@ -393,8 +393,8 @@ type WorkspaceProfile interface {
 	ModulePath() string
 	// LogDir is the directory run logs are written under.
 	LogDir() string
-	// MaxOutputBytes is the buffer cap applied to a child test process's
-	// captured output.
+	// MaxOutputBytes is the opt-in combined stdout/stderr volume limit for
+	// a child test process. Consumers bound any retained output separately.
 	MaxOutputBytes() int
 	// RemediationHint is the consumer-specific guidance appended when desired-state
 	// reconciliation is blocked.

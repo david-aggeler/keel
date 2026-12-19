@@ -326,6 +326,7 @@ func runCmd(ctx context.Context, logger *slog.Logger, dir, program string, args 
 		Args:    args,
 		Dir:     dir,
 		Stdout:  lines,
+		Stderr:  io.Discard,
 		Logger:  logger,
 	})
 	if err != nil {
@@ -361,13 +362,19 @@ func captureWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, 
 // as the bytes arrive and promotes the ceiling error over the exit code, and a
 // caller that had already delivered events off the stream must still fail the
 // run (keel/requirement-81, keel/ac-509 — the keel/issue-160 shape). stderr is
-// still captured in full because only stdout has a tee writer here, and
-// keel/exec suppresses the capture for a teed stream alone
-// (keel/requirement-150), so the caller's existing error message is unchanged.
+// held in a caller-owned bounded capture, so error messages retain the
+// complete stderr while it fits the declared limit.
 //
 // DHF-REQ: keel/requirement-131
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func streamWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, maxOutputBytes int, stdout io.Writer, program string, args ...string) (string, error) {
+	limit := maxOutputBytes
+	if limit <= 0 {
+		limit = procexec.DefaultMaxOutputBytes
+	}
+	stderr := procexec.NewCapture(limit)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stderr:         stderr,
 		Program:        program,
 		Args:           args,
 		Dir:            dir,
@@ -380,12 +387,12 @@ func streamWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, m
 	}
 	res, waitErr := proc.Wait()
 	if waitErr != nil {
-		return res.Stderr, waitErr
+		return stderr.String(), waitErr
 	}
 	if res.ExitCode != 0 {
-		return res.Stderr, fmt.Errorf("%s exited %d", program, res.ExitCode)
+		return stderr.String(), fmt.Errorf("%s exited %d", program, res.ExitCode)
 	}
-	return res.Stderr, nil
+	return stderr.String(), nil
 }
 
 // captureEnv is capture with an explicit environment (nil inherits the parent's).
@@ -393,8 +400,17 @@ func captureEnv(ctx context.Context, logger *slog.Logger, dir string, env []stri
 	return captureEnvWithMaxOutput(ctx, logger, dir, env, 0, program, args...)
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func captureEnvWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, env []string, maxOutputBytes int, program string, args ...string) (string, string, error) {
+	limit := maxOutputBytes
+	if limit <= 0 {
+		limit = procexec.DefaultMaxOutputBytes
+	}
+	stderr := procexec.NewCapture(limit)
+	stdout := procexec.NewCapture(limit)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stderr:         stderr,
+		Stdout:         stdout,
 		Program:        program,
 		Args:           args,
 		Dir:            dir,
@@ -407,10 +423,10 @@ func captureEnvWithMaxOutput(ctx context.Context, logger *slog.Logger, dir strin
 	}
 	res, waitErr := proc.Wait()
 	if waitErr != nil {
-		return res.Stdout, res.Stderr, waitErr
+		return stdout.String(), stderr.String(), waitErr
 	}
 	if res.ExitCode != 0 {
-		return res.Stdout, res.Stderr, fmt.Errorf("%s exited %d", program, res.ExitCode)
+		return stdout.String(), stderr.String(), fmt.Errorf("%s exited %d", program, res.ExitCode)
 	}
-	return res.Stdout, res.Stderr, nil
+	return stdout.String(), stderr.String(), nil
 }

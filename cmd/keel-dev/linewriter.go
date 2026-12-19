@@ -7,21 +7,25 @@ import (
 	"sync"
 )
 
+const maxLogLineBytes = 64 * 1024
+
 // lineLogWriter routes child-process output through keel/log line by line:
 // every complete line becomes a log record (timestamped, redacted, delivered to
-// all sinks) while the child is still running. Content is verbatim — only the
-// transport is the handler chain instead of a raw terminal stream.
+// all sinks) while the child is still running. Each record keeps at most the first 64 KiB
+// and reports any dropped bytes in truncated_bytes.
 //
 // This is the only sanctioned way for keel-dev to surface child output; handing
 // os.Stdout/os.Stderr to a subprocess is a lint violation (no-raw-stdout-stream).
 //
 // DHF-REQ: keel/requirement-11 (keel/ac-35), keel/requirement-17, keel/requirement-24
+// DHF-REQ: keel/requirement-205 (keel/ac-941)
 type lineLogWriter struct {
-	mu     sync.Mutex
-	logger *slog.Logger
-	stream string // "stdout" or "stderr"
-	step   string
-	buf    strings.Builder
+	mu      sync.Mutex
+	logger  *slog.Logger
+	stream  string // "stdout" or "stderr"
+	step    string
+	buf     bytes.Buffer
+	dropped int64
 }
 
 func newLineLogWriter(logger *slog.Logger, step, stream string) *lineLogWriter {
@@ -36,9 +40,19 @@ func (w *lineLogWriter) Write(p []byte) (int, error) {
 		if b == '\n' {
 			w.emit(w.buf.String())
 			w.buf.Reset()
+			w.dropped = 0
 			continue
 		}
-		w.buf.WriteByte(b)
+		if w.buf.Len() < maxLogLineBytes {
+			if w.buf.Cap() == 0 {
+				// Reserve once and reuse on Reset; geometric growth must not
+				// allocate capacity beyond the line bound.
+				w.buf.Grow(maxLogLineBytes)
+			}
+			w.buf.WriteByte(b)
+		} else {
+			w.dropped++
+		}
 	}
 	return len(p), nil
 }
@@ -47,21 +61,28 @@ func (w *lineLogWriter) Write(p []byte) (int, error) {
 func (w *lineLogWriter) Flush() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.buf.Len() > 0 {
+	if w.buf.Len() > 0 || w.dropped > 0 {
 		w.emit(w.buf.String())
 		w.buf.Reset()
+		w.dropped = 0
 	}
 }
 
 func (w *lineLogWriter) emit(line string) {
 	// Trailing carriage returns from CRLF children are transport, not content.
-	line = strings.TrimSuffix(line, "\r")
-	if strings.TrimSpace(line) == "" {
+	if w.dropped == 0 {
+		line = strings.TrimSuffix(line, "\r")
+	}
+	if strings.TrimSpace(line) == "" && w.dropped == 0 {
 		return
 	}
 	// One level for both streams; the stream is an attribute, and a child's
 	// failure is reported from its exit status by keel/exec (keel/requirement-24).
-	w.logger.Debug(line, "stream", w.stream, "step", w.step, "event_type", "process_output")
+	attrs := []any{"stream", w.stream, "step", w.step, "event_type", "process_output"}
+	if w.dropped > 0 {
+		attrs = append(attrs, "truncated_bytes", w.dropped)
+	}
+	w.logger.Debug(line, attrs...)
 }
 
 // lineFuncWriter splits a child process's output stream into complete lines and

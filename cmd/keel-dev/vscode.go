@@ -487,8 +487,13 @@ func modulePathFromGoMod(data []byte) string {
 	return ""
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func probeStubBinaries(ctx context.Context, req testbridge.DesiredStateProbeRequest) testbridge.DesiredStateProbeResult {
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  stderr,
 		Program: "go",
 		Args:    []string{"test", "./exec/codex", "./exec/claude"},
 		Dir:     req.Root,
@@ -499,7 +504,7 @@ func probeStubBinaries(ctx context.Context, req testbridge.DesiredStateProbeRequ
 	}
 	result, waitErr := proc.Wait()
 	if waitErr != nil || result.ExitCode != 0 {
-		msg := strings.TrimSpace(result.Stdout + result.Stderr)
+		msg := strings.TrimSpace(stdout.String() + stderr.String())
 		if msg == "" && waitErr != nil {
 			msg = waitErr.Error()
 		}
