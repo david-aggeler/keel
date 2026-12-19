@@ -29,11 +29,23 @@ func TestSharedValueWriterWithInterfaceField(t *testing.T) {
 		{"nested_interface", struct{ Value any }{Value: []byte{1}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			capture := procexec.NewCapture(12)
+			var active atomic.Int32
+			var overlap atomic.Bool
+			var total atomic.Int32
+			sink := outputWriterFunc(func(p []byte) (int, error) {
+				if active.Add(1) != 1 {
+					overlap.Store(true)
+				}
+				// Keep the first delivery in flight while the other stream is ready.
+				time.Sleep(100 * time.Millisecond)
+				total.Add(int32(len(p)))
+				active.Add(-1)
+				return len(p), nil
+			})
 			writer := struct {
 				io.Writer
 				Tag any
-			}{Writer: capture, Tag: tc.tag}
+			}{Writer: &sink, Tag: tc.tag}
 			var logs bytes.Buffer
 			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
 				Program: "sh", Args: []string{"-c", "printf stdout & printf stderr >&2 & wait"},
@@ -46,8 +58,8 @@ func TestSharedValueWriterWithInterfaceField(t *testing.T) {
 			if err != nil || result.ExitCode != 0 {
 				t.Fatalf("result=%+v Wait=%v", result, err)
 			}
-			if got := capture.String(); got != "stdout"+"stderr" && got != "stderr"+"stdout" {
-				t.Fatalf("combined output = %q", got)
+			if overlap.Load() || total.Load() != 12 {
+				t.Fatalf("overlap=%v bytes=%d", overlap.Load(), total.Load())
 			}
 			if ends := recordsWithEvent(parseJSONLogRecords(t, logs.String()), "process_end"); len(ends) != 1 {
 				t.Fatalf("END = %#v", ends)
@@ -97,10 +109,14 @@ func TestWriterFailureCancelsOnceAndReturnsFirstError(t *testing.T) {
 	// fails too. Both output-copy goroutines must finish with only one cancel.
 	release := make(chan struct{})
 	stderrEntered := make(chan struct{})
+	// Distinct comparable pointers identify independent writers whose delivery
+	// must overlap to exercise first-error ordering across streams.
+	stdout := outputWriterFunc(func([]byte) (int, error) { <-stderrEntered; return 0, first })
+	stderr := outputWriterFunc(func([]byte) (int, error) { close(stderrEntered); <-release; return 0, second })
 	p, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: "sh", Args: []string{"-c", "printf out; printf err >&2; exec sleep 10"},
-		Stdout: outputWriterFunc(func([]byte) (int, error) { <-stderrEntered; return 0, first }),
-		Stderr: outputWriterFunc(func([]byte) (int, error) { close(stderrEntered); <-release; return 0, second }),
+		Stdout: &stdout,
+		Stderr: &stderr,
 		Logger: loggerWithTask(&logs),
 		Configure: func(cmd *exec.Cmd) {
 			original := cmd.Cancel

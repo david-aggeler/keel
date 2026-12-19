@@ -68,6 +68,9 @@ type Request struct {
 	// have both carry the stream. Nil selects the capture instead, and the
 	// line-wise child-output log is emitted either way. A writer that never
 	// returns blocks Wait; the caller owns its writer's liveness.
+	// Delivery to Stdout and Stderr is serialized when their values are equal
+	// or either value is noncomparable. Use distinct comparable pointers for
+	// writers that require independent delivery on the two streams.
 	Stdout io.Writer
 	// Stderr, when non-nil, is the tee that receives a verbatim copy of the
 	// child's stderr, and it then becomes the caller's only copy: [Result.Stderr]
@@ -75,6 +78,7 @@ type Request struct {
 	// have both carry the stream. Nil selects the capture instead, and the
 	// line-wise child-output log is emitted either way. A writer that never
 	// returns blocks Wait; the caller owns its writer's liveness.
+	// Delivery follows the serialization rules documented on Stdout.
 	Stderr io.Writer
 	// CaptureWithTee delivers a stream through both paths at once — the tee
 	// writer and the Result capture — for every stream whose tee writer is
@@ -310,9 +314,11 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		classify: req.Classify, tail: tail}
 	stdout.onError = failureState.fail
 	stderr.onError = failureState.fail
-	// Check the value, including dynamic values in nested interface fields,
+	// Check values, including dynamic values in nested interface fields,
 	// before comparing writers; a comparable type alone can still panic.
-	if req.Stdout != nil && reflect.ValueOf(req.Stdout).Comparable() && req.Stdout == req.Stderr {
+	// Noncomparable values may share a sink, so serialize them conservatively.
+	if req.Stdout != nil && req.Stderr != nil &&
+		(!reflect.ValueOf(req.Stdout).Comparable() || !reflect.ValueOf(req.Stderr).Comparable() || req.Stdout == req.Stderr) {
 		streamMu := &sync.Mutex{}
 		stdout.streamMu = streamMu
 		stderr.streamMu = streamMu
