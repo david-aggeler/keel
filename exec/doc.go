@@ -13,8 +13,8 @@
 // started_at (RFC 3339 nano, UTC), exit code and elapsed ms, so it reads on its
 // own. process_id is a 16-hex crypto/rand id, fresh per launch, stamped on
 // every record of that child — start, output lines, failure tail, end — so the
-// records of parallel children can be joined and told apart. Child stdout and stderr are captured, mirrored to the caller's
-// optional writers, and additionally logged line-wise through keel/log, with
+// records of parallel children can be joined and told apart. Child stdout and stderr go once to the caller's
+// writers (nil discards), and are additionally logged line-wise through keel/log, with
 // every line passed through the same redaction path as the rest of keel's
 // logging. This is what lets a consumer reconstruct exactly what ran and what it
 // printed from the logs alone.
@@ -37,8 +37,15 @@
 // # Usage
 //
 // [ProcessStart] starts the child and returns immediately; [Process.Wait] blocks
-// until it exits and returns a [Result] with the exit code, duration, and the
-// full captured stdout/stderr. Wait is idempotent: subsequent calls return the
+// until it exits and returns a [Result] with only the exit code and duration.
+// To retain output, pass a caller-held [Capture] or another bounded writer.
+// The caller owns output memory and writer liveness: a writer error ends the
+// run, while a writer that never returns blocks Wait. A positive
+// [Request.MaxOutputBytes] admits exactly that many combined stream bytes;
+// the next byte cancels the run. Non-positive values apply no volume limit.
+// Nil streams with no logger or positive limit use the null device without
+// pipes or copy goroutines. With a logger, line records and the failure tail
+// are independent of the caller's writer. Wait is idempotent: subsequent calls return the
 // same result/error and do not emit another "process end" record. Cancelling
 // the context passed to ProcessStart kills the child. [Request] carries the
 // launch parameters; its SensitiveArgs map marks argv positions to mask in the

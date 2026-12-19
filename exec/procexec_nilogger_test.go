@@ -54,7 +54,9 @@ func TestProcessStartWithTypedNilLoggerIsSilentAndDoesNotPanic(t *testing.T) {
 				slog.SetDefault(slog.New(slog.NewTextHandler(&captured, &slog.HandlerOptions{Level: slog.LevelDebug})))
 				t.Cleanup(func() { slog.SetDefault(previous) })
 
+				var stdout, stderr bytes.Buffer
 				req := procexec.Request{
+					Stdout: &stdout, Stderr: &stderr,
 					Program: "sh",
 					Args:    []string{"-c", "printf 'child stdout\n'; printf 'child stderr\n' >&2; exit " + strconv.Itoa(exit)},
 				}
@@ -71,8 +73,8 @@ func TestProcessStartWithTypedNilLoggerIsSilentAndDoesNotPanic(t *testing.T) {
 				if res.ExitCode != exit {
 					t.Fatalf("ExitCode = %d, want %d", res.ExitCode, exit)
 				}
-				if res.Stdout != "child stdout\n" || res.Stderr != "child stderr\n" {
-					t.Fatalf("Result output = %q / %q, want the child's captured lines", res.Stdout, res.Stderr)
+				if stdout.String() != "child stdout\n" || stderr.String() != "child stderr\n" {
+					t.Fatalf("Result output = %q / %q, want the child's captured lines", stdout.String(), stderr.String())
 				}
 				if got := captured.String(); got != "" {
 					t.Fatalf("a typed-nil Logger wrote %d bytes to the process-wide default sink; want none:\n%s", len(got), got)

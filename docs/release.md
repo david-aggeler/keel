@@ -10,6 +10,28 @@ keel/log and keel/exec. Record operations (issues, CRs, requirements) are **not*
 part of this loop; use `openbrain-client` from PATH for those. The root
 `VERSION` file is the release-of-record and must be bumped before releasing.
 
+## Upcoming release notes: exec output API break
+
+Child output now goes only to the caller's writer. Update consumers before
+bumping keel; the removed fields have no compatibility aliases.
+
+| Changed API | Replacement |
+| --- | --- |
+| `Result.Stdout` removed | Pass `exec.NewCapture(limit)` as `Request.Stdout`; read its `String()` after `Wait`. |
+| `Result.Stderr` removed | Pass a separate capture as `Request.Stderr`; read it after `Wait`. |
+| `Request.CaptureWithTee` removed | Pass the writer that owns the output. For multiple destinations, compose caller-held writers with `io.MultiWriter`. |
+| `Request.UnboundedTee` removed | Leave `MaxOutputBytes` non-positive for unlimited streaming. |
+| Nil `Request.Stdout` / `Stderr` | Discards that stream. With no logger or positive volume limit, uses the null device without a pipe or copy goroutine. |
+| `Request.MaxOutputBytes` | Opt-in combined volume limit: positive N admits N bytes, byte N+1 cancels and fails the run; non-positive counts nothing. |
+| Lifecycle attributes | `unbounded_tee` is gone; a positive limit appears as `max_output_bytes` on START and END. |
+
+`Result` now contains only `ExitCode` and `Duration`. `DefaultMaxOutputBytes`
+remains the default budget for caller-held captures and the CLI adapters;
+the core runner applies no default limit. Logger line records and failure-tail
+replay continue regardless of the writer. Callers own writer memory and
+liveness: writer errors end the run, while a writer that never returns blocks
+`Wait`.
+
 ## 1. Cut the release
 
 From a clean checkout of `main`:

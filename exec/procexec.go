@@ -31,15 +31,12 @@ type processLogger interface {
 	InfoContext(ctx context.Context, msg string, args ...any)
 }
 
-// DefaultMaxOutputBytes is the fail-closed child-output ceiling used when a
-// request supplies no positive MaxOutputBytes value. [Request.UnboundedTee]
-// exempts tee-only streams; retained output always uses this ceiling.
-//
-// DHF-REQ: keel/requirement-81
+// DefaultMaxOutputBytes is the default budget for [Capture] and the CLI
+// adapters. The core runner applies no default volume limit.
 const DefaultMaxOutputBytes = 64 * 1024 * 1024
 
-// ErrOutputLimitExceeded identifies runs killed because their combined captured
-// stdout and stderr exceeded the configured output ceiling.
+// ErrOutputLimitExceeded identifies runs stopped because a caller's capture
+// budget or the configured combined output volume limit was exceeded.
 //
 // DHF-REQ: keel/requirement-81
 var ErrOutputLimitExceeded = errors.New("keel/exec: output limit exceeded")
@@ -62,42 +59,24 @@ type Request struct {
 	// for that copy. A caller holding an io.Pipe writer must close it or call
 	// Wait from another goroutine.
 	Stdin io.Reader
-	// Stdout, when non-nil, is the tee that receives a verbatim copy of the
-	// child's stdout, and it then becomes the caller's only copy: [Result.Stdout]
-	// is left empty so the same bytes cannot be read twice. Set CaptureWithTee to
-	// have both carry the stream. Nil selects the capture instead, and the
-	// line-wise child-output log is emitted either way. A writer that never
-	// returns blocks Wait; the caller owns its writer's liveness.
+	// Stdout receives the child's stdout exactly once, verbatim. A nil writer
+	// discards the stream. The caller owns the writer's memory and liveness:
+	// a writer error ends the run; a writer that never returns blocks Wait.
+	// Line records and the failure tail are produced whenever Logger is present.
 	// Delivery to Stdout and Stderr is serialized when their values are equal
 	// or either value cannot be compared. Use distinct comparable pointers for
 	// writers that require independent delivery on the two streams.
 	Stdout io.Writer
-	// Stderr, when non-nil, is the tee that receives a verbatim copy of the
-	// child's stderr, and it then becomes the caller's only copy: [Result.Stderr]
-	// is left empty so the same bytes cannot be read twice. Set CaptureWithTee to
-	// have both carry the stream. Nil selects the capture instead, and the
-	// line-wise child-output log is emitted either way. A writer that never
-	// returns blocks Wait; the caller owns its writer's liveness.
+	// Stderr receives the child's stderr exactly once, verbatim. A nil writer
+	// discards the stream. The caller owns the writer's memory and liveness:
+	// a writer error ends the run; a writer that never returns blocks Wait.
+	// Line records and the failure tail are produced whenever Logger is present.
 	// Delivery follows the serialization rules documented on Stdout.
 	Stderr io.Writer
-	// CaptureWithTee delivers a stream through both paths at once — the tee
-	// writer and the Result capture — for every stream whose tee writer is
-	// non-nil. It is the only way to get both, and it exists for the caller who
-	// wants one path live and the other quotable (streaming progress plus a tail
-	// in an error message). The zero value keeps delivery to exactly one path.
-	//
-	// DHF-REQ: keel/requirement-150
-	CaptureWithTee bool
-	// UnboundedTee exempts tee-only streams from MaxOutputBytes. It has no
-	// effect on a stream retained for Result, including one selected by
-	// CaptureWithTee. The zero value keeps tee-only streams bounded.
-	//
-	// DHF-REQ: keel/requirement-81
-	UnboundedTee bool
-	// MaxOutputBytes is the hard ceiling on combined retained and bounded-tee
-	// stdout and stderr bytes for this run. A non-positive value uses
-	// [DefaultMaxOutputBytes]. UnboundedTee is the only exemption, and only for
-	// tee-only streams; no value disables the ceiling on retained output.
+	// MaxOutputBytes is an opt-in volume limit on combined bytes read from
+	// stdout and stderr, including discarded bytes. A positive N admits exactly
+	// N bytes; byte N+1 cancels the child and fails Wait with ErrOutputLimitExceeded.
+	// A non-positive value counts nothing and applies no default limit.
 	MaxOutputBytes int
 	// Logger receives the START/END lifecycle and per-line output records, each
 	// carrying the child's process_id. Nil — including a typed nil such as a nil
@@ -174,14 +153,6 @@ type Result struct {
 	ExitCode int
 	// Duration is the wall-clock time from start to reap.
 	Duration time.Duration
-	// Stdout is the full captured standard output, and it is empty when the run's
-	// [Request.Stdout] tee writer was non-nil — that tee then holds the bytes
-	// instead. Set [Request.CaptureWithTee] to have both carry the stream.
-	Stdout string
-	// Stderr is the full captured standard error, and it is empty when the run's
-	// [Request.Stderr] tee writer was non-nil — that tee then holds the bytes
-	// instead. Set [Request.CaptureWithTee] to have both carry the stream.
-	Stderr string
 }
 
 // Process is a started subprocess supervised by ProcessStart.
@@ -209,7 +180,7 @@ type Process struct {
 // ProcessStart launches the command described by req and returns a running
 // [Process] without waiting for it to finish. It emits the "process start"
 // lifecycle record (program, command_line, working_dir, process_id), wires
-// stdout/stderr through the capturing, mirroring, redacting writers, and starts
+// stdout/stderr to the caller's writers and redacted line records, and starts
 // the child; cancelling ctx kills the process. Call [Process.Wait] to block for
 // completion and obtain the [Result].
 //
@@ -249,7 +220,8 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 
 	// DHF-REQ: keel/requirement-192
 	logger := req.Logger
-	if logsink.Absent(logger) {
+	hasLogger := !logsink.Absent(logger)
+	if !hasLogger {
 		// A library handed no sink stays silent: reaching for slog.Default()
 		// would emit outside the caller's formatter, file sinks, and redaction.
 		// A typed nil counts as no sink, not as a panic on the first record.
@@ -271,8 +243,8 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs),
 		"working_dir", workingDir,
 	}, processID)
-	if req.UnboundedTee {
-		startAttrs = append(startAttrs, "unbounded_tee", true)
+	if req.MaxOutputBytes > 0 {
+		startAttrs = append(startAttrs, "max_output_bytes", req.MaxOutputBytes)
 	}
 	logger.InfoContext(ctx, "process start", append([]any{"event_type", "process_start"}, startAttrs...)...)
 
@@ -308,18 +280,19 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	outputLimit = newOutputLimit(req.MaxOutputBytes, func() {
 		failureState.fail(outputLimit.Err())
 	})
-	// A stream with a tee writer delivers through that tee alone unless the caller
-	// asked for both paths, so the capture cannot silently hand back a second copy
-	// of the same bytes. A tee-only stream retains no capture; it remains bounded
-	// unless the caller explicitly selects UnboundedTee. Line logging has its own
-	// bounded partial-line prefix and does not depend on the capture buffer.
+	// Only observed streams need pipes. A nil os/exec writer uses the null
+	// device, with no copy goroutine. Logging retains only a bounded line prefix
+	// and failure tail; the caller alone owns any output capture.
 	// DHF-REQ: keel/requirement-81, keel/requirement-150
-	tail := &outputTail{capacity: resolveFailureTailLines(logger)}
-	stdout := &captureWriter{stream: req.Stdout, logger: logger, program: req.Program, processID: processID, streamName: "stdout", limit: outputLimit,
-		suppressCapture: req.Stdout != nil && !req.CaptureWithTee, exemptFromLimit: req.Stdout != nil && !req.CaptureWithTee && req.UnboundedTee,
+	var streamLogger processLogger
+	var tail *outputTail
+	if hasLogger {
+		streamLogger = logger
+		tail = &outputTail{capacity: resolveFailureTailLines(logger)}
+	}
+	stdout := &captureWriter{stream: req.Stdout, logger: streamLogger, program: req.Program, processID: processID, streamName: "stdout", limit: outputLimit,
 		classify: req.Classify, tail: tail}
-	stderr := &captureWriter{stream: req.Stderr, logger: logger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
-		suppressCapture: req.Stderr != nil && !req.CaptureWithTee, exemptFromLimit: req.Stderr != nil && !req.CaptureWithTee && req.UnboundedTee,
+	stderr := &captureWriter{stream: req.Stderr, logger: streamLogger, program: req.Program, processID: processID, streamName: "stderr", limit: outputLimit,
 		classify: req.Classify, tail: tail}
 	stdout.onError = failureState.fail
 	stderr.onError = failureState.fail
@@ -332,8 +305,12 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		stdout.streamMu = streamMu
 		stderr.streamMu = streamMu
 	}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	if req.Stdout != nil || hasLogger || outputLimit != nil {
+		cmd.Stdout = stdout
+	}
+	if req.Stderr != nil || hasLogger || outputLimit != nil {
+		cmd.Stderr = stderr
+	}
 
 	// A typed-nil Leveler counts as no override, the same rule as Logger above:
 	// a plain "!= nil" check passes it and Level then panics after the start
@@ -376,8 +353,8 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	return p, nil
 }
 
-// Wait blocks until the process exits and returns its captured result. It may
-// be called more than once; the process is reaped, captured result assembled,
+// Wait blocks until the process exits and returns its result. It may
+// be called more than once; the process is reaped, result assembled,
 // and "process end" lifecycle record emitted only on the first call.
 //
 // The first output-writer error takes precedence over exit and context errors.
@@ -404,7 +381,7 @@ func (p *Process) Wait() (Result, error) {
 
 	p.once.Do(func() {
 		p.waitErr = <-p.waitCh
-		// cmd.Wait has returned, so all output has been copied to the capture
+		// cmd.Wait has returned, so all output has been copied to the stream
 		// writers; emit any trailing unterminated line before building Result.
 		p.stdout.flush()
 		p.stderr.flush()
@@ -416,8 +393,6 @@ func (p *Process) Wait() (Result, error) {
 		p.result = Result{
 			ExitCode: exitCode,
 			Duration: time.Since(p.started),
-			Stdout:   p.stdout.capture(),
-			Stderr:   p.stderr.capture(),
 		}
 		if outputErr := p.outputFailure.Err(); outputErr != nil {
 			p.waitErr = outputErr
@@ -481,7 +456,6 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 
 type captureWriter struct {
 	mu             sync.Mutex
-	buf            bytes.Buffer
 	pending        bytes.Buffer
 	pendingDropped uint64
 	pendingVisible bool
@@ -499,11 +473,6 @@ type captureWriter struct {
 	processID  string
 	streamName string
 	limit      *outputLimit
-	// suppressCapture withholds the buffered bytes from [Result], leaving the
-	// caller's tee writer as the single delivery path for this stream.
-	suppressCapture bool
-	// exemptFromLimit is true only for an explicitly unbounded tee-only stream.
-	exemptFromLimit bool
 	// classify is the caller's per-process-type adapter; nil classifies nothing.
 	classify func(stream, line string) LineClass
 	// tail is shared by both streams of one process and keeps the most recent
@@ -511,13 +480,9 @@ type captureWriter struct {
 	tail *outputTail
 }
 
-// DHF-REQ: openbrain/requirement-602, keel/requirement-24, keel/requirement-81, keel/requirement-150, keel/requirement-151
+// DHF-REQ: openbrain/requirement-602, keel/requirement-24, keel/requirement-81, keel/requirement-150
 func (w *captureWriter) Write(p []byte) (int, error) {
-	allowed := len(p)
-	var limitErr error
-	if !w.exemptFromLimit {
-		allowed, limitErr = w.limit.Reserve(len(p))
-	}
+	allowed, limitErr := w.limit.Reserve(len(p))
 	if allowed == 0 {
 		return 0, limitErr
 	}
@@ -526,9 +491,6 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if !w.suppressCapture {
-		_, _ = w.buf.Write(p)
-	}
 	if w.logger != nil {
 		// os/exec does not guarantee a logical child line arrives in one Write,
 		// so carry any unterminated fragment across calls and only emit complete
@@ -558,13 +520,7 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 			if w.onError != nil {
 				w.onError(err)
 			}
-			// The capture buffer and the output-limit budget have both already
-			// committed this chunk, and neither is reversible, so the honest
-			// count is what was kept — not what the tee accepted. Reporting
-			// zero here told os/exec's copy loop the bytes never landed while
-			// Result and the remaining ceiling said they had.
-			// DHF-REQ: keel/requirement-151
-			return len(p), err
+			return n, err
 		}
 	}
 	return len(p), limitErr
@@ -897,23 +853,6 @@ func (t *outputTail) lines() []tailLine {
 	return append(append([]tailLine(nil), t.buf[t.next:]...), t.buf[:t.next]...)
 }
 
-// capture returns the bytes this stream contributes to [Result], which is
-// nothing when the caller's tee writer is the selected delivery path.
-//
-// DHF-REQ: keel/requirement-150
-func (w *captureWriter) capture() string {
-	if w.suppressCapture {
-		return ""
-	}
-	return w.String()
-}
-
-func (w *captureWriter) String() string {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.buf.String()
-}
-
 type outputLimit struct {
 	mu     sync.Mutex
 	max    int
@@ -925,7 +864,7 @@ type outputLimit struct {
 
 func newOutputLimit(max int, kill func()) *outputLimit {
 	if max <= 0 {
-		max = DefaultMaxOutputBytes
+		return nil
 	}
 	return &outputLimit{max: max, kill: kill}
 }
@@ -944,7 +883,7 @@ func (l *outputLimit) Reserve(n int) (int, error) {
 	reached := n > remaining
 	if reached {
 		allowed = remaining
-		l.err = fmt.Errorf("%w: counted child output reached %d bytes", ErrOutputLimitExceeded, l.max)
+		l.err = fmt.Errorf("%w: child output exceeded Request.MaxOutputBytes limit of %d bytes", ErrOutputLimitExceeded, l.max)
 	}
 	l.used += allowed
 	err := l.err

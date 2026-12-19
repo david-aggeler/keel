@@ -207,13 +207,14 @@ func TestSharedCallerWriterSerializesBothStreams(t *testing.T) {
 // DHF-TEST: keel/requirement-203
 func TestVolumeCeilingAdmitsExactlyLimit(t *testing.T) {
 	for _, script := range []string{"printf abcde", "printf abcdef"} {
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", script}, MaxOutputBytes: 5})
+		var output bytes.Buffer
+		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", script}, MaxOutputBytes: 5, Stdout: &output})
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := p.Wait()
-		if r.Stdout != "abcde" || (script == "printf abcde" && err != nil) || (script == "printf abcdef" && !errors.Is(err, procexec.ErrOutputLimitExceeded)) {
-			t.Fatalf("script=%q capture=%q Wait=%v", script, r.Stdout, err)
+		_, err = p.Wait()
+		if output.String() != "abcde" || (script == "printf abcde" && err != nil) || (script == "printf abcdef" && !errors.Is(err, procexec.ErrOutputLimitExceeded)) {
+			t.Fatalf("script=%q capture=%q Wait=%v", script, output.String(), err)
 		}
 	}
 }
@@ -222,8 +223,9 @@ func TestVolumeCeilingAdmitsExactlyLimit(t *testing.T) {
 func TestExplicitlyDisabledContextCancelRemainsDisabled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var output bytes.Buffer
 	p, err := procexec.ProcessStart(ctx, procexec.Request{
-		Program: "sh", Args: []string{"-c", "sleep 0.05; printf done"},
+		Stdout: &output, Program: "sh", Args: []string{"-c", "sleep 0.05; printf done"},
 		Configure: func(cmd *exec.Cmd) { cmd.Cancel = nil },
 	})
 	if err != nil {
@@ -231,7 +233,7 @@ func TestExplicitlyDisabledContextCancelRemainsDisabled(t *testing.T) {
 	}
 	cancel()
 	r, err := p.Wait()
-	if err != nil || r.Stdout != "done" || r.ExitCode != 0 {
+	if err != nil || output.String() != "done" || r.ExitCode != 0 {
 		t.Fatalf("disabled Cancel: result=%+v error=%v", r, err)
 	}
 }
