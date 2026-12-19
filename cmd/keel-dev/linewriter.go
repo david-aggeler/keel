@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+
+	logging "github.com/david-aggeler/keel/log"
 )
 
 const maxLogLineBytes = 64 * 1024
@@ -81,6 +83,10 @@ func (w *lineLogWriter) emit(line string) {
 	attrs := []any{"stream", w.stream, "step", w.step, "event_type", "process_output"}
 	if w.dropped > 0 {
 		attrs = append(attrs, "truncated_bytes", w.dropped)
+		// The URL credential terminator may be in the discarded suffix.
+		// Complete it for redaction before any sink sees the retained prefix,
+		// then remove the synthetic terminator, as keel/exec does for its lines.
+		line = strings.TrimSuffix(logging.RedactString(line+"@"), "@")
 	}
 	w.logger.Debug(line, attrs...)
 }

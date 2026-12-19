@@ -1,13 +1,79 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"os"
 	"strings"
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
+	logging "github.com/david-aggeler/keel/log"
 )
+
+// DHF-TEST: keel/requirement-205 (keel/ac-941)
+func TestLineLogWriterRedactsCredentialsAcrossCutoff(t *testing.T) {
+	for _, end := range []string{"newline", "flush"} {
+		for _, credential := range []string{
+			" postgres://u:secret",
+			" https://ghp_secret",
+			" https://secret",
+		} {
+			t.Run(end+credential, func(t *testing.T) {
+				var console bytes.Buffer
+				dir := t.TempDir()
+				logger, err := logging.New(logging.Config{
+					Service: "line-redaction", Console: logging.ConsoleJSON,
+					ConsoleVerbosity: slog.LevelDebug, Writer: &console,
+					TextDir: dir, JSONLDir: dir,
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = logger.Close() })
+				w := newLineLogWriter(logger.Slog(), "probe", "stdout")
+				line := strings.Repeat("x", 65536-len(credential)) + credential + "tail@host"
+				for start := 0; start < len(line); start += 4096 {
+					chunk := line[start:min(start+4096, len(line))]
+					if n, err := w.Write([]byte(chunk)); n != len(chunk) || err != nil {
+						t.Fatalf("Write = %d, %v", n, err)
+					}
+					if w.buf.Len() > 65536 || w.buf.Cap() > 65536 {
+						t.Fatal("unfinished line exceeded 64 KiB")
+					}
+				}
+				if end == "newline" {
+					_, _ = w.Write([]byte("\n"))
+				} else {
+					w.Flush()
+				}
+				w.Flush()
+				_, _ = w.Write([]byte("ordinary output\r\n"))
+				if err := logger.Close(); err != nil {
+					t.Fatal(err)
+				}
+				sinks := map[string]string{"console": console.String()}
+				for _, path := range []string{logger.TextLogPath(), logger.JSONLLogPath()} {
+					data, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					sinks[path] = string(data)
+				}
+				for name, output := range sinks {
+					if strings.Contains(output, "secret") {
+						t.Errorf("%s exposed the retained credential fragment", name)
+					}
+					if !strings.Contains(output, "***") || !strings.Contains(output, "truncated_bytes") || !strings.Contains(output, "ordinary output") {
+						t.Errorf("%s lost redaction, truncation metadata or ordinary output", name)
+					}
+				}
+			})
+		}
+	}
+}
 
 // DHF-TEST: keel/requirement-205 (keel/ac-941)
 func TestLineLogWriterBoundsUnfinishedLine(t *testing.T) {
