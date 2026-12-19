@@ -106,24 +106,6 @@ func TestCaptureWriterFlushIsIdempotentAndClearsPending(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-150 (keel/ac-888)
-func TestCaptureWriterTeeOnlyRetainsNoCapture(t *testing.T) {
-	var tee strings.Builder
-	w := &captureWriter{
-		stream:          &tee,
-		streamName:      "stdout",
-		limit:           newOutputLimit(1024, nil),
-		suppressCapture: true,
-	}
-	mustWrite(t, w, "streamed-only\n")
-	if got := w.String(); got != "" {
-		t.Fatalf("capture = %q, want empty for a tee-only stream", got)
-	}
-	if got := tee.String(); got != "streamed-only\n" {
-		t.Fatalf("tee = %q, want all streamed bytes", got)
-	}
-}
-
 // DHF-TEST: keel/requirement-81 (keel/ac-889)
 func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
 	for _, terminator := range []string{"\n", ""} {
@@ -282,11 +264,11 @@ func TestCaptureWriterCountsPast32BitMaxInt(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-81 (keel/ac-250)
-func TestNewOutputLimitUsesDefaultForNonPositiveMax(t *testing.T) {
+func TestNewOutputLimitDoesNotCountForNonPositiveMax(t *testing.T) {
 	for _, max := range []int{0, -1} {
 		limit := newOutputLimit(max, nil)
-		if limit.max != DefaultMaxOutputBytes {
-			t.Fatalf("newOutputLimit(%d).max = %d, want DefaultMaxOutputBytes %d", max, limit.max, DefaultMaxOutputBytes)
+		if limit != nil {
+			t.Fatalf("newOutputLimit(%d) = %v, want nil", max, limit)
 		}
 	}
 }
@@ -398,15 +380,15 @@ func mustWrite(t *testing.T, w *captureWriter, s string) {
 	}
 }
 
-// failingTee is a caller tee writer that reports consuming consumed bytes and
+// failingStream is a caller's writer that reports consuming consumed bytes and
 // then fails, covering both the "consumed nothing" and the partial-write shapes
 // io.Writer permits.
-type failingTee struct {
+type failingStream struct {
 	consumed int
 	err      error
 }
 
-func (t *failingTee) Write(p []byte) (int, error) {
+func (t *failingStream) Write(p []byte) (int, error) {
 	n := t.consumed
 	if n > len(p) {
 		n = len(p)
@@ -421,27 +403,27 @@ func remainingBudget(l *outputLimit) int {
 	return l.max - l.used
 }
 
-// DHF-TEST: keel/requirement-151
-func TestCaptureWriterReportsBytesKeptWhenTeeFails(t *testing.T) {
-	teeErr := errors.New("tee writer refused the chunk")
+// DHF-TEST: keel/requirement-81, keel/requirement-203
+func TestCaptureWriterCountsReadBytesWhenWriterFails(t *testing.T) {
+	streamErr := errors.New("caller writer refused the chunk")
 	chunk := []byte("child output chunk\n")
 
 	cases := []struct {
-		name        string
-		max         int
-		teeConsumed int
-		wantKept    int
+		name           string
+		max            int
+		streamConsumed int
+		wantKept       int
 	}{
-		{name: "tee consumed nothing", max: 1024, teeConsumed: 0, wantKept: len(chunk)},
-		{name: "tee consumed a prefix", max: 1024, teeConsumed: 4, wantKept: len(chunk)},
-		{name: "chunk truncated by the ceiling", max: 6, teeConsumed: 0, wantKept: 6},
+		{name: "writer consumed nothing", max: 1024, streamConsumed: 0, wantKept: 0},
+		{name: "writer consumed a prefix", max: 1024, streamConsumed: 4, wantKept: 4},
+		{name: "chunk truncated by the ceiling", max: 6, streamConsumed: 0, wantKept: 0},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			limit := newOutputLimit(tc.max, nil)
 			w := &captureWriter{
-				stream:     &failingTee{consumed: tc.teeConsumed, err: teeErr},
+				stream:     &failingStream{consumed: tc.streamConsumed, err: streamErr},
 				streamName: "stdout",
 				limit:      limit,
 			}
@@ -449,17 +431,14 @@ func TestCaptureWriterReportsBytesKeptWhenTeeFails(t *testing.T) {
 
 			n, err := w.Write(chunk)
 
-			if !errors.Is(err, teeErr) {
-				t.Fatalf("Write error = %v, want the tee error %v", err, teeErr)
+			if !errors.Is(err, streamErr) {
+				t.Fatalf("Write error = %v, want the writer error %v", err, streamErr)
 			}
 			if n != tc.wantKept {
-				t.Fatalf("Write n = %d, want the %d bytes retained", n, tc.wantKept)
+				t.Fatalf("Write n = %d, want the %d bytes accepted by the writer", n, tc.wantKept)
 			}
-			if got := len(w.String()); got != n {
-				t.Fatalf("capture gained %d bytes, want %d (the reported count)", got, n)
-			}
-			if spent := before - remainingBudget(limit); spent != n {
-				t.Fatalf("output-limit budget dropped by %d, want %d (the reported count)", spent, n)
+			if spent := before - remainingBudget(limit); spent != min(tc.max, len(chunk)) {
+				t.Fatalf("output-limit budget dropped by %d, want bytes read from the child", spent)
 			}
 		})
 	}

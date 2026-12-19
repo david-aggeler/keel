@@ -15,7 +15,9 @@ import (
 //
 // DHF-TEST: keel/user_need-1 (keel/ac-48)
 func ExampleProcessStart() {
+	output := procexec.NewCapture(1024)
 	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Stdout:  output,
 		Program: "echo",
 		Args:    []string{"hello from keel/exec"},
 		Logger:  logging.Discard(),
@@ -23,10 +25,10 @@ func ExampleProcessStart() {
 	if err != nil {
 		panic(err)
 	}
-	res, err := proc.Wait()
+	_, err = proc.Wait()
 	if err != nil {
 		panic(err)
 	}
-	fmt.Print(res.Stdout)
+	fmt.Print(output.String())
 	// Output: hello from keel/exec
 }

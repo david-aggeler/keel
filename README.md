@@ -147,7 +147,9 @@ reqLog.Info("handling request")
 ```go
 import procexec "github.com/david-aggeler/keel/exec"
 
+output := procexec.NewCapture(1024 * 1024) // caller owns the retained bytes
 proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+    Stdout:  output,
     Program: "echo",
     Args:    []string{"hello from keel/exec"},
     Logger:  logger, // START/END lifecycle records land here
@@ -155,8 +157,11 @@ proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
 if err != nil {
     // handle
 }
-res, err := proc.Wait() // ProcessStart returns immediately; Wait blocks
-fmt.Print(res.Stdout)
+_, err = proc.Wait() // ProcessStart returns immediately; Wait blocks
+if err != nil {
+    // handle
+}
+fmt.Print(output.String())
 ```
 
 ### CLI

@@ -137,10 +137,11 @@ func TestCommandLineCapDoesNotChangeExecutedArgv(t *testing.T) {
 	for i := 0; i < count; i++ {
 		args = append(args, fmt.Sprintf("arg-%04d", i))
 	}
-	_, _, result := runCommandLine(t, procexec.Request{Program: "bash", Args: args})
+	var output bytes.Buffer
+	_, _, _ = runCommandLine(t, procexec.Request{Program: "bash", Args: args, Stdout: &output})
 	want := fmt.Sprintf("%d\narg-%04d\n", count, count-1)
-	if result.Stdout != want {
-		t.Fatalf("child stdout = %q, want complete argv report %q", result.Stdout, want)
+	if output.String() != want {
+		t.Fatalf("child stdout = %q, want complete argv report %q", output.String(), want)
 	}
 }
 
