@@ -69,7 +69,7 @@ type Request struct {
 	// line-wise child-output log is emitted either way. A writer that never
 	// returns blocks Wait; the caller owns its writer's liveness.
 	// Delivery to Stdout and Stderr is serialized when their values are equal
-	// or either value is noncomparable. Use distinct comparable pointers for
+	// or either value cannot be compared. Use distinct comparable pointers for
 	// writers that require independent delivery on the two streams.
 	Stdout io.Writer
 	// Stderr, when non-nil, is the tee that receives a verbatim copy of the
@@ -316,7 +316,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	stderr.onError = failureState.fail
 	// Check values, including dynamic values in nested interface fields,
 	// before comparing writers; a comparable type alone can still panic.
-	// Noncomparable values may share a sink, so serialize them conservatively.
+	// Values that cannot be compared may share a sink; serialize conservatively.
 	if req.Stdout != nil && req.Stderr != nil &&
 		(!reflect.ValueOf(req.Stdout).Comparable() || !reflect.ValueOf(req.Stderr).Comparable() || req.Stdout == req.Stderr) {
 		streamMu := &sync.Mutex{}
