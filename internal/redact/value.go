@@ -1,11 +1,14 @@
 package redact
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"log/slog"
+)
 
 // Value is an internal proof that a line has already been redacted. Its field
 // is private and the package cannot be imported by consumers. It intentionally
 // does not implement slog.LogValuer: Resolve must preserve this proof until the
-// sink renders it. Injected JSON and text handlers see a string on the wire.
+// built-in sink renders it. External handlers receive an ordinary string.
 //
 // DHF-REQ: keel/requirement-206
 type Value struct{ text string }
@@ -19,3 +22,16 @@ func (v Value) String() string { return v.text }
 
 // MarshalJSON preserves a string value in injected JSON sinks.
 func (v Value) MarshalJSON() ([]byte, error) { return json.Marshal(v.text) }
+
+// Handler identifies a keel handler that accepts sealed values and normalizes
+// them before external fan-out. Derivation preserves this capability.
+// DHF-REQ: keel/requirement-206
+type Handler struct{ slog.Handler }
+
+func (h Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return Handler{Handler: h.Handler.WithAttrs(attrs)}
+}
+
+func (h Handler) WithGroup(name string) slog.Handler {
+	return Handler{Handler: h.Handler.WithGroup(name)}
+}

@@ -67,6 +67,98 @@ func TestExecRedactsEachObservedLineOnce(t *testing.T) {
 	}
 }
 
+type stringDataCapture struct {
+	mu   sync.Mutex
+	data map[string][]slog.Value
+}
+
+func (*stringDataCapture) Enabled(context.Context, slog.Level) bool { return true }
+func (c *stringDataCapture) Handle(_ context.Context, r slog.Record) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var event string
+	var data slog.Value
+	r.Attrs(func(a slog.Attr) bool {
+		switch a.Key {
+		case "event_type":
+			event = a.Value.String()
+		case "data":
+			data = a.Value
+		}
+		return true
+	})
+	if event == "process_output" || event == "process_output_tail" {
+		c.data[event] = append(c.data[event], data)
+	}
+	return nil
+}
+func (c *stringDataCapture) WithAttrs([]slog.Attr) slog.Handler { return c }
+func (c *stringDataCapture) WithGroup(string) slog.Handler      { return c }
+
+// DHF-TEST: keel/requirement-206, keel/ac-946
+func TestExecCustomHandlersReceiveStringData(t *testing.T) {
+	for _, kind := range []string{"slog", "keel", "keel-slog", "keel-slog-derived"} {
+		t.Run(kind, func(t *testing.T) {
+			capture := &stringDataCapture{data: make(map[string][]slog.Value)}
+			logger := slog.New(capture)
+			var request procexec.Request
+			if kind == "slog" {
+				request.Logger = logger
+			} else {
+				keel, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() {
+					if err := keel.Close(); err != nil {
+						t.Error(err)
+					}
+				}()
+				switch kind {
+				case "keel":
+					request.Logger = keel
+				case "keel-slog":
+					request.Logger = keel.Slog()
+				case "keel-slog-derived":
+					request.Logger = keel.Slog().With("caller", "test").WithGroup("child")
+				}
+			}
+			var calls atomic.Int64
+			restore := redact.ObserveForTest(redact.Default(), func(s string) {
+				if strings.Contains(s, "string-data-sentinel") {
+					calls.Add(1)
+				}
+			})
+			defer restore()
+			request.Program = "sh"
+			request.Args = []string{"-c", "cat; exit 7"}
+			request.Stdin = strings.NewReader("string-data-sentinel Bearer synthetic.token\n")
+			p, err := procexec.ProcessStart(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Wait(); err == nil {
+				t.Fatal("expected child failure")
+			}
+			for _, event := range []string{"process_output", "process_output_tail"} {
+				values := capture.data[event]
+				if len(values) != 1 {
+					t.Fatalf("%s values = %v, want one", event, values)
+				}
+				if values[0].Kind() != slog.KindString {
+					t.Fatalf("%s data kind = %s, want String", event, values[0].Kind())
+				}
+				if got, ok := values[0].Any().(string); !ok || got != "string-data-sentinel Bearer [REDACTED]" {
+					t.Fatalf("%s data = %#v", event, values[0].Any())
+				}
+			}
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("line engine invocations = %d, want 1", got)
+			}
+		})
+	}
+}
+
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecWithoutLoggerSkipsLineRedaction(t *testing.T) {
 	const line = "unseen-counter-sentinel Bearer synthetic.token"
