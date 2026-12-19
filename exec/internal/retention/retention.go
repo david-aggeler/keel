@@ -159,7 +159,13 @@ func (l *Lines) Write(b *Budget, p []byte, tooLong error, consume func([]byte) e
 		if i < 0 {
 			break
 		}
-		if err := l.Flush(b, consume); err != nil {
+		// A newline completes even an empty line. Flush alone must keep an
+		// empty EOF distinct, so it does not fabricate an extra trailing line.
+		if len(l.pending) == 0 {
+			if err := consume(nil); err != nil {
+				return written, err
+			}
+		} else if err := l.Flush(b, consume); err != nil {
 			return written, err
 		}
 		written++

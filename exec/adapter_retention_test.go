@@ -8,11 +8,99 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unsafe"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/claude"
 	"github.com/david-aggeler/keel/exec/codex"
 )
+
+// DHF-TEST: keel/requirement-204
+func TestCodexRawPreservesBlankLines(t *testing.T) {
+	want := "\n\n{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n\n{\"type\":\"result\"}\n\n\n"
+	bin := retentionStub(t, "cat <<'EVENTS'\n"+want+"EVENTS\n")
+	r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(r.Raw) != want || len(r.Events) != 2 {
+		t.Fatalf("Raw = %q, events = %d; want %q and two events", r.Raw, len(r.Events), want)
+	}
+}
+
+// DHF-TEST: keel/requirement-204, keel/ac-937, keel/ac-938
+func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
+	// Count reachable output allocations at the public boundary, including spare
+	// slice capacity. Raw/Final aliases are counted once; Codex's two raw copies
+	// are independent allocations and both count. Stderr is observed verbatim
+	// through the error, so its length is a lower bound on retained capacity.
+	claudeBytes := func(r *claude.Result) int {
+		n := len(r.Text) + cap(r.Events)*int(unsafe.Sizeof(claude.Event{})) + cap(r.Denials)*int(unsafe.Sizeof(claude.Denial{}))
+		for _, ev := range r.Events {
+			n += len(ev.Type) + cap(ev.Raw)
+		}
+		for _, d := range r.Denials {
+			n += len(d.ToolName) + len(d.ToolUseID) + cap(d.ToolInput)
+		}
+		return n
+	}
+	codexBytes := func(r *codex.Result) int {
+		n := cap(r.Raw) + len(r.ThreadID) + cap(r.Events)*int(unsafe.Sizeof(codex.Event{}))
+		for _, ev := range r.Events {
+			n += len(ev.Type) + cap(ev.Raw)
+		}
+		return n
+	}
+	denials := strings.TrimSuffix(strings.Repeat(`{"tool_name":"Read","tool_use_id":"id","tool_input":null},`, 8), ",")
+	for _, adapter := range []struct {
+		name, events string
+		run          func(string, int) (int, bool, error)
+	}{
+		{"claude", `{"type":"result","result":"ok","permission_denials":[` + denials + `]}`, func(bin string, limit int) (int, bool, error) {
+			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit})
+			if r == nil {
+				return 0, false, err
+			}
+			return claudeBytes(r), true, err
+		}},
+		{"codex", "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n{\"type\":\"result\"}", func(bin string, limit int) (int, bool, error) {
+			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit})
+			if r == nil {
+				return 0, false, err
+			}
+			return codexBytes(r), true, err
+		}},
+	} {
+		t.Run(adapter.name, func(t *testing.T) {
+			const limit = 4096
+			script := "cat <<'EVENTS'\n" + adapter.events + "\nEVENTS\n"
+			retained, ok, err := adapter.run(retentionStub(t, script+"exit 1\n"), limit)
+			if !ok || err == nil || errors.Is(err, procexec.ErrOutputLimitExceeded) || retained >= limit {
+				t.Fatalf("baseline retained=%d, Result=%v, err=%v", retained, ok, err)
+			}
+			for _, size := range []int{1, limit - retained - 64, limit - retained, limit - retained + 1} {
+				// Let the newline-delimited terminal event leave the decoder's
+				// temporary line storage before applying stderr pressure.
+				stderr := strings.Repeat("e", size)
+				body := script + "sleep 0.05\nprintf '%s' '" + stderr + "' >&2\nexit 1\n"
+				bytes, result, err := adapter.run(retentionStub(t, body), limit)
+				if !result {
+					if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
+						t.Fatalf("stderr=%d: nil Result without limit error: %v", size, err)
+					}
+					continue
+				}
+				if err == nil || !strings.HasSuffix(err.Error(), "stderr: "+stderr) {
+					t.Fatalf("stderr=%d: missing captured stderr: %v", size, err)
+				}
+				if bytes+size > limit {
+					t.Fatalf("retained output capacity %d + stderr %d exceeds budget %d", bytes, size, limit)
+				}
+				t.Logf("retained output capacity=%d stderr=%d budget=%d", bytes, size, limit)
+			}
+		})
+	}
+}
 
 func retentionStub(t *testing.T, body string) string {
 	t.Helper()

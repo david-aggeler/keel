@@ -547,7 +547,7 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 		// public Raw and Final alias the already-accounted event bytes.
 		size := len(result.Type) + len(result.Result)
 		for _, d := range result.PermissionDenials {
-			size += len(d.ToolName) + len(d.ToolUseID) + len(d.ToolInput)
+			size += len(d.ToolName) + len(d.ToolUseID) + cap(d.ToolInput)
 		}
 		size += cap(result.PermissionDenials) * int(unsafe.Sizeof(Denial{}))
 		if err := w.budget.Reserve(size); err != nil {

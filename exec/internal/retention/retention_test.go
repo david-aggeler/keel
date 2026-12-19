@@ -76,7 +76,7 @@ func TestLinesFragmentedAndTrailing(t *testing.T) {
 	if err := lines.Flush(b, consume); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got, ",") != "abc,tail" || b.used != 0 {
+	if strings.Join(got, ",") != "abc,,tail" || b.used != 0 {
 		t.Fatalf("got %v; retained = %d", got, b.used)
 	}
 	if _, err := lines.Write(New(2), []byte("abc"), errors.New("too long"), consume); !errors.Is(err, procexec.ErrOutputLimitExceeded) {
