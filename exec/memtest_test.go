@@ -246,13 +246,14 @@ func TestExecMemtestChild(t *testing.T) {
 		os.Exit(2)
 	}
 	line := bytes.Repeat([]byte("x"), memtestLineBytes)
-	if mode == "events" {
+	switch mode {
+	case "events":
 		prefix := []byte(`{"type":"result","result":"`)
 		copy(line, prefix)
 		copy(line[len(line)-3:], "\"}\n")
-	} else if mode == "stream" {
+	case "stream":
 		line[len(line)-1] = '\n'
-	} else {
+	default:
 		os.Exit(2)
 	}
 	for remaining := volume; remaining > 0; {
