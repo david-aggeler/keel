@@ -44,7 +44,7 @@ Create B on the first round; later rounds update it in place (`if_match`). Load 
 | `title` | `Independent design review on <discussion title>` |
 | `details_format` | `html` |
 | `subject_refs` | the design input refs from A's Review scope |
-| `materials` | A, the prototype, the fixture's planning issue when there is no fixture yet |
+| `materials` | A, the prototype, the requirement or ac that plans the test data when there is no fixture yet |
 | `related` | A, the discussion (same product only; see Entry) |
 | `participants` | chair (this executor), Fable, GPT-6.2 Astra, Gemini Neon (panel), Neon (naming reviewer) |
 | `outcome` | `approved` / `approved_with_actions` / `follow_up_required` |
@@ -69,7 +69,7 @@ General rule, every area:
 - Generated or refreshed by one named command (a `keel-dev` verb or `just` recipe); provenance and the command are written next to the data (`Source:` and `Regeneration command:` lines in the directory's `AGENTS.md` or `README.md`). Large generated data stays gitignored with a committed digest.
 - Tests stay hermetic: stub binaries for the claude and codex adapters; the gate never needs a real codex, claude, network or consumer checkout. Live smokes are env-gated (`CODEXCLI_LIVE_SMOKE=1`, `CLAUDECLI_LIVE_SMOKE=1`) and never prove an ac alone.
 - Real data that contains owner prompts, credentials or other private content is sanitized before it is committed. keel is a public module: committed test data is published.
-- No data yet: the planning issue names the source, the producer and the planted cases. Then the best clearance is `test data only`.
+- No data yet: an ac (under the requirement that owns the test kit or the feature) names the source, the producer and the planted cases. Then the best clearance is `test data only`.
 
 Real-data sources, in order of preference:
 
@@ -173,11 +173,20 @@ The highest level the design needs sets the `transition_gate` `apply` gives the 
 - A question the panel settles from records, code, data or the prototype is a panel finding, and the chair fixes it (see Fix).
 - What the panel cannot settle goes to the owner inline in chat, numbered, options and recommendation, link to B. Never a question dialog. Never a choice between versions of a defect. When the owner answers in this session, the chair fixes it the same way.
 
+## Issues: sparingly
+
+An issue records a defect: shipped code that violates an existing requirement or ac. Nothing else is an issue in a design review.
+
+- Before filing one, name the existing requirement or ac it violates and the evidence on `main`. Without both, it is not an issue.
+- New work from the design (a test data plan, a deprecation, a migration, a missing rule) is a requirement or an ac, never an issue.
+- A finding in the design inputs is an action_item on B and a fix in the records, never an issue.
+- An issue filed earlier for new work is a finding: move its content into the requirement or ac that owns it, and retire the issue.
+
 ## Fix
 
 After the panel, the chair edits the design input records so that every finding is closed. A finding is not done when it is written down; it is done when the records agree.
 
-**Write set:** the requirements, acs, interface_spec and architecture_description chapters and design_decisions in product `keel` that A names or that a finding touches; new acs and requirements where a rule, bound or field has none; the test data planning issue. Never A, the discussion, a change_request, or a record of another product. A record edit is SoR work and needs no change_request.
+**Write set:** the requirements, acs, interface_spec and architecture_description chapters and design_decisions in product `keel` that A names or that a finding touches; new acs and requirements where a rule, bound or field has none, the test data plan included. Never A, the discussion, a change_request, or a record of another product. A record edit is SoR work and needs no change_request.
 
 | fix kind | example | who decides |
 |---|---|---|
