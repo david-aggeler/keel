@@ -114,6 +114,18 @@ func TestOutputDocsStateOwnershipAndLimits(t *testing.T) {
 			}
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
+			switch decl := n.(type) {
+			case *ast.GenDecl:
+				for _, item := range decl.Specs {
+					if spec, ok := item.(*ast.TypeSpec); ok && spec.Name.Name == "Capture" {
+						docs["Capture"] = decl.Doc.Text()
+					}
+				}
+			case *ast.FuncDecl:
+				if decl.Recv == nil && decl.Name.Name == "NewCapture" {
+					docs["NewCapture"] = decl.Doc.Text()
+				}
+			}
 			spec, ok := n.(*ast.TypeSpec)
 			if !ok || spec.Name.Name != "Request" {
 				return true
@@ -136,6 +148,16 @@ func TestOutputDocsStateOwnershipAndLimits(t *testing.T) {
 	for _, phrase := range []string{"opt-in volume limit", "N bytes", "N+1", "non-positive"} {
 		if !strings.Contains(docs["MaxOutputBytes"], phrase) {
 			t.Errorf("MaxOutputBytes missing %q", phrase)
+		}
+	}
+	for name, phrases := range map[string][]string{
+		"Capture":    {"bounded output writer", "NewCapture", "zero value uses DefaultMaxOutputBytes"},
+		"NewCapture": {"first limit bytes", "non-positive limit", "DefaultMaxOutputBytes", "no unbounded mode", "Exactly limit bytes fit", "exceeds the limit", "ErrOutputLimitExceeded"},
+	} {
+		for _, phrase := range phrases {
+			if !strings.Contains(docs[name], phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
 		}
 	}
 }

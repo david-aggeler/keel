@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 )
@@ -51,7 +54,7 @@ func TestNonPositiveVolumeLimitAllowsLargeOutput(t *testing.T) {
 // DHF-TEST: keel/requirement-81, keel/ac-249, keel/ac-252, keel/ac-886, keel/ac-927, keel/ac-931
 func TestVolumeLimitCountsEveryStream(t *testing.T) {
 	for _, shape := range []string{"writers", "nil-logger", "nil-silent", "combined"} {
-		for _, size := range []int{6, 7} {
+		for _, size := range []int{6, 8} {
 			t.Run(fmt.Sprintf("%s/%d", shape, size), func(t *testing.T) {
 				var stdout, stderr, logs bytes.Buffer
 				req := procexec.Request{Program: "sh", Args: []string{"-c", fmt.Sprintf("printf '%s'", strings.Repeat("x", size))}, MaxOutputBytes: 6}
@@ -62,9 +65,18 @@ func TestVolumeLimitCountsEveryStream(t *testing.T) {
 					req.Logger = loggerWithTask(&logs)
 				}
 				if shape == "combined" {
-					req.Args = []string{"-c", "printf xxx; printf '" + strings.Repeat("y", size-3) + "' >&2"}
+					req.Args = []string{"-c", "printf '" + strings.Repeat("x", size/2) + "'; printf '" + strings.Repeat("y", size/2) + "' >&2"}
 				}
-				p, err := procexec.ProcessStart(context.Background(), req)
+				var cancels atomic.Int32
+				if size > 6 {
+					req.Args[1] += "; while :; do :; done"
+					req.Configure = func(cmd *exec.Cmd) {
+						cmd.Cancel = func() error { cancels.Add(1); return cmd.Process.Kill() }
+					}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				p, err := procexec.ProcessStart(ctx, req)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -81,6 +93,9 @@ func TestVolumeLimitCountsEveryStream(t *testing.T) {
 					}
 				} else if !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "6") || !strings.Contains(err.Error(), "MaxOutputBytes") {
 					t.Fatalf("overflow: Wait=%v", err)
+				}
+				if size > 6 && (cancels.Load() != 1 || r.ExitCode == 0 || ctx.Err() != nil) {
+					t.Fatalf("overflow did not kill through cancel before deadline: cancels=%d exit=%d context=%v", cancels.Load(), r.ExitCode, ctx.Err())
 				}
 				if stdout.Len()+stderr.Len() > 6 {
 					t.Fatalf("delivered more than six bytes")

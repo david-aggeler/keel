@@ -305,6 +305,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		stdout.streamMu = streamMu
 		stderr.streamMu = streamMu
 	}
+	// Request owns output routing even when Configure supplied command writers.
+	// Unobserved streams must remain on the null device.
+	cmd.Stdout, cmd.Stderr = nil, nil
 	if req.Stdout != nil || hasLogger || outputLimit != nil {
 		cmd.Stdout = stdout
 	}
