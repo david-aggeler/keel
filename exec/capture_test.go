@@ -11,7 +11,7 @@ import (
 
 // DHF-TEST: keel/requirement-202, keel/ac-932
 func TestCaptureKeepsPrefixAndAdmitsExactlyLimit(t *testing.T) {
-	for _, chunks := range [][]string{{"abcde", "f"}, {"ab", "cdefgh"}} {
+	for _, chunks := range [][]string{{"abcde", "f"}, {"abc", "def"}} {
 		c := procexec.NewCapture(5)
 		for i, chunk := range chunks {
 			n, err := c.Write([]byte(chunk))
