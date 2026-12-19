@@ -13,7 +13,7 @@ worktrees/
 # still gets them -- keel/requirement-157 replication copies the gitignored matches from
 # the primary checkout on bring-up. See .claude/README.md.
 #
-# The five negations below are the locally-authored skills. They are repo files under
+# The negations below are the locally-authored skills. They are repo files under
 # the change-control rule in CLAUDE.md, and a tracked file is never replicated, so they
 # cannot be shadowed by a copy. The list is maintained BY HAND: the real discriminator
 # is the x-openbrain-content-hash stamp in a skill's front matter, and a gitignore rule
@@ -24,6 +24,8 @@ worktrees/
 .claude/skills/*
 !.claude/skills/asd-ste100/
 !.claude/skills/build/
+!.claude/skills/council/
+!.claude/skills/design-review/
 !.claude/skills/merge/
 !.claude/skills/publish/
 # Agent projections are NOT tracked either, for the same reason as the skills above:

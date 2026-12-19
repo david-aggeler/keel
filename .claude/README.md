@@ -11,7 +11,7 @@ Skills, agents, and settings for coding agents working in this repo.
 | catalog-materialized | 23 | no — gitignored | gold, via `openbrain-client init-skills` |
 | locally authored | 4 | yes | this repo, under the CLAUDE.md change-control rule |
 
-The locally-authored set is `asd-ste100`, `build`, `merge`, `publish`. `decide` was
+The locally-authored set is `asd-ste100`, `build`, `council`, `design-review`, `merge`, `publish`. `decide` was
 adopted into gold on 2026-09-09 and moved to the materialized side.
 
 **Telling them apart:** the stamp is the test. A materialized skill carries
