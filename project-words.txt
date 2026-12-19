@@ -225,3 +225,5 @@ apikey
 glpat
 GORACE
 atexit
+memtest
+Inuse
