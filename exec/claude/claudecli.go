@@ -11,9 +11,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unsafe"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/exec/internal/retention"
 	logging "github.com/david-aggeler/keel/log"
 )
 
@@ -48,9 +50,10 @@ type Request struct {
 	// Bin is the claude binary to execute. Empty → "claude" (resolved via PATH).
 	// Tests point this at a stub.
 	Bin string
-	// MaxOutputBytes is the hard ceiling on combined captured stdout and stderr
-	// bytes for this run, passed through to keel/exec. A non-positive value uses
-	// [procexec.DefaultMaxOutputBytes]; no value disables the ceiling.
+	// MaxOutputBytes bounds output retained by this adapter: decoded events,
+	// raw bytes, and stderr share one budget. A non-positive value uses
+	// [procexec.DefaultMaxOutputBytes]. Overflow kills the child and returns
+	// ErrOutputLimitExceeded with no Result.
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
@@ -204,8 +207,9 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		}
 	}
 
-	var stderr bytes.Buffer
-	stdout := &claudeStreamWriter{logger: req.Logger}
+	budget := retention.New(req.MaxOutputBytes)
+	stderr := procexec.NewCapture(req.MaxOutputBytes)
+	stdout := &claudeStreamWriter{logger: req.Logger, budget: budget}
 	logger := req.Logger
 	if logsink.Absent(logger) {
 		// A library handed no sink stays silent: reaching for slog.Default()
@@ -214,13 +218,14 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		logger = logging.Discard()
 	}
 	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
-		Program:        bin,
-		Args:           args,
-		Dir:            req.Dir,
-		Env:            append(os.Environ(), req.Env...),
-		Stdout:         stdout,
-		Stderr:         &stderr,
-		MaxOutputBytes: req.MaxOutputBytes,
+		Program: bin,
+		Args:    args,
+		Dir:     req.Dir,
+		Env:     append(os.Environ(), req.Env...),
+		Stdout:  stdout,
+		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
+		// DHF-REQ: keel/requirement-81 (keel/ac-494)
+		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 	})
 	var runErr error
@@ -241,12 +246,14 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	// ceiling and nothing on Result records that truncation (keel/issue-160).
 	//
 	// DHF-REQ: keel/requirement-81
+	scanErr := stdout.Err()
+	runErr = budget.Verdict(runErr)
 	if errors.Is(runErr, procexec.ErrOutputLimitExceeded) {
 		return nil, fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s",
 			bin, runErr, bytes.TrimSpace(stderr.Bytes()))
 	}
 
-	if err := stdout.Err(); err != nil {
+	if err := scanErr; err != nil {
 		return nil, fmt.Errorf("keel/exec/claude: read stdout: %w — stderr: %s", err, bytes.TrimSpace(stderr.Bytes()))
 	}
 
@@ -264,10 +271,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		return nil, fmt.Errorf("keel/exec/claude: empty stdout from %s", bin)
 	}
 
-	var ev resultEvent
-	if err := json.Unmarshal(out, &ev); err != nil {
-		return nil, fmt.Errorf("keel/exec/claude: parse result JSON: %w — first 200 bytes: %q", err, truncateBytes(out, 200))
-	}
+	ev := stdout.result
 
 	res := &Result{
 		Text:       ev.Result,
@@ -276,7 +280,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		DurationMS: ev.DurationMS,
 		CostUSD:    ev.CostUSD,
 		Usage:      ev.Usage,
-		Raw:        json.RawMessage(append([]byte(nil), out...)),
+		Raw:        json.RawMessage(out),
 		Denials:    ev.PermissionDenials,
 		ExitCode:   exitCode,
 		Events:     stdout.Events(),
@@ -426,11 +430,16 @@ func Version(ctx context.Context, bin string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var out bytes.Buffer
+	// Version output shares a 64 KiB budget across stdout and stderr.
+	// DHF-REQ: keel/requirement-204
+	const versionLimit = 64 * 1024
+	budget := retention.New(versionLimit)
+	out, stderr := procexec.NewCapture(versionLimit), procexec.NewCapture(versionLimit)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
-		Stdout:  &out,
+		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
+		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
 	})
 	if err != nil {
@@ -450,44 +459,34 @@ func truncateBytes(b []byte, n int) string {
 }
 
 type claudeStreamWriter struct {
-	logger    processLogger
-	buf       []byte
-	resultRaw []byte
-	events    []Event
-	limit     procexec.LimitState
-	err       error
+	logger      processLogger
+	lines       retention.Lines
+	budget      *retention.Budget
+	result      resultEvent
+	resultBytes int
+	resultRaw   []byte
+	events      []Event
+	limit       procexec.LimitState
+	err         error
 }
 
 func (w *claudeStreamWriter) Write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err
 	}
-	w.buf = append(w.buf, p...)
-	const maxLine = 4 * 1024 * 1024
-	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
-			if len(w.buf) > maxLine {
-				w.err = fmt.Errorf("line too long")
-				return 0, w.err
-			}
-			return len(p), nil
-		}
-		line := w.buf[:i]
-		w.consumeLine(line)
-		w.buf = w.buf[i+1:]
+	if w.budget == nil {
+		w.budget = retention.New(0)
 	}
+	n, err := w.lines.Write(w.budget, p, fmt.Errorf("line too long"), w.consumeLine)
+	w.err = err
+	return n, err
 }
 
 func (w *claudeStreamWriter) Err() error {
-	if w.err != nil {
-		return w.err
+	if w.err == nil && w.budget != nil {
+		w.err = w.lines.Flush(w.budget, w.consumeLine)
 	}
-	if len(w.buf) > 0 {
-		w.consumeLine(w.buf)
-		w.buf = nil
-	}
-	return nil
+	return w.err
 }
 
 // Limit returns the last usage-limit state the stream reported, or the zero
@@ -499,27 +498,40 @@ func (w *claudeStreamWriter) Limit() procexec.LimitState {
 }
 
 func (w *claudeStreamWriter) ResultRaw() []byte {
-	return append([]byte(nil), w.resultRaw...)
+	return w.resultRaw
 }
 
 // Events returns every decoded event in arrival order. The whole stream is
 // retained, not the terminal event alone, so a caller can inspect what happened
 // without re-parsing stdout (keel/requirement-134).
 func (w *claudeStreamWriter) Events() []Event {
-	return append([]Event(nil), w.events...)
+	return w.events
 }
 
-func (w *claudeStreamWriter) consumeLine(line []byte) {
+// DHF-REQ: keel/requirement-204
+func (w *claudeStreamWriter) consumeLine(line []byte) error {
+	if w.budget == nil {
+		w.budget = retention.New(0)
+	}
 	line = bytes.TrimSpace(line)
 	if len(line) == 0 {
-		return
+		return nil
 	}
 	var ev map[string]any
 	if err := json.Unmarshal(line, &ev); err != nil {
-		return
+		return nil
 	}
 	eventType := stringValue(ev["type"])
-	w.events = append(w.events, Event{Type: eventType, Raw: append([]byte(nil), line...)})
+	if err := w.budget.Reserve(len(line) + len(eventType)); err != nil {
+		return err
+	}
+	raw := make([]byte, len(line))
+	copy(raw, line)
+	var err error
+	w.events, err = retention.Append(w.budget, w.events, Event{Type: eventType, Raw: raw})
+	if err != nil {
+		return err
+	}
 	// Last-wins: the limit state is a running measurement, so the newest
 	// reading is the one a caller acts on.
 	// DHF-REQ: keel/requirement-161
@@ -527,8 +539,23 @@ func (w *claudeStreamWriter) consumeLine(line []byte) {
 		w.limit = state
 	}
 	if eventType == "result" {
-		w.resultRaw = append(w.resultRaw[:0], line...)
-		return
+		var result resultEvent
+		if err := json.Unmarshal(line, &result); err != nil {
+			return err
+		}
+		// Strings and denial raw inputs are separate decoded allocations. The
+		// public Raw and Final alias the already-accounted event bytes.
+		size := len(result.Type) + len(result.Result)
+		for _, d := range result.PermissionDenials {
+			size += len(d.ToolName) + len(d.ToolUseID) + len(d.ToolInput)
+		}
+		size += cap(result.PermissionDenials) * int(unsafe.Sizeof(Denial{}))
+		if err := w.budget.Reserve(size); err != nil {
+			return err
+		}
+		w.budget.Release(w.resultBytes)
+		w.resultBytes, w.result, w.resultRaw = size, result, raw
+		return nil
 	}
 	if detail := claudeProgressDetail(ev); detail != "" {
 		log := w.logger
@@ -544,6 +571,7 @@ func (w *claudeStreamWriter) consumeLine(line []byte) {
 			"detail", detail,
 		)
 	}
+	return nil
 }
 
 // claudeProgressDetail curates one log-ready progress line out of a claude

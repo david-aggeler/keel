@@ -13,6 +13,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/exec/internal/retention"
 	logging "github.com/david-aggeler/keel/log"
 )
 
@@ -78,9 +79,10 @@ type Request struct {
 	// ExtraArgs are caller passthrough flags (sandbox/approvals), placed
 	// before the prompt positional arg.
 	ExtraArgs []string
-	// MaxOutputBytes is the hard ceiling on combined captured stdout and stderr
-	// bytes for this run, passed through to keel/exec. A non-positive value uses
-	// [procexec.DefaultMaxOutputBytes]; no value disables the ceiling.
+	// MaxOutputBytes bounds output retained by this adapter: decoded events,
+	// every raw copy (Result.Raw and Event.Raw), and stderr share one budget.
+	// A non-positive value uses [procexec.DefaultMaxOutputBytes]. Overflow kills
+	// the child and returns ErrOutputLimitExceeded with no Result.
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
@@ -151,8 +153,10 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	}
 	defer devNull.Close()
 
+	budget := retention.New(req.MaxOutputBytes)
+	stderr := procexec.NewCapture(req.MaxOutputBytes)
 	res := &Result{}
-	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger}
+	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger, budget: budget}
 
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
@@ -161,10 +165,12 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		// Layer caller-supplied assignments on top of the inherited environment;
 		// exec uses the last value for a duplicate key, so appending lets Env
 		// override an inherited TMPDIR (openbrain/requirement-181).
-		Env:            append(os.Environ(), req.Env...),
-		Stdin:          devNull,
-		Stdout:         stdout,
-		MaxOutputBytes: req.MaxOutputBytes,
+		Env:    append(os.Environ(), req.Env...),
+		Stdin:  devNull,
+		Stdout: stdout,
+		Stderr: &retention.CaptureWriter{Budget: budget, Capture: stderr},
+		// DHF-REQ: keel/requirement-81 (keel/ac-494)
+		MaxOutputBytes: budget.Limit(),
 		Logger:         req.Logger,
 		// Put the child in its own process group so a cancel/timeout kill reaches
 		// codex's whole subprocess tree, not just the direct child.
@@ -191,18 +197,19 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	// reads-as-success misuse this guard exists to stop (keel/issue-160).
 	//
 	// DHF-REQ: keel/requirement-81
+	waitErr = budget.Verdict(waitErr)
 	if errors.Is(waitErr, procexec.ErrOutputLimitExceeded) {
 		return nil, fmt.Errorf("keel/exec/codex: %s: %w — stderr: %s",
-			bin, waitErr, strings.TrimSpace(processResult.Stderr))
+			bin, waitErr, strings.TrimSpace(stderr.String()))
 	}
 
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return res, fmt.Errorf("keel/exec/codex: %s: %w — stderr: %s",
-			bin, ctxErr, strings.TrimSpace(processResult.Stderr))
+			bin, ctxErr, strings.TrimSpace(stderr.String()))
 	}
 	if scanErr != nil {
 		return res, fmt.Errorf("keel/exec/codex: read stdout: %w — stderr: %s",
-			scanErr, strings.TrimSpace(processResult.Stderr))
+			scanErr, strings.TrimSpace(stderr.String()))
 	}
 	// The success-or-failure decision belongs to keel/exec, not here: this
 	// adapter only supplies codex's per-CLI facts and reports the verdict.
@@ -212,7 +219,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	// DHF-REQ: keel/requirement-134
 	if outcome := procexec.DecideCLIOutcome(res.ExitCode, terminalEventFailed(res.Final), 0); outcome.Failed {
 		err := attributeQuota(fmt.Errorf("keel/exec/codex: %s %s — stderr: %s",
-			bin, outcome.Reason, strings.TrimSpace(processResult.Stderr)), res.Limit)
+			bin, outcome.Reason, strings.TrimSpace(stderr.String())), res.Limit)
 		if len(res.Events) == 0 {
 			return nil, err
 		}
@@ -224,7 +231,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 	// contract. Reporting it keeps it from passing silently.
 	if waitErr != nil {
 		err := fmt.Errorf("keel/exec/codex: %s wait: %w — stderr: %s",
-			bin, waitErr, strings.TrimSpace(processResult.Stderr))
+			bin, waitErr, strings.TrimSpace(stderr.String()))
 		if len(res.Events) == 0 {
 			return nil, err
 		}
@@ -359,7 +366,8 @@ type eventStreamWriter struct {
 	res     *Result
 	onEvent func(Event)
 	logger  processLogger
-	buf     []byte
+	lines   retention.Lines
+	budget  *retention.Budget
 	err     error
 }
 
@@ -367,44 +375,49 @@ func (w *eventStreamWriter) Write(p []byte) (int, error) {
 	if w.err != nil {
 		return 0, w.err
 	}
-	w.buf = append(w.buf, p...)
-	const maxLine = 4 * 1024 * 1024
-	for {
-		i := bytes.IndexByte(w.buf, '\n')
-		if i < 0 {
-			if len(w.buf) > maxLine {
-				w.err = bufio.ErrTooLong
-				return 0, w.err
-			}
-			return len(p), nil
-		}
-		line := w.buf[:i]
-		w.consumeLine(line)
-		w.buf = w.buf[i+1:]
+	if w.budget == nil {
+		w.budget = retention.New(0)
 	}
+	n, err := w.lines.Write(w.budget, p, bufio.ErrTooLong, w.consumeLine)
+	w.err = err
+	return n, err
 }
 
 func (w *eventStreamWriter) Err() error {
-	if w.err != nil {
-		return w.err
+	if w.err == nil && w.budget != nil {
+		w.err = w.lines.Flush(w.budget, w.consumeLine)
 	}
-	if len(w.buf) > 0 {
-		w.consumeLine(w.buf)
-		w.buf = nil
-	}
-	return nil
+	return w.err
 }
 
-func (w *eventStreamWriter) consumeLine(line []byte) {
-	w.res.Raw = append(w.res.Raw, line...)
-	w.res.Raw = append(w.res.Raw, '\n')
+// DHF-REQ: keel/requirement-204
+func (w *eventStreamWriter) consumeLine(line []byte) error {
+	var err error
+	w.res.Raw, err = retention.Append(w.budget, w.res.Raw, line...)
+	if err != nil {
+		return err
+	}
+	w.res.Raw, err = retention.Append(w.budget, w.res.Raw, '\n')
+	if err != nil {
+		return err
+	}
 	if len(bytes.TrimSpace(line)) == 0 {
-		return
+		return nil
 	}
 
-	ev := Event{Type: decodeEventType(line), Raw: append([]byte(nil), line...)}
+	eventType := decodeEventType(line)
+	if err := w.budget.Reserve(len(line) + len(eventType)); err != nil {
+		return err
+	}
+	raw := make([]byte, len(line))
+	copy(raw, line)
+	ev := Event{Type: eventType, Raw: raw}
 	if ev.Type == "thread.started" && w.res.ThreadID == "" {
-		w.res.ThreadID = decodeThreadID(line)
+		id := decodeThreadID(line)
+		if err := w.budget.Reserve(len(id)); err != nil {
+			return err
+		}
+		w.res.ThreadID = id
 	}
 	// Last-wins: the limit state is a running measurement, so the newest
 	// reading is the one a caller acts on.
@@ -415,10 +428,14 @@ func (w *eventStreamWriter) consumeLine(line []byte) {
 	if ev.Type != "result" {
 		w.logProgress(ev, line)
 	}
+	w.res.Events, err = retention.Append(w.budget, w.res.Events, ev)
+	if err != nil {
+		return err
+	}
 	if w.onEvent != nil {
 		w.onEvent(ev)
 	}
-	w.res.Events = append(w.res.Events, ev)
+	return nil
 }
 
 func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
@@ -559,11 +576,16 @@ func Version(ctx context.Context, bin string) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	var out bytes.Buffer
+	// Version output shares a 64 KiB budget across stdout and stderr.
+	// DHF-REQ: keel/requirement-204
+	const versionLimit = 64 * 1024
+	budget := retention.New(versionLimit)
+	out, stderr := procexec.NewCapture(versionLimit), procexec.NewCapture(versionLimit)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
-		Stdout:  &out,
+		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
+		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
 	})
 	if err != nil {
