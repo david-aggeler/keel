@@ -25,7 +25,7 @@ var defaultRules = []compiledRule{
 		return "://" + user + ":***@"
 	}},
 	{id: "token-userinfo", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
-	{id: "password", trigger: "password=", re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "=***" }},
-	{id: "token", trigger: "token=", re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "password", trigger: "password=", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "=***" }},
+	{id: "token", trigger: "token=", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "bearer", trigger: "bearer", re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
 }

@@ -10,6 +10,41 @@ import (
 	"github.com/david-aggeler/keel/redact"
 )
 
+type closeSpy struct {
+	bytes.Buffer
+	closes int
+}
+
+func (w *closeSpy) Close() error {
+	w.closes++
+	return nil
+}
+
+// DHF-TEST: keel/requirement-206, keel/ac-945
+func TestWriterCloseLeavesDestinationOpen(t *testing.T) {
+	dst := &closeSpy{}
+	var destination io.WriteCloser = dst
+	w := redact.Default().NewWriter(destination)
+	const input = "partial Bearer synthetic"
+	if n, err := w.Write([]byte(input)); n != len(input) || err != nil {
+		t.Fatalf("Write = %d, %v", n, err)
+	}
+	if dst.Len() != 0 {
+		t.Fatal("unfinished line forwarded before Close")
+	}
+	for range 2 {
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if got := dst.String(); got != "partial Bearer [REDACTED]" {
+			t.Fatalf("Close output = %q", got)
+		}
+		if dst.closes != 0 {
+			t.Fatalf("destination Close calls = %d", dst.closes)
+		}
+	}
+}
+
 // DHF-TEST: keel/requirement-206, keel/ac-945
 func TestWriterEverySplitAndFinalLine(t *testing.T) {
 	input := "first\nBearer synthetic.token\npartial Bearer synthetic"
@@ -164,5 +199,26 @@ func TestConsumerRuleAcrossAPIsAndBuilderSnapshot(t *testing.T) {
 	}
 	if dst.String() != want {
 		t.Fatalf("writer = %q", dst.String())
+	}
+}
+
+// DHF-TEST: keel/requirement-206, keel/ac-945
+func TestConsumerTriggerKeepsASCIIFolding(t *testing.T) {
+	e, err := redact.NewBuilder().AddRule(redact.Rule{
+		ID: "custom", Pattern: `(?i)key=([a-z]+)`, Trigger: "key=",
+	}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ input, want string }{
+		{"KEY=synthetic", "KEY=[REDACTED:custom]"},
+		{"Key=synthetic", "Key=synthetic"},
+	} {
+		if got := e.RedactString(tc.input); got != tc.want {
+			t.Fatalf("string %q = %q, want %q", tc.input, got, tc.want)
+		}
+		if got := e.Append(nil, []byte(tc.input)); string(got) != tc.want {
+			t.Fatalf("append %q = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }

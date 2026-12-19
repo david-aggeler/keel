@@ -24,7 +24,7 @@ func TestDefaultRuleTriggerCoverage(t *testing.T) {
 			t.Fatalf("rule %s has no trigger", r.id)
 		}
 		for _, line := range strings.Split(string(b), "\n")[2:] {
-			if r.re.ReplaceAllStringFunc(line, r.replacement) != line && !containsFold(line, r.trigger) {
+			if r.re.ReplaceAllStringFunc(line, r.replacement) != line && !containsFold(line, r.trigger, r.unicodeFold) {
 				t.Errorf("rule %s skipped a corpus secret", r.id)
 			}
 		}

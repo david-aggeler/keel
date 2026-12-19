@@ -77,6 +77,7 @@ type compiledRule struct {
 	re          *regexp.Regexp
 	replacement func(string) string
 	capture     bool
+	unicodeFold bool
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -100,7 +101,7 @@ func (e *Engine) effective() *Engine {
 func (e *Engine) Append(dst, src []byte) []byte {
 	e = e.effective()
 	for _, r := range e.rules {
-		if containsFold(src, r.trigger) {
+		if containsFold(src, r.trigger, r.unicodeFold) {
 			return append(dst, e.RedactString(string(src))...)
 		}
 	}
@@ -128,7 +129,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 	}
 	mapped := append([]int(nil), offsets...)
 	for _, r := range e.rules {
-		if !containsFold(s, r.trigger) {
+		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
 		}
 		if !r.capture {
@@ -151,13 +152,27 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 	return s, mapped
 }
 
-func containsFold[T ~string | ~[]byte](s T, trigger string) bool {
+func containsFold[T ~string | ~[]byte](s T, trigger string, unicodeFold bool) bool {
 	for i := 0; i+len(trigger) <= len(s); i++ {
-		if lower(s[i]) != trigger[0] {
+		if lower(s[i]) != trigger[0] && !(unicodeFold && s[i] >= 0x80) {
 			continue
 		}
-		j := 1
-		for j < len(trigger) && lower(s[i+j]) == trigger[j] {
+		j, pos := 0, i
+	match:
+		for j < len(trigger) && pos < len(s) {
+			switch {
+			case lower(s[pos]) == trigger[j]:
+				pos++
+			// Long s and Kelvin sign are the only non-ASCII runes in
+			// Unicode simple-fold cycles containing ASCII letters. Default
+			// (?i) regexps accept them; consumer triggers stay ASCII-only.
+			case unicodeFold && trigger[j] == 's' && pos+1 < len(s) && s[pos] == 0xc5 && s[pos+1] == 0xbf:
+				pos += 2
+			case unicodeFold && trigger[j] == 'k' && pos+2 < len(s) && s[pos] == 0xe2 && s[pos+1] == 0x84 && s[pos+2] == 0xaa:
+				pos += 3
+			default:
+				break match
+			}
 			j++
 		}
 		if j == len(trigger) {
