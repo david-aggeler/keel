@@ -705,17 +705,17 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 // attribute contract. Consumers cannot construct this internal value.
 // DHF-REQ: keel/requirement-206
 func lineRecordValue(logger processLogger, data string) any {
+	var handler slog.Handler
 	switch l := logger.(type) {
 	case *logging.Logger:
-		return redacted.Seal(data)
+		handler = l.Slog().Handler()
 	case *slog.Logger:
-		if _, ok := l.Handler().(redacted.Handler); ok {
-			return redacted.Seal(data)
-		}
-		return data
-	default:
-		return data
+		handler = l.Handler()
 	}
+	if _, ok := handler.(redacted.Handler); ok {
+		return redacted.Seal(data)
+	}
+	return data
 }
 
 func lineRecordEnabled(logger processLogger, level slog.Level) bool {

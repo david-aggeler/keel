@@ -97,13 +97,25 @@ func (c *stringDataCapture) WithGroup(string) slog.Handler      { return c }
 
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecCustomHandlersReceiveStringData(t *testing.T) {
-	for _, kind := range []string{"slog", "keel", "keel-slog", "keel-slog-derived"} {
+	for _, kind := range []string{"slog", "keel", "keel-slog", "keel-slog-derived", "keel-zero", "keel-zero-with", "keel-zero-group"} {
 		t.Run(kind, func(t *testing.T) {
 			capture := &stringDataCapture{data: make(map[string][]slog.Value)}
 			logger := slog.New(capture)
 			var request procexec.Request
 			if kind == "slog" {
 				request.Logger = logger
+			} else if strings.HasPrefix(kind, "keel-zero") {
+				previous := slog.Default()
+				slog.SetDefault(logger)
+				t.Cleanup(func() { slog.SetDefault(previous) })
+				keel := &logging.Logger{}
+				switch kind {
+				case "keel-zero-with":
+					keel = keel.With("caller", "test")
+				case "keel-zero-group":
+					keel = keel.WithGroup("child")
+				}
+				request.Logger = keel
 			} else {
 				keel, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 				if err != nil {
