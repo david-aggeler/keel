@@ -159,18 +159,28 @@ func TestConsumeLineEdges(t *testing.T) {
 	logger, cap := testLogger("t")
 	w := &claudeStreamWriter{logger: logger}
 
-	w.consumeLine([]byte("   "))          // blank: ignored
-	w.consumeLine([]byte("not-json"))     // unparseable: ignored
-	w.consumeLine([]byte(`{"type":"x"}`)) // no detail: no record
+	if err := w.consumeLine([]byte("   ")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.consumeLine([]byte("not-json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.consumeLine([]byte(`{"type":"x"}`)); err != nil {
+		t.Fatal(err)
+	}
 
-	w.consumeLine([]byte(`{"type":"result","result":"done"}`))
+	if err := w.consumeLine([]byte(`{"type":"result","result":"done"}`)); err != nil {
+		t.Fatal(err)
+	}
 	if string(w.ResultRaw()) != `{"type":"result","result":"done"}` {
 		t.Errorf("result line not captured: %q", w.ResultRaw())
 	}
 
 	// nil logger path falls back to slog.Default without panicking.
 	w2 := &claudeStreamWriter{}
-	w2.consumeLine([]byte(`{"type":"assistant","text":"hi"}`))
+	if err := w2.consumeLine([]byte(`{"type":"assistant","text":"hi"}`)); err != nil {
+		t.Fatal(err)
+	}
 
 	if n := len(cap.AllJSON()); n != 0 {
 		t.Errorf("edge lines should produce no progress records, got %d", n)
