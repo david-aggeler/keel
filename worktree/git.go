@@ -39,11 +39,16 @@ func (m *Manager) run(ctx context.Context, op, dir string, args ...string) (stri
 
 // runAt is run with the severity keel/exec gives a non-zero exit; nil means
 // Error.
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func (m *Manager) runAt(ctx context.Context, op, dir string, failureLevel slog.Leveler, args ...string) (string, error) {
 	if dir == "" {
 		dir = m.repoRoot
 	}
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stderr := procexec.NewCapture(1024 * 1024)
 	req := procexec.Request{
+		Stdout:       stdout,
+		Stderr:       stderr,
 		Program:      m.gitBin,
 		Args:         args,
 		Dir:          dir,
@@ -63,13 +68,13 @@ func (m *Manager) runAt(ctx context.Context, op, dir string, failureLevel slog.L
 	}
 	res, waitErr := proc.Wait()
 	if waitErr != nil || res.ExitCode != 0 {
-		msg := strings.TrimSpace(res.Stderr)
+		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
-			msg = strings.TrimSpace(res.Stdout)
+			msg = strings.TrimSpace(stdout.String())
 		}
-		return res.Stdout, wrapError(op, CodeGit, dir, waitErr, "git %s: exit %d: %s", strings.Join(args, " "), res.ExitCode, msg)
+		return stdout.String(), wrapError(op, CodeGit, dir, waitErr, "git %s: exit %d: %s", strings.Join(args, " "), res.ExitCode, msg)
 	}
-	return res.Stdout, nil
+	return stdout.String(), nil
 }
 
 // runQuiet is run for a command whose failure is itself the answer (a ref that

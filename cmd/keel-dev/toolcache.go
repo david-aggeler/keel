@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -199,6 +200,8 @@ func installGoToolIntoCache(ctx context.Context, logger *slog.Logger, pin toolPi
 
 	logger.Info("installing pinned gate tool", "tool", pin.name, "version", pin.install.version, "package", pin.install.pkg, "cache", dir)
 	lines := newLineLogWriter(logger, "tool-install:"+pin.name, "stdout")
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
 		Program: "go",
 		Args:    []string{"install", spec},
@@ -206,12 +209,11 @@ func installGoToolIntoCache(ctx context.Context, logger *slog.Logger, pin toolPi
 		// caller's module or go.work cannot change what lands in the cache.
 		Dir: os.TempDir(),
 		Env: goInstallEnv(staging),
-		// The tee routes the install output through keel/log line by line; the
-		// capture is also needed because the failure message below quotes it, so
-		// this call site states the both-paths intent (keel/requirement-150).
-		Stdout:         lines,
-		Logger:         logger,
-		CaptureWithTee: true,
+		// DHF-REQ: keel/requirement-205 (keel/ac-940)
+		// Stream progress and retain separate bounded streams for error text.
+		Stdout: io.MultiWriter(lines, stdout),
+		Stderr: stderr,
+		Logger: logger,
 	})
 	if startErr != nil {
 		return fmt.Errorf("keel-dev: installing gate tool %q at version %s failed to start (%s): %w", pin.name, pin.install.version, command, startErr)
@@ -224,7 +226,7 @@ func installGoToolIntoCache(ctx context.Context, logger *slog.Logger, pin toolPi
 			reason = waitErr.Error()
 		}
 		return fmt.Errorf("keel-dev: installing gate tool %q at version %s failed (%s): %s\n%s",
-			pin.name, pin.install.version, command, reason, strings.TrimSpace(res.Stdout+res.Stderr))
+			pin.name, pin.install.version, command, reason, strings.TrimSpace(stdout.String()+stderr.String()))
 	}
 
 	built := filepath.Join(staging, pin.name)

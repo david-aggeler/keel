@@ -250,6 +250,7 @@ func consoleForSharedMode(mode cli.Mode) logging.Console {
 }
 
 // DHF-REQ: keel/requirement-26
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error {
 	logger.Header("keel-demo showcase", versionString())
 	logger.Section("presentation surfaces")
@@ -260,7 +261,11 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	})
 	logger.Event("demo_step", "starting demo step", "mode", mode)
 
+	stdout := procexec.NewCapture(1024 * 1024)
+	stderr := procexec.NewCapture(1024 * 1024)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:        stdout,
+		Stderr:        stderr,
 		Program:       "sh",
 		Args:          []string{"-c", "printf 'child stdout line\\n'; printf 'child stderr line\\n' >&2", "demo-secret-token"},
 		Logger:        logger,
@@ -269,13 +274,13 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	if err != nil {
 		return err
 	}
-	result, waitErr := proc.Wait()
+	_, waitErr := proc.Wait()
 	if waitErr != nil {
 		return waitErr
 	}
 	logger.Event("demo_success", "subprocess completed",
-		"stdout_bytes", len(result.Stdout),
-		"stderr_bytes", len(result.Stderr),
+		"stdout_bytes", stdout.Len(),
+		"stderr_bytes", stderr.Len(),
 	)
 	logger.Emit("demo_metric",
 		slog.String("mode", mode),

@@ -27,8 +27,8 @@ type step struct {
 	name    string
 	program string
 	args    []string
-	// maxOutputBytes, when positive, overrides keel/exec's default captured
-	// stdout+stderr ceiling for this subprocess.
+	// maxOutputBytes, when positive, sets the combined output volume limit
+	// and the stdout capture limit; captures otherwise use DefaultMaxOutputBytes.
 	maxOutputBytes int
 	// stdoutFails, when set and returning a non-empty message for the captured
 	// stdout, turns a zero-exit run into a failure carrying that message.
@@ -374,8 +374,12 @@ func commandInventoryFromTree(tree *cli.CommandSpec) []commandInventoryItem {
 	return inventory
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func commandInventoryFromGoRun(ctx context.Context, logger *slog.Logger, dir, pkg string) ([]commandInventoryItem, error) {
+	stdout := procexec.NewCapture(1024 * 1024)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:         stdout,
+		Stderr:         io.Discard,
 		Program:        "go",
 		Args:           []string{"run", pkg, "--help-json"},
 		Dir:            dir,
@@ -393,7 +397,7 @@ func commandInventoryFromGoRun(ctx context.Context, logger *slog.Logger, dir, pk
 		return nil, fmt.Errorf("go run %s --help-json exited %d", pkg, res.ExitCode)
 	}
 	var inventory []commandInventoryItem
-	if err := json.Unmarshal([]byte(res.Stdout), &inventory); err != nil {
+	if err := json.Unmarshal([]byte(stdout.String()), &inventory); err != nil {
 		return nil, fmt.Errorf("parse --help-json: %w", err)
 	}
 	return inventory, nil
@@ -601,8 +605,12 @@ func trackedFilesWithExt(ctx context.Context, logger *slog.Logger, dir string, e
 // language (sbom-convergence) walk the raw list.
 //
 // DHF-REQ: keel/requirement-85
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func listTrackedFiles(ctx context.Context, logger *slog.Logger, dir string) ([]string, error) {
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  io.Discard,
 		Program: "git",
 		Args:    []string{"ls-files", "-z"},
 		Dir:     dir,
@@ -618,7 +626,7 @@ func listTrackedFiles(ctx context.Context, logger *slog.Logger, dir string) ([]s
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("keel-dev: list git-tracked files: git ls-files exited %d", res.ExitCode)
 	}
-	parts := strings.Split(res.Stdout, "\x00")
+	parts := strings.Split(stdout.String(), "\x00")
 	files := make([]string, 0, len(parts)-1)
 	for _, file := range parts {
 		if file != "" {
@@ -798,6 +806,7 @@ func gateFailureHint(logFile string, startLine int) string {
 // keel/log at debug), except where the step inspects stdout itself.
 //
 // DHF-REQ: keel/requirement-11
+// DHF-REQ: keel/requirement-205 (keel/ac-942)
 func runStep(ctx context.Context, logger *slog.Logger, dir string, s step) error {
 	started := time.Now()
 
@@ -831,6 +840,7 @@ func runStep(ctx context.Context, logger *slog.Logger, dir string, s step) error
 
 	req := procexec.Request{
 		Program:        program,
+		Stderr:         io.Discard,
 		Args:           s.args,
 		Dir:            dir,
 		Logger:         logger,
@@ -850,10 +860,14 @@ func runStep(ctx context.Context, logger *slog.Logger, dir string, s step) error
 	// Child output travels through keel/log, never as a raw terminal stream
 	// (keel/ac-35, keel/issue-2): line-wise records for live progress, except
 	// where the step inspects stdout itself.
-	var capture *strings.Builder
+	var capture *procexec.Capture
 	var lines *lineLogWriter
 	if s.stdoutFails != nil {
-		capture = &strings.Builder{}
+		limit := s.maxOutputBytes
+		if limit <= 0 {
+			limit = procexec.DefaultMaxOutputBytes
+		}
+		capture = procexec.NewCapture(limit)
 		req.Stdout = capture
 	} else {
 		lines = newLineLogWriter(logger, s.name, "stdout")
@@ -1129,11 +1143,15 @@ func runLogCoreDependencyQuarantine(ctx context.Context, logger *slog.Logger, di
 	return nil
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func runCoreDependencyQuarantine(ctx context.Context, logger *slog.Logger, dir, pkg string) error {
 	if _, err := os.Stat(filepath.Join(dir, strings.TrimPrefix(pkg, "./"))); os.IsNotExist(err) {
 		return nil
 	}
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  io.Discard,
 		Program: "go",
 		Args:    []string{"list", "-deps", pkg},
 		Dir:     dir,
@@ -1142,11 +1160,11 @@ func runCoreDependencyQuarantine(ctx context.Context, logger *slog.Logger, dir, 
 	if err != nil {
 		return err
 	}
-	res, waitErr := proc.Wait()
+	_, waitErr := proc.Wait()
 	if waitErr != nil {
 		return waitErr
 	}
-	for _, dep := range strings.Split(res.Stdout, "\n") {
+	for _, dep := range strings.Split(stdout.String(), "\n") {
 		dep = strings.TrimSpace(dep)
 		if dep == "" || dep == modulePath || strings.HasPrefix(dep, modulePath+"/") {
 			continue
@@ -1179,6 +1197,8 @@ func runModuleHygiene(ctx context.Context, logger *slog.Logger, dir string) erro
 		return err
 	}
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  io.Discard,
+		Stderr:  io.Discard,
 		Program: "go",
 		Args:    []string{"mod", "tidy"},
 		Dir:     scratch,
@@ -1231,8 +1251,12 @@ func runModuleZipCheck(ctx context.Context, logger *slog.Logger, dir string) err
 	return fmt.Errorf("keel-dev: module-zip failed: tracked tree cannot be packaged as a Go module zip:\n%s", strings.Join(offenders, "\n"))
 }
 
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func listTrackedModuleZipFiles(ctx context.Context, logger *slog.Logger, dir string) ([]zip.File, error) {
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  io.Discard,
 		Program: "git",
 		Args:    []string{"ls-files", "-z"},
 		Dir:     dir,
@@ -1249,7 +1273,7 @@ func listTrackedModuleZipFiles(ctx context.Context, logger *slog.Logger, dir str
 		return nil, fmt.Errorf("keel-dev: module-zip list tracked files: git ls-files exited %d", res.ExitCode)
 	}
 	var files []zip.File
-	for _, rel := range strings.Split(res.Stdout, "\x00") {
+	for _, rel := range strings.Split(stdout.String(), "\x00") {
 		if rel == "" {
 			continue
 		}

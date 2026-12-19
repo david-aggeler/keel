@@ -68,8 +68,13 @@ func (t toolPin) wantDesc() string {
 // their version to stderr and/or exit non-zero, and the version substring match
 // is the real signal. The probe runs the binary the gate will run — never a
 // same-named one from PATH.
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func probeVersion(ctx context.Context, logger *slog.Logger, t toolPin, path string) (string, error) {
+	stdout := procexec.NewCapture(1024 * 1024)
+	stderr := procexec.NewCapture(1024 * 1024)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  stderr,
 		Program: path,
 		Args:    t.versionArgs,
 		Logger:  logger,
@@ -77,9 +82,9 @@ func probeVersion(ctx context.Context, logger *slog.Logger, t toolPin, path stri
 	if err != nil {
 		return "", err
 	}
-	res, waitErr := proc.Wait()
+	_, waitErr := proc.Wait()
 	if waitErr != nil {
 		return "", waitErr
 	}
-	return res.Stdout + res.Stderr, nil
+	return stdout.String() + stderr.String(), nil
 }

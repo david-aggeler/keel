@@ -784,8 +784,10 @@ func (b *worktreeBinding) ensureWorktreesDir() error {
 // caller decides what it means — and keel/exec records it at Debug, not Error.
 //
 // DHF-REQ: keel/requirement-24
+// DHF-REQ: keel/requirement-205 (keel/ac-940)
 func gitProbe(ctx context.Context, logger *slog.Logger, dir string, args ...string) (string, int, error) {
-	request := procexec.Request{Program: "git", Args: args, Dir: dir, FailureLevel: slog.LevelDebug}
+	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	request := procexec.Request{Stdout: stdout, Stderr: io.Discard, Program: "git", Args: args, Dir: dir, FailureLevel: slog.LevelDebug}
 	if logger != nil {
 		request.Logger = logger
 	}
@@ -793,8 +795,11 @@ func gitProbe(ctx context.Context, logger *slog.Logger, dir string, args ...stri
 	if err != nil {
 		return "", -1, worktreeFailure("probe", worktree.CodeGit, "could not start git %s: %v", strings.Join(args, " "), err)
 	}
-	result, _ := process.Wait()
-	return result.Stdout, result.ExitCode, nil
+	result, waitErr := process.Wait()
+	if errors.Is(waitErr, procexec.ErrOutputLimitExceeded) {
+		return stdout.String(), result.ExitCode, waitErr
+	}
+	return stdout.String(), result.ExitCode, nil
 }
 
 // worktreeWorkItemKinds is keel's own work-item taxonomy. It lives here, in
