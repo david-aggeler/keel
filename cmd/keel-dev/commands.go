@@ -107,6 +107,7 @@ func commandTree() *cli.CommandSpec {
 			{Name: "verify", Use: "verify vX.Y.Z", Short: "Re-verify anonymous module fetch for an existing tag.", Positionals: []cli.PositionalSpec{{Name: "version", Min: 1, Max: 1}}, Handler: handleVerify},
 			declarePayload(testBridgeCommandSpec()),
 			vsixCommandSpec(),
+			testdataCommandSpec(),
 			declarePayload(worktreeCommandSpec()),
 		},
 	}
