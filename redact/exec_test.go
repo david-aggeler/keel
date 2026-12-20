@@ -3,7 +3,9 @@ package redact_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +16,83 @@ import (
 	"github.com/david-aggeler/keel/log/logtest"
 	"github.com/david-aggeler/keel/redact"
 )
+
+// DHF-TEST: keel/requirement-206, keel/ac-1031, keel/ac-946
+func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"html", "got <nil> && a->b", "got <nil> && a->b"},
+		{"secret", "got <nil> && a->b Bearer synthetic.token", "got <nil> && a->b Bearer [REDACTED]"},
+		{"escaping", "got <nil> && a->b \"quoted\" \\path\t日本語\u2028end", "got <nil> && a->b \"quoted\" \\path\t日本語\u2028end"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var console bytes.Buffer
+			logger, err := logging.New(logging.Config{
+				Console: logging.ConsoleJSON, Writer: &console,
+				ConsoleVerbosity: slog.LevelDebug, JSONLDir: t.TempDir(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := logger.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			var calls atomic.Int64
+			restore := redact.ObserveForTest(redact.Default(), func(s string) {
+				if s == tc.input || s == tc.want {
+					calls.Add(1)
+				}
+			})
+			defer restore()
+			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+				Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 7"},
+				Stdin: strings.NewReader(tc.input + "\n"),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := p.Wait(); err == nil {
+				t.Fatal("expected child failure")
+			}
+			if got := calls.Load(); got != 1 {
+				t.Fatalf("line engine invocations = %d, want 1", got)
+			}
+			logger.Info("ordinary string", "event_type", "ordinary", "data", tc.want)
+			file, err := os.ReadFile(logger.JSONLLogPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for sink, output := range map[string][]byte{"console": console.Bytes(), "jsonl": file} {
+				values := make(map[string][]json.RawMessage)
+				for _, line := range bytes.Split(bytes.TrimSpace(output), []byte{'\n'}) {
+					var record struct {
+						Event string          `json:"event_type"`
+						Data  json.RawMessage `json:"data"`
+					}
+					if err := json.Unmarshal(line, &record); err != nil {
+						t.Fatal(err)
+					}
+					values[record.Event] = append(values[record.Event], record.Data)
+				}
+				ordinary := values["ordinary"]
+				if len(ordinary) != 1 || !bytes.Contains(ordinary[0], []byte("got <nil> && a->b")) {
+					t.Fatalf("%s ordinary string encoding = %s", sink, ordinary)
+				}
+				var decoded string
+				if err := json.Unmarshal(ordinary[0], &decoded); err != nil || decoded != tc.want {
+					t.Fatalf("%s ordinary data = %q, %v", sink, decoded, err)
+				}
+				for _, event := range []string{"process_output", "process_output_tail"} {
+					got := values[event]
+					if len(got) != 1 || !bytes.Equal(got[0], ordinary[0]) {
+						t.Errorf("%s %s raw data = %s, want %s", sink, event, got, ordinary[0])
+					}
+				}
+			}
+		})
+	}
+}
 
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecRedactsEachObservedLineOnce(t *testing.T) {
