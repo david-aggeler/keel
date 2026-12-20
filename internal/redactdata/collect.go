@@ -125,12 +125,12 @@ func collectFile(ctx context.Context, path string, report *Report, lengths *[]in
 			if service != "keel-dev" && service != "keel-demo" && service != "keel-demo-dev" {
 				report.Foreign++
 			} else {
-				var message string
-				if err := json.Unmarshal(record["msg"], &message); err != nil {
+				var message *string
+				if err := json.Unmarshal(record["msg"], &message); err != nil || message == nil {
 					return fmt.Errorf("keel/internal/redactdata: %s:%d: missing string msg", path, line)
 				}
 				*lengths = append(*lengths, len(bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})))
-				shape := shapeOf(record, service, message, words)
+				shape := shapeOf(record, service, *message, words)
 				key, _ := json.Marshal(shape)
 				prior := shapes[string(key)]
 				shape.Count = prior.Count + 1

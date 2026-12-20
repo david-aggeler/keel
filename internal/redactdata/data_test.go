@@ -77,6 +77,48 @@ func TestPrivacyRejectsUnknownNumericFields(t *testing.T) {
 	}
 }
 
+// DHF-TEST: keel/requirement-216
+func TestPrivacyRejectsUnconsumedReviewerText(t *testing.T) {
+	for _, suffix := range []string{" 张三", "\u200b", "\t", " /", " 12345", "\r"} {
+		t.Run(fmt.Sprintf("%q", suffix), func(t *testing.T) {
+			lines := strings.Split(string(committedTemplates), "\n")
+			lines[2] += suffix
+			assertRejectedCopy(t, strings.Join(lines, "\n"), ":3:")
+		})
+	}
+	for _, header := range []string{
+		"Reviewed-by: agent:codex 2026-99-20 keel/change_request-346",
+		"Reviewed-by: agent:unknown 2026-12-20 keel/change_request-346",
+		"Reviewed-by: agent:codex 2026-12-20 keel/change_request-999",
+	} {
+		lines := strings.Split(string(committedTemplates), "\n")
+		lines[2] = header
+		assertRejectedCopy(t, strings.Join(lines, "\n"), ":3:")
+	}
+}
+
+// DHF-TEST: keel/requirement-216 (keel/ac-1004)
+func TestCollectRequiresStringMessage(t *testing.T) {
+	for _, value := range []string{"null", "42", "true", "{}", "[]", `""`} {
+		t.Run(value, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "a.jsonl")
+			input := "{\"service\":\"foreign\"}\n{\"service\":\"keel-dev\",\"msg\":" + value + "}\n"
+			if err := os.WriteFile(path, []byte(input), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report, err := Collect(context.Background(), dir)
+			if value == `""` {
+				if err != nil || report.Lengths.Count != 1 || len(report.Shapes) != 1 || report.Shapes[0].Message != "" {
+					t.Fatalf("empty string message: %+v, %v", report, err)
+				}
+			} else if err == nil || err.Error() != "keel/internal/redactdata: "+path+":2: missing string msg" {
+				t.Fatalf("wanted safe located message rejection, got %v", err)
+			}
+		})
+	}
+}
+
 func assertRejectedCopy(t *testing.T, data, diagnostic string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "templates.txt")
