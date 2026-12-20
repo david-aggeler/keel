@@ -2,15 +2,15 @@ Source: .logs/*.jsonl
 Regeneration command: keel-dev testdata redact-generate
 Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
 {
-  "files": 18,
-  "records": 6150,
+  "files": 20,
+  "records": 6937,
   "foreign": 4084,
   "lengths": {
-    "count": 2066,
+    "count": 2853,
     "median": 215,
-    "p95": 551,
-    "p99": 2292,
-    "maximum": 17077,
+    "p95": 460,
+    "p99": 2322,
+    "maximum": 17358,
     "over_64_kib": 0
   },
   "shapes": [
@@ -598,7 +598,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 5
+      "count": 16
     },
     {
       "service": "keel-dev",
@@ -787,7 +787,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 4
+      "count": 5
     },
     {
       "service": "keel-dev",
@@ -838,7 +838,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 1
+      "count": 2
     },
     {
       "service": "keel-dev",
@@ -861,7 +861,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 31
+      "count": 44
     },
     {
       "service": "keel-dev",
@@ -888,7 +888,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 27
+      "count": 28
     },
     {
       "service": "keel-dev",
@@ -1015,7 +1015,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 3
     },
     {
       "service": "keel-dev",
@@ -1092,7 +1092,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 12
+      "count": 14
     },
     {
       "service": "keel-dev",
@@ -1142,7 +1142,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 3
     },
     {
       "service": "keel-dev",
@@ -1196,7 +1196,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 10
+      "count": 15
     },
     {
       "service": "keel-dev",
@@ -1219,7 +1219,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 4
+      "count": 6
     },
     {
       "service": "keel-dev",
@@ -1238,7 +1238,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 3
     },
     {
       "service": "keel-dev",
@@ -1265,7 +1265,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 10
+      "count": 15
     },
     {
       "service": "keel-dev",
@@ -1284,7 +1284,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 31
+      "count": 44
     },
     {
       "service": "keel-dev",
@@ -1303,7 +1303,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 33
+      "count": 47
     },
     {
       "service": "keel-dev",
@@ -1411,7 +1411,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 8
+      "count": 9
     },
     {
       "service": "keel-dev",
@@ -1465,7 +1465,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 4
+      "count": 5
     },
     {
       "service": "keel-dev",
@@ -1484,7 +1484,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 3
     },
     {
       "service": "keel-dev",
@@ -1554,7 +1554,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 3
     },
     {
       "service": "keel-dev",
@@ -1605,7 +1605,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 4
+      "count": 6
     },
     {
       "service": "keel-dev",
@@ -1652,7 +1652,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 45
+      "count": 64
     },
     {
       "service": "keel-dev",
@@ -1687,7 +1687,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 22
+      "count": 34
     },
     {
       "service": "keel-dev",
@@ -1757,7 +1757,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 1
+      "count": 2
     },
     {
       "service": "keel-dev",
@@ -1788,7 +1788,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 1530
+      "count": 2186
     },
     {
       "service": "keel-dev",
@@ -1827,7 +1827,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 4
+      "count": 6
     },
     {
       "service": "keel-dev",
@@ -1862,7 +1862,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         }
       ],
-      "count": 47
+      "count": 67
     }
   ]
 }

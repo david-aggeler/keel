@@ -122,7 +122,7 @@ func collectFile(ctx context.Context, path string, report *Report, lengths *[]in
 			report.Records++
 			var service string
 			_ = json.Unmarshal(record["service"], &service)
-			if service != "keel-dev" && service != "keel-demo" {
+			if service != "keel-dev" && service != "keel-demo" && service != "keel-demo-dev" {
 				report.Foreign++
 			} else {
 				var message string

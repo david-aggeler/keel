@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,6 +157,29 @@ func TestPlantedCaseInventory(t *testing.T) {
 	span := cases["boundary/across_65536"].Spans[0]
 	if span.Start >= 65536 || span.End <= 65536 {
 		t.Fatal("secret does not cross byte 65536")
+	}
+	if err := cases["kind/error"].Attribute.(error); err.Error() != cases["kind/error"].Spans[0].Value {
+		t.Fatal("error does not contain its planted value")
+	}
+	if value := cases["kind/logvaluer"].Attribute.(slog.LogValuer).LogValue().String(); value != cases["kind/logvaluer"].Spans[0].Value {
+		t.Fatal("LogValuer does not resolve to its planted value")
+	}
+	if value := fmt.Sprint(cases["kind/render_error"].Attribute); !strings.Contains(value, "PANIC") {
+		t.Fatal("render-error fixture does not panic when rendered")
+	}
+}
+
+// DHF-TEST: keel/requirement-216 (keel/ac-1004)
+func TestCollectRecognizesExactFirstPartyServiceNames(t *testing.T) {
+	dir := t.TempDir()
+	input := "{\"service\":\"keel-demo-dev\",\"msg\":\"start\"}\n" +
+		"{\"service\":\"keel-dev-copy\",\"msg\":\"skip\"}\n"
+	if err := os.WriteFile(filepath.Join(dir, "a.jsonl"), []byte(input), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := Collect(context.Background(), dir)
+	if err != nil || report.Lengths.Count != 1 || report.Foreign != 1 || report.Shapes[0].Service != "keel-demo-dev" {
+		t.Fatalf("first-party services: %+v, %v", report, err)
 	}
 }
 

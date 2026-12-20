@@ -1,6 +1,6 @@
 files records foreign lengths count median p95 p99 maximum over_64_kib
 shapes service message attributes key kind string number object array bool null
-keel-dev keel-demo
+keel-dev keel-demo keel-demo-dev
 process start end output tail build identity gate started passed failed
 expected manifest ci command tree version parity total statement coverage percent floor
 program command_line working_dir process_id event_type stream data error err

@@ -228,3 +228,10 @@ atexit
 memtest
 Inuse
 redactdata
+pypi
+huggingface
+logvaluer
+AKIA
+xoxb
+Hlwa
+vcmc
