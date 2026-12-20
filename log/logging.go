@@ -192,20 +192,23 @@ func formatEventTime(t time.Time) string {
 	return t.Format(time.RFC3339Nano)
 }
 
-// DHF-REQ: keel/requirement-20
+// DHF-REQ: keel/requirement-20, keel/requirement-206, keel/ac-1031
 func replaceForOpenBrainFile(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == slog.SourceKey {
 		return a
 	}
-	return replaceForOpenBrain(groups, a)
+	// Drop the proof only at JSON rendering, so slog uses its ordinary string
+	// encoder rather than the proof's HTML-escaping JSON marshaler.
+	return unsealAttr(replaceForOpenBrain(groups, a))
 }
 
+// DHF-REQ: keel/requirement-206, keel/ac-1031
 func replaceForConsole(groups []string, a slog.Attr) slog.Attr {
 	a = replaceForOpenBrain(groups, a)
 	if isContextKey(a.Key) {
 		return slog.Attr{}
 	}
-	return a
+	return unsealAttr(a)
 }
 
 func isContextKey(key string) bool {
