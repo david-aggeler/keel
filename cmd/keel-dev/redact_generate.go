@@ -25,7 +25,9 @@ func testdataCommandSpec() *cli.CommandSpec {
 
 func handleRedactGenerate(ctx context.Context, _ []string) error {
 	state := stateFrom(ctx)
-	report, err := redactdata.Collect(ctx, filepath.Join(state.root, ".logs"))
+	report, err := redactdata.CollectWithWarnings(ctx, filepath.Join(state.root, ".logs"), func(path string, line int) {
+		state.logger.Warn("malformed JSONL line skipped", "file", path, "line", line)
+	})
 	if err != nil {
 		return err
 	}
@@ -42,7 +44,7 @@ func handleRedactGenerate(ctx context.Context, _ []string) error {
 	}
 	s := report.Lengths
 	state.logger.Info("redaction templates generated", "files", report.Files, "records", report.Records,
-		"foreign", report.Foreign, "count", s.Count, "median", s.Median, "p95", s.P95, "p99", s.P99,
+		"foreign", report.Foreign, "malformed", report.Malformed, "count", s.Count, "median", s.Median, "p95", s.P95, "p99", s.P99,
 		"maximum", s.Maximum, "over_64_kib", s.Over64KiB)
 	return nil
 }

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -45,5 +47,57 @@ func TestRedactGenerateReadsOnlyKeelRecords(t *testing.T) {
 		if bytes.Contains(template, []byte(private)) {
 			t.Fatal("template retained a source value")
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-216 (keel/ac-1004)
+func TestRedactGenerateSkipsMalformedLines(t *testing.T) {
+	for i, malformed := range []string{`{"private-content":`, `null`, `[]`, `"private-content"`, `42`, `true`, `{} {}`, ``} {
+		t.Run(fmt.Sprintf("case_%d", i), func(t *testing.T) {
+			root := t.TempDir()
+			dir := filepath.Join(root, ".logs")
+			if err := os.Mkdir(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			first := `{"service":"keel-dev","msg":"start"}`
+			last := `{"service":"keel-demo","msg":"end","elapsed_ms":123}`
+			path := filepath.Join(dir, "a.jsonl")
+			input := first + "\n" + malformed + "\n" + `{"service":"foreign","msg":"private-content"}` + "\n" + `{"private-content":`
+			for name, data := range map[string]string{"a.jsonl": input, "b.jsonl": last + "\n"} {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var out bytes.Buffer
+			ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&out, nil)), nil, root)
+			if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+				t.Fatalf("generation must survive malformed lines: %v", err)
+			}
+			for _, want := range []string{"files=2", "records=5", "foreign=1", "malformed=2", "count=2", "file=" + path + " line=2", "file=" + path + " line=4"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("output missing %q: %s", want, out.String())
+				}
+			}
+			if strings.Count(out.String(), "level=WARN") != 2 || strings.Contains(out.String(), "private-content") {
+				t.Fatalf("warnings must contain locations only: %s", out.String())
+			}
+			data, err := os.ReadFile(filepath.Join(root, "internal", "redactdata", "testdata", "templates.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Lengths struct{ Count, Median, P95, P99, Maximum, Over64KiB int }
+				Shapes  []struct{ Service, Message string }
+			}
+			if err := json.Unmarshal(bytes.SplitN(data, []byte{'\n'}, 4)[3], &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Lengths.Count != 2 || report.Lengths.Median != len(first) || report.Lengths.P95 != len(last) || report.Lengths.P99 != len(last) || report.Lengths.Maximum != len(last) || report.Lengths.Over64KiB != 0 {
+				t.Fatalf("statistics must use valid own-service records: %+v", report.Lengths)
+			}
+			if len(report.Shapes) != 2 || report.Shapes[0].Service != "keel-demo" || report.Shapes[0].Message != "end" || report.Shapes[1].Service != "keel-dev" || report.Shapes[1].Message != "start" || bytes.Contains(data, []byte("private-content")) {
+				t.Fatalf("templates must contain only valid own-service shapes: %s", data)
+			}
+		})
 	}
 }

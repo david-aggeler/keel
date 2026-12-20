@@ -50,6 +50,8 @@ type Report struct {
 	Foreign int     `json:"foreign"`
 	Lengths Lengths `json:"lengths"`
 	Shapes  []Shape `json:"shapes"`
+	// Malformed is operational metadata, not part of the template format.
+	Malformed int `json:"-"`
 }
 
 func allowedWords() map[string]bool {
@@ -62,6 +64,13 @@ func allowedWords() map[string]bool {
 
 // DHF-REQ: keel/requirement-216 (keel/ac-1004)
 func Collect(ctx context.Context, dir string) (Report, error) {
+	return CollectWithWarnings(ctx, dir, nil)
+}
+
+// CollectWithWarnings reports malformed-line locations without retaining source
+// bytes or depending on a logger. A nil warning callback discards diagnostics.
+// DHF-REQ: keel/requirement-216 (keel/ac-1004)
+func CollectWithWarnings(ctx context.Context, dir string, warn func(path string, line int)) (Report, error) {
 	var report Report
 	files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
 	if err != nil {
@@ -74,7 +83,7 @@ func Collect(ctx context.Context, dir string) (Report, error) {
 	shapes := make(map[string]Shape)
 	var lengths []int
 	for _, path := range files {
-		if err := collectFile(ctx, path, &report, &lengths, shapes, words); err != nil {
+		if err := collectFile(ctx, path, &report, &lengths, shapes, words, warn); err != nil {
 			return Report{}, err
 		}
 		report.Files++
@@ -101,7 +110,7 @@ func Collect(ctx context.Context, dir string) (Report, error) {
 	return report, nil
 }
 
-func collectFile(ctx context.Context, path string, report *Report, lengths *[]int, shapes map[string]Shape, words map[string]bool) error {
+func collectFile(ctx context.Context, path string, report *Report, lengths *[]int, shapes map[string]Shape, words map[string]bool, warn func(string, int)) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return fmt.Errorf("keel/internal/redactdata: open logs: %w", err)
@@ -114,27 +123,17 @@ func collectFile(ctx context.Context, path string, report *Report, lengths *[]in
 		}
 		raw, readErr := reader.ReadBytes('\n') // No Scanner's 64 KiB ceiling.
 		if len(raw) > 0 {
+			// Records counts every input line, including malformed ones.
+			report.Records++
 			var record map[string]json.RawMessage
 			if err := json.Unmarshal(raw, &record); err != nil || record == nil {
 				// Never include the parser error: it can quote source bytes.
-				return fmt.Errorf("keel/internal/redactdata: %s:%d: invalid JSON record", path, line)
-			}
-			report.Records++
-			var service string
-			_ = json.Unmarshal(record["service"], &service)
-			if service != "keel-dev" && service != "keel-demo" && service != "keel-demo-dev" {
-				report.Foreign++
-			} else {
-				var message *string
-				if err := json.Unmarshal(record["msg"], &message); err != nil || message == nil {
-					return fmt.Errorf("keel/internal/redactdata: %s:%d: missing string msg", path, line)
+				report.Malformed++
+				if warn != nil {
+					warn(path, line)
 				}
-				*lengths = append(*lengths, len(bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})))
-				shape := shapeOf(record, service, *message, words)
-				key, _ := json.Marshal(shape)
-				prior := shapes[string(key)]
-				shape.Count = prior.Count + 1
-				shapes[string(key)] = shape
+			} else if err := collectRecord(raw, record, path, line, report, lengths, shapes, words); err != nil {
+				return err
 			}
 		}
 		if readErr == io.EOF {
@@ -144,6 +143,26 @@ func collectFile(ctx context.Context, path string, report *Report, lengths *[]in
 			return fmt.Errorf("keel/internal/redactdata: read %s: %w", path, readErr)
 		}
 	}
+}
+
+func collectRecord(raw []byte, record map[string]json.RawMessage, path string, line int, report *Report, lengths *[]int, shapes map[string]Shape, words map[string]bool) error {
+	var service string
+	_ = json.Unmarshal(record["service"], &service)
+	if service != "keel-dev" && service != "keel-demo" && service != "keel-demo-dev" {
+		report.Foreign++
+	} else {
+		var message *string
+		if err := json.Unmarshal(record["msg"], &message); err != nil || message == nil {
+			return fmt.Errorf("keel/internal/redactdata: %s:%d: missing string msg", path, line)
+		}
+		*lengths = append(*lengths, len(bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})))
+		shape := shapeOf(record, service, *message, words)
+		key, _ := json.Marshal(shape)
+		prior := shapes[string(key)]
+		shape.Count = prior.Count + 1
+		shapes[string(key)] = shape
+	}
+	return nil
 }
 
 func shapeOf(record map[string]json.RawMessage, service, message string, words map[string]bool) Shape {
