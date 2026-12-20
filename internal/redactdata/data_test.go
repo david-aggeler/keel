@@ -55,6 +55,28 @@ func TestPrivacyControls(t *testing.T) {
 	assertRejectedCopy(t, strings.Replace(string(committedTemplates), "Source: .logs/*.jsonl", "Source: /projects/private", 1), "provenance")
 }
 
+// DHF-TEST: keel/requirement-216
+func TestPrivacyRejectsUnmatchedDecodedText(t *testing.T) {
+	for _, value := range []string{`张三`, `\u5f20\u4e09`, `start张三`, `start\u200bend`, `12345`, `<start>`, `start/end`} {
+		t.Run(value, func(t *testing.T) {
+			data := strings.Replace(string(committedTemplates), `"message": "`, `"message": "`+value, 1)
+			line := strings.Count(strings.SplitN(data, `"message":`, 2)[0], "\n") + 1
+			assertRejectedCopy(t, data, fmt.Sprintf(":%d: word outside allowlist", line))
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-216
+func TestPrivacyRejectsUnknownNumericFields(t *testing.T) {
+	for _, anchor := range []string{`"files":`, `"median":`, `"service":`, `"kind":`} {
+		t.Run(anchor, func(t *testing.T) {
+			data := strings.Replace(string(committedTemplates), anchor, "\"data\": 123456789012,\n"+anchor, 1)
+			line := strings.Count(strings.SplitN(data, `"data": 123456789012`, 2)[0], "\n") + 1
+			assertRejectedCopy(t, data, fmt.Sprintf(":%d: invalid template JSON", line))
+		})
+	}
+}
+
 func assertRejectedCopy(t *testing.T, data, diagnostic string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "templates.txt")

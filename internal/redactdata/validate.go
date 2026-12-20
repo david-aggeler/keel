@@ -1,6 +1,7 @@
 package redactdata
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -30,9 +31,15 @@ func ValidateTemplate(path string, data []byte) error {
 		}
 	}
 	words := allowedWords()
-	var report Report
-	if err := json.Unmarshal([]byte(strings.Join(lines[3:], "\n")), &report); err != nil {
+	body := []byte(strings.Join(lines[3:], "\n"))
+	if !json.Valid(body) {
 		return fmt.Errorf("keel/internal/redactdata: %s:4: invalid template JSON", path)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	var report Report
+	if err := decoder.Decode(&report); err != nil {
+		return fmt.Errorf("keel/internal/redactdata: %s:%d: invalid template JSON", path, templateJSONErrorLine(lines[3:], err))
 	}
 	for i, line := range lines[2:] {
 		// Statistics are JSON decimal numbers, never copied attribute values.
@@ -50,6 +57,16 @@ func ValidateTemplate(path string, data []byte) error {
 			if privatePattern.MatchString(value) {
 				return fmt.Errorf("keel/internal/redactdata: %s:%d: forbidden private shape", path, i+3)
 			}
+			if i > 0 {
+				// Consume complete decoded tokens, including every character.
+				// A substring scan could silently skip a private Unicode name.
+				for _, token := range strings.Split(value, " ") {
+					if token != "" && !words[token] && !isPlaceholder(token) {
+						return fmt.Errorf("keel/internal/redactdata: %s:%d: word outside allowlist", path, i+3)
+					}
+				}
+				continue
+			}
 			for _, word := range wordPattern.FindAllString(value, -1) {
 				if !words[word] {
 					return fmt.Errorf("keel/internal/redactdata: %s:%d: word outside allowlist", path, i+3)
@@ -58,4 +75,31 @@ func ValidateTemplate(path string, data []byte) error {
 		}
 	}
 	return nil
+}
+
+func isPlaceholder(token string) bool {
+	switch token {
+	case "<key>", "<string>", "<number>", "<object>", "<array>", "<bool>", "<null>":
+		return true
+	}
+	return false
+}
+
+// Unknown-field errors have no JSON offset. Locate the decoded member name
+// without including it (or any source value) in the diagnostic. The strict
+// decoder owns rejection; this scan only improves its location.
+func templateJSONErrorLine(lines []string, err error) int {
+	var field string
+	if json.Unmarshal([]byte(strings.TrimPrefix(err.Error(), "json: unknown field ")), &field) == nil {
+		for i, line := range lines {
+			for _, span := range quotedStringPattern.FindAllStringIndex(line, -1) {
+				var key string
+				_ = json.Unmarshal([]byte(line[span[0]:span[1]]), &key)
+				if key == field && strings.HasPrefix(strings.TrimSpace(line[span[1]:]), ":") {
+					return i + 4
+				}
+			}
+		}
+	}
+	return 4
 }
