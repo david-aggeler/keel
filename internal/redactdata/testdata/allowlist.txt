@@ -1,0 +1,9 @@
+files records foreign lengths count median p95 p99 maximum over_64_kib
+shapes service message attributes key kind string number object array bool null
+keel-dev keel-demo keel-demo-dev
+process start end output tail build identity gate started passed failed
+expected manifest ci command tree version parity total statement coverage percent floor
+program command_line working_dir process_id event_type stream data error err
+ts level run_id elapsed_ms exit_code max_output_bytes task hint log_file start_line
+INFO DEBUG WARN ERROR trace debug info warn error
+Reviewed-by agent codex human claude keel change_request-346
