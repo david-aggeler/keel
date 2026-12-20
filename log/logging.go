@@ -17,8 +17,9 @@ import (
 	"time"
 	"unicode"
 
-	redaction "github.com/david-aggeler/keel/internal/redact"
+	redacted "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/log/retention"
+	redaction "github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -152,6 +153,12 @@ func FromContext(ctx context.Context) *slog.Logger {
 // uppercase levels, drops "source", and redacts rendered string values before
 // they reach either the JSON or console sink.
 func replaceForOpenBrain(groups []string, a slog.Attr) slog.Attr {
+	if _, ok := a.Value.Any().(redacted.Value); ok {
+		if isSensitiveAttrKey(a.Key) {
+			a.Value = slog.StringValue("[REDACTED]")
+		}
+		return a
+	}
 	if a.Key == slog.TimeKey {
 		a.Key = "ts"
 		if t, ok := a.Value.Any().(time.Time); ok {
@@ -377,7 +384,7 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	if len(handlers) > 1 || hasInjectedHandler || split {
 		h = multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers}
 	}
-	logger := &Logger{base: slog.New(h).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
+	logger := &Logger{base: slog.New(redacted.Handler{Handler: h}).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
 	if cfg.FileRetention > 0 {
 		report := applyFileRetention(cfg, textLogPath, runLogPath, now(), apply)
 		failed := 0
@@ -544,6 +551,9 @@ func (l *Logger) warnAllHandlers(msg string, args ...any) {
 	record := slog.NewRecord(time.Now(), slog.LevelWarn, msg, 0)
 	record.Add(l.argsWithAutoSource(args)...)
 	handler := l.slog().Handler()
+	if trusted, ok := handler.(redacted.Handler); ok {
+		handler = trusted.Handler
+	}
 	if fanout, ok := handler.(interface {
 		handleAll(context.Context, slog.Record) error
 	}); ok {
@@ -682,7 +692,11 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 	var err error
 	for i, handler := range h.handlers {
 		if all && i < h.mandatoryHandlers || handler.Enabled(ctx, r.Level) {
-			err = errors.Join(err, handler.Handle(ctx, r))
+			record := r
+			if i >= h.mandatoryHandlers {
+				record = unsealRecord(r)
+			}
+			err = errors.Join(err, handler.Handle(ctx, record))
 		}
 	}
 	return err
@@ -691,8 +705,15 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	attrs = redactAttrs(attrs)
 	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers}
-	for _, handler := range h.handlers {
-		next.handlers = append(next.handlers, handler.WithAttrs(attrs))
+	for i, handler := range h.handlers {
+		values := attrs
+		if i >= h.mandatoryHandlers {
+			values = make([]slog.Attr, len(attrs))
+			for j, attr := range attrs {
+				values[j] = unsealAttr(attr)
+			}
+		}
+		next.handlers = append(next.handlers, handler.WithAttrs(values))
 	}
 	return next
 }
@@ -703,6 +724,32 @@ func (h multiHandler) WithGroup(name string) slog.Handler {
 		next.handlers = append(next.handlers, handler.WithGroup(name))
 	}
 	return next
+}
+
+// Remove the internal proof at the external handler boundary without another
+// engine invocation. Built-in sinks keep it until their rendering step.
+// DHF-REQ: keel/requirement-206
+func unsealRecord(r slog.Record) slog.Record {
+	next := slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
+	r.Attrs(func(a slog.Attr) bool {
+		next.AddAttrs(unsealAttr(a))
+		return true
+	})
+	return next
+}
+
+func unsealAttr(a slog.Attr) slog.Attr {
+	if text, ok := a.Value.Any().(redacted.Value); ok {
+		a.Value = slog.StringValue(text.String())
+	} else if a.Value.Kind() == slog.KindGroup {
+		attrs := a.Value.Group()
+		values := make([]slog.Attr, len(attrs))
+		for i, attr := range attrs {
+			values[i] = unsealAttr(attr)
+		}
+		a.Value = slog.GroupValue(values...)
+	}
+	return a
 }
 
 // DHF-REQ: keel/requirement-16, keel/requirement-22
@@ -736,6 +783,12 @@ func redactAttr(a slog.Attr) slog.Attr {
 }
 
 func redactValue(key string, v slog.Value) slog.Value {
+	if _, ok := v.Any().(redacted.Value); ok {
+		if isSensitiveAttrKey(key) {
+			return slog.StringValue("[REDACTED]")
+		}
+		return v
+	}
 	if v.Kind() == slog.KindString && isSensitiveAttrKey(key) {
 		return slog.StringValue("[REDACTED]")
 	}
@@ -866,6 +919,9 @@ func (h *sparseAIHandler) clone() *sparseAIHandler {
 }
 
 func sparseFieldValue(v slog.Value) any {
+	if text, ok := v.Any().(redacted.Value); ok {
+		return text.String()
+	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
@@ -1242,6 +1298,9 @@ func consoleColor(w io.Writer, force bool, disable bool) bool {
 }
 
 func formatConsoleValue(v slog.Value) string {
+	if text, ok := v.Any().(redacted.Value); ok {
+		return text.String()
+	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
@@ -1835,7 +1894,7 @@ func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 // redactString strips DSN passwords and bearer tokens from a rendered string.
 // The single shared implementation behind both RedactErr and RedactString. (KD7.)
 func redactString(s string) string {
-	return redaction.String(s)
+	return redaction.Default().RedactString(s)
 }
 
 // RedactString strips DSN passwords and bearer tokens from a rendered string.

@@ -20,8 +20,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
-	redaction "github.com/david-aggeler/keel/internal/redact"
+	redacted "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
+	redaction "github.com/david-aggeler/keel/redact"
 )
 
 type processLogger interface {
@@ -412,7 +413,7 @@ func (p *Process) Wait() (Result, error) {
 			args := []any{
 				"event_type", "process_output_tail",
 				"stream", line.stream,
-				"data", line.data,
+				"data", lineRecordValue(p.logger, line.data),
 			}
 			if line.declared != nil {
 				args = append(args, "declared_level", line.declared.Level().String())
@@ -674,10 +675,18 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	}
 	w.tail.add(w.streamName, data, class.Declared, truncated)
 
+	// The failure tail requires the redacted line even when the handler would
+	// reject it. Decide before allocating record attributes.
+	// DHF-REQ: keel/requirement-206
+	level := childOutputLevel(w.logger, class)
+	if !lineRecordEnabled(w.logger, level) {
+		return
+	}
+
 	args := []any{
 		"event_type", "process_output",
 		"stream", w.streamName,
-		"data", data,
+		"data", lineRecordValue(w.logger, data),
 	}
 	if class.Declared != nil {
 		args = append(args, "declared_level", class.Declared.Level().String())
@@ -687,9 +696,39 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	}
 	// Resolve the level once: the tag decision and the emitted record must
 	// agree even when the logger carries a configured child-output level.
-	level := childOutputLevel(w.logger, class)
 	args = appendProgramAtWarn(args, level, w.program)
 	logAt(w.logger, level, "process output", withProcessID(args, w.processID)...)
+}
+
+// lineRecordValue preserves the internal proof that a child line has already
+// passed through the engine. Other logger implementations retain their string
+// attribute contract. Consumers cannot construct this internal value.
+// DHF-REQ: keel/requirement-206
+func lineRecordValue(logger processLogger, data string) any {
+	var handler slog.Handler
+	switch l := logger.(type) {
+	case *logging.Logger:
+		handler = l.Slog().Handler()
+	case *slog.Logger:
+		handler = l.Handler()
+	}
+	if _, ok := handler.(redacted.Handler); ok {
+		return redacted.Seal(data)
+	}
+	return data
+}
+
+func lineRecordEnabled(logger processLogger, level slog.Level) bool {
+	ctx := context.Background()
+	if l, ok := logger.(interface {
+		Enabled(context.Context, slog.Level) bool
+	}); ok {
+		return l.Enabled(ctx, level)
+	}
+	if l, ok := logger.(interface{ Slog() *slog.Logger }); ok {
+		return l.Slog().Enabled(ctx, level)
+	}
+	return true
 }
 
 // newProcessID returns a fresh correlation id: 8 bytes of crypto/rand,
@@ -941,7 +980,7 @@ func capCommandLine(parts []string) string {
 		}
 		rendered.WriteString(part)
 	}
-	line, boundaries := redaction.StringWithOffsets(rendered.String(), boundaries)
+	line, boundaries := redaction.Default().RedactStringWithOffsets(rendered.String(), boundaries)
 	if len(line) <= commandLineLimit {
 		return line
 	}
@@ -967,13 +1006,13 @@ func capCommandLine(parts []string) string {
 
 func redactedString(s string, truncated bool) string {
 	if !truncated {
-		return logging.RedactErr(errors.New(s)).Error()
+		return redaction.Default().RedactString(s)
 	}
 	// Complete any credential syntax whose terminator fell beyond the retained
 	// prefix. Redaction then sees the sensitive span without retaining the
 	// dropped suffix. Removing the synthetic terminator restores the bounded
 	// prefix shape; conservative masking is preferable to exposing a secret.
-	return strings.TrimSuffix(redaction.String(s+"@"), "@")
+	return strings.TrimSuffix(redaction.Default().RedactString(s+"@"), "@")
 }
 
 func shellQuote(s string) string {
