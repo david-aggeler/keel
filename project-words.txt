@@ -2,6 +2,7 @@ absenttool
 aggeler
 ambig
 autonumber
+Bearerabc
 canonicality
 checksummed
 chezmoi
@@ -242,3 +243,4 @@ pemstate
 pousr
 xoxo
 credentialkey
+reserializing
