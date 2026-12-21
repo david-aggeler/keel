@@ -205,7 +205,7 @@ func TestSecretAccessAndMethodSets(t *testing.T) {
 		a, b redact.Secret
 		want bool
 	}{
-		{s, redact.NewSecret(secretCanary), true}, {s, redact.NewSecret("canary-7f3a9d"), false}, {s, redact.NewSecret("short"), false}, {s, {}, false}, {{}, s, false}, {{}, {}, false},
+		{s, redact.NewSecret(secretCanary), true}, {s, redact.NewSecret("canary-7f3a9d"), false}, {s, redact.NewSecret("short"), false}, {s, redact.Secret{}, false}, {redact.Secret{}, s, false}, {redact.Secret{}, redact.Secret{}, false},
 	} {
 		if tc.a.Equal(tc.b) != tc.want {
 			t.Fatal("Equal differs")
