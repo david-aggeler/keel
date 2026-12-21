@@ -18,6 +18,7 @@ description = "keel test fixtures with deliberate fake secrets (redaction tests)
 paths = [
   '''log/redactstring_test\.go''',
   '''log/logging_test\.go''',
+  '''redact/[^/]+_test\.go''',
   '''exec/.*_test\.go''',
   '''exec/[^/]+/.*_test\.go''',
 ]
