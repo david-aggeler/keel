@@ -94,7 +94,7 @@ func TestSparseFieldValueAndRedactValueCoverStructuredKinds(t *testing.T) {
 	if got := redactValue("api_token", slog.StringValue("plain-secret")).String(); got != "[REDACTED]" {
 		t.Fatalf("sensitive key redaction = %q, want [REDACTED]", got)
 	}
-	if got := sparseFieldValue(slog.AnyValue(errors.New("Bearer secret-token"))); got != "Bearer [REDACTED]" {
+	if got := sparseFieldValue(redactValue("error", slog.AnyValue(errors.New("Bearer secret-token")))); got != "Bearer [REDACTED]" {
 		t.Fatalf("sparse Any error = %#v, want redacted", got)
 	}
 }

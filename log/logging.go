@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/david-aggeler/keel/internal/credentialkey"
@@ -178,7 +179,7 @@ func replaceForOpenBrain(groups []string, a slog.Attr) slog.Attr {
 		return a
 	}
 	if a.Value.Kind() == slog.KindString {
-		a.Value = slog.StringValue(redactString(a.Value.String()))
+		a.Value = slog.StringValue(a.Value.String())
 	}
 	return a
 }
@@ -199,7 +200,7 @@ func replaceForOpenBrainFile(groups []string, a slog.Attr) slog.Attr {
 	}
 	// Drop the proof only at JSON rendering, so slog uses its ordinary string
 	// encoder rather than the proof's HTML-escaping JSON marshaler.
-	return unsealAttr(replaceForOpenBrain(groups, a))
+	return unsealProofAttr(replaceForOpenBrain(groups, a))
 }
 
 // DHF-REQ: keel/requirement-206, keel/ac-1031
@@ -208,7 +209,7 @@ func replaceForConsole(groups []string, a slog.Attr) slog.Attr {
 	if isContextKey(a.Key) {
 		return slog.Attr{}
 	}
-	return unsealAttr(a)
+	return unsealProofAttr(a)
 }
 
 func isContextKey(key string) bool {
@@ -275,7 +276,6 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	if console == "" {
 		console = ConsoleSparseAI
 	}
-	split := false
 	if low := newConsoleSink(console, w, consoleVerbosity, cfg); low != nil {
 		if cfg.WarnWriter != nil {
 			// The split is one console sink with two destinations. It sits in
@@ -283,7 +283,6 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 			// applies, so both branches see the same redacted record.
 			// DHF-REQ: keel/requirement-167
 			low = severitySplitHandler{low: low, high: newConsoleSink(console, cfg.WarnWriter, consoleVerbosity, cfg)}
-			split = true
 		}
 		handlers = append(handlers, low)
 	}
@@ -317,12 +316,12 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 		runLog = counter
 	}
 	mandatoryHandlers := len(handlers)
-	hasInjectedHandler := false
+
 	for _, h := range cfg.Handlers {
 		if h == nil {
 			continue
 		}
-		hasInjectedHandler = true
+
 		handlers = append(handlers, h)
 		if c, ok := h.(io.Closer); ok {
 			closers = append(closers, c)
@@ -335,10 +334,8 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 		}))
 	}
 
-	h := handlers[0]
-	if len(handlers) > 1 || hasInjectedHandler || split {
-		h = multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers}
-	}
+	h := multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers, pass: &redactionPass{}}
+
 	logger := &Logger{base: slog.New(redacted.Handler{Handler: h}).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
 	if cfg.FileRetention > 0 {
 		report := applyFileRetention(cfg, textLogPath, runLogPath, now(), apply)
@@ -620,7 +617,24 @@ func (l *Logger) Close() error {
 	return err
 }
 
+type redactionPass struct {
+	engine *redaction.Engine
+	scans  atomic.Uint64
+	after  func()
+}
+
+func (p *redactionPass) scan(s string) string {
+	if p != nil {
+		p.scans.Add(1)
+	}
+	if p != nil && p.engine != nil {
+		return p.engine.RedactString(s)
+	}
+	return redactString(s)
+}
+
 type multiHandler struct {
+	pass              *redactionPass
 	handlers          []slog.Handler
 	mandatoryHandlers int
 }
@@ -643,7 +657,13 @@ func (h multiHandler) handleAll(ctx context.Context, r slog.Record) error {
 }
 
 func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error {
-	r = redactRecord(r)
+	if !all && !h.Enabled(ctx, r.Level) {
+		return nil
+	}
+	r = h.pass.record(r)
+	if h.pass != nil && h.pass.after != nil {
+		h.pass.after()
+	}
 	var err error
 	for i, handler := range h.handlers {
 		if all && i < h.mandatoryHandlers || handler.Enabled(ctx, r.Level) {
@@ -658,8 +678,8 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 }
 
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	attrs = redactAttrs(attrs)
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers}
+	attrs = h.pass.attrs(attrs)
+	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers, pass: h.pass}
 	for i, handler := range h.handlers {
 		values := attrs
 		if i >= h.mandatoryHandlers {
@@ -674,7 +694,7 @@ func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 }
 
 func (h multiHandler) WithGroup(name string) slog.Handler {
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers}
+	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers, pass: h.pass}
 	for _, handler := range h.handlers {
 		next.handlers = append(next.handlers, handler.WithGroup(name))
 	}
@@ -693,7 +713,26 @@ func unsealRecord(r slog.Record) slog.Record {
 	return next
 }
 
+// unsealProofAttr removes string proofs while retaining checked sink renderings.
+func unsealProofAttr(a slog.Attr) slog.Attr {
+	if text, ok := a.Value.Any().(redacted.Value); ok {
+		a.Value = slog.StringValue(text.String())
+	} else if a.Value.Kind() == slog.KindGroup {
+		attrs := a.Value.Group()
+		values := make([]slog.Attr, len(attrs))
+		for i, attr := range attrs {
+			values[i] = unsealProofAttr(attr)
+		}
+		a.Value = slog.GroupValue(values...)
+	}
+	return a
+}
+
 func unsealAttr(a slog.Attr) slog.Attr {
+	if checked, ok := a.Value.Any().(checkedValue); ok {
+		a.Value = checked.original
+		return a
+	}
 	if text, ok := a.Value.Any().(redacted.Value); ok {
 		a.Value = slog.StringValue(text.String())
 	} else if a.Value.Kind() == slog.KindGroup {
@@ -708,12 +747,12 @@ func unsealAttr(a slog.Attr) slog.Attr {
 }
 
 // DHF-REQ: keel/requirement-16, keel/requirement-22
-func redactRecord(r slog.Record) slog.Record {
+func (p *redactionPass) record(r slog.Record) slog.Record {
 	r = r.Clone()
-	r.Message = redactString(r.Message)
+	r.Message = p.scan(r.Message)
 	attrs := make([]slog.Attr, 0, r.NumAttrs())
 	r.Attrs(func(a slog.Attr) bool {
-		attrs = append(attrs, redactAttr(a))
+		attrs = append(attrs, p.attr(a))
 		return true
 	})
 	r = slog.NewRecord(r.Time, r.Level, r.Message, r.PC)
@@ -721,41 +760,58 @@ func redactRecord(r slog.Record) slog.Record {
 	return r
 }
 
-func redactAttrs(attrs []slog.Attr) []slog.Attr {
+func (p *redactionPass) attrs(attrs []slog.Attr) []slog.Attr {
 	if len(attrs) == 0 {
 		return attrs
 	}
 	redacted := make([]slog.Attr, 0, len(attrs))
 	for _, attr := range attrs {
-		redacted = append(redacted, redactAttr(attr))
+		redacted = append(redacted, p.attr(attr))
 	}
 	return redacted
 }
 
-func redactAttr(a slog.Attr) slog.Attr {
-	a.Value = redactValue(a.Key, a.Value.Resolve())
+func (p *redactionPass) attr(a slog.Attr) (result slog.Attr) {
+	result = a
+	defer func() {
+		if recover() != nil {
+			result.Value = slog.StringValue("[REDACTED:render_error]")
+		}
+	}()
+	v := a.Value
+	for depth := 0; v.Kind() == slog.KindLogValuer; depth++ {
+		if depth >= 100 {
+			panic("LogValue recursion")
+		}
+		v = v.LogValuer().LogValue()
+	}
+	a.Value = p.value(a.Key, v)
 	return a
 }
 
-func redactValue(key string, v slog.Value) slog.Value {
+func redactValue(key string, v slog.Value) slog.Value { return (*redactionPass)(nil).value(key, v) }
+func (p *redactionPass) value(key string, v slog.Value) slog.Value {
 	if _, ok := v.Any().(redacted.Value); ok {
 		if isSensitiveAttrKey(key) {
 			return slog.StringValue("[REDACTED]")
 		}
 		return v
 	}
-	if v.Kind() == slog.KindString && isSensitiveAttrKey(key) {
+	if (v.Kind() == slog.KindString || v.Kind() == slog.KindAny) && isSensitiveAttrKey(key) {
 		return slog.StringValue("[REDACTED]")
 	}
 	if v.Kind() == slog.KindString {
-		return slog.StringValue(redactString(v.String()))
+		return slog.StringValue(p.scan(v.String()))
 	}
 	if v.Kind() == slog.KindGroup {
-		attrs := v.Group()
+		attrs := append([]slog.Attr(nil), v.Group()...)
 		for i := range attrs {
-			attrs[i] = redactAttr(attrs[i])
+			attrs[i] = p.attr(attrs[i])
 		}
 		return slog.GroupValue(attrs...)
+	}
+	if v.Kind() == slog.KindAny {
+		return p.checkAny(v)
 	}
 	return v
 }
@@ -824,7 +880,7 @@ func (h *sparseAIHandler) Handle(_ context.Context, r slog.Record) error {
 		TS:      formatEventTime(r.Time),
 		Level:   r.Level.String(),
 		Event:   event,
-		Message: redactString(r.Message),
+		Message: r.Message,
 		Fields:  fields,
 	}
 
@@ -874,13 +930,16 @@ func (h *sparseAIHandler) clone() *sparseAIHandler {
 }
 
 func sparseFieldValue(v slog.Value) any {
+	if checked, ok := v.Any().(checkedValue); ok {
+		return json.RawMessage(checked.json)
+	}
 	if text, ok := v.Any().(redacted.Value); ok {
 		return text.String()
 	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
-		return redactString(v.String())
+		return v.String()
 	case slog.KindBool:
 		return v.Bool()
 	case slog.KindDuration:
@@ -905,7 +964,7 @@ func sparseFieldValue(v slog.Value) any {
 		}
 		return out
 	default:
-		return redactString(fmt.Sprint(v.Any()))
+		return fmt.Sprint(v.Any())
 	}
 }
 
@@ -952,7 +1011,7 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 	writeConsoleLevel(&b, r.Level, h.color)
 	b.WriteString("  ")
 	message, skipKeys := h.consoleMessage(r.Message, boundAttrs, recordAttrs)
-	rendered := redactString(message)
+	rendered := message
 	b.WriteString(rendered)
 	// The two-space run above is the whole level-to-body separator. Each
 	// attribute normally supplies its own leading space to separate it from
@@ -1025,7 +1084,7 @@ func writeConsoleBannerLine(b *strings.Builder, t time.Time, level slog.Level, c
 	b.WriteByte(' ')
 	writeConsoleLevel(b, level, color)
 	b.WriteString("  ")
-	b.WriteString(redactString(msg))
+	b.WriteString(msg)
 	b.WriteByte('\n')
 }
 
@@ -1253,13 +1312,16 @@ func consoleColor(w io.Writer, force bool, disable bool) bool {
 }
 
 func formatConsoleValue(v slog.Value) string {
+	if checked, ok := v.Any().(checkedValue); ok {
+		return checked.text
+	}
 	if text, ok := v.Any().(redacted.Value); ok {
 		return text.String()
 	}
 	v = v.Resolve()
 	switch v.Kind() {
 	case slog.KindString:
-		return redactString(v.String())
+		return v.String()
 	case slog.KindTime:
 		return v.Time().Format(time.RFC3339Nano)
 	case slog.KindDuration:
@@ -1275,7 +1337,7 @@ func formatConsoleValue(v slog.Value) string {
 		}
 		return "{" + strings.Join(parts, " ") + "}"
 	default:
-		return redactString(fmt.Sprint(v.Any()))
+		return fmt.Sprint(v.Any())
 	}
 }
 
@@ -1422,7 +1484,7 @@ func (h *humanFileHandler) Handle(_ context.Context, r slog.Record) error {
 	b.WriteByte('\t')
 	b.WriteString(fmt.Sprintf("%-26s", source))
 	b.WriteByte('\t')
-	rendered := redactString(r.Message)
+	rendered := r.Message
 	b.WriteString(rendered)
 	// The tab above is the whole source-to-body separator; see the matching
 	// comment in consoleHandler.Handle. keel/requirement-148.
@@ -1831,7 +1893,7 @@ func newForTesting(service string) (*slog.Logger, *recordCapture) {
 		Level:       slog.LevelDebug,
 		ReplaceAttr: replaceForOpenBrain,
 	})
-	return slog.New(h).With("service", service), rc
+	return slog.New(multiHandler{handlers: []slog.Handler{h}, mandatoryHandlers: 1}).With("service", service), rc
 }
 
 // newConsoleForTesting creates a console logger that writes to a recordCapture
@@ -1841,7 +1903,7 @@ func newForTesting(service string) (*slog.Logger, *recordCapture) {
 func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 	rc := &recordCapture{}
 	h := newConsoleHandler(rc, slog.LevelDebug, false, nil)
-	return slog.New(h).With("service", service), rc
+	return slog.New(multiHandler{handlers: []slog.Handler{h}, mandatoryHandlers: 1}).With("service", service), rc
 }
 
 // --- Error redaction ---
