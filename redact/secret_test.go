@@ -126,13 +126,17 @@ func TestSecretDecoding(t *testing.T) {
 			json.Unmarshaler
 			Expose() string
 			IsSet() bool
-		} { return new(redact.Secret) }, secretCanary},
+		} {
+			return new(redact.Secret)
+		}, secretCanary},
 		{"url", func() interface {
 			encoding.TextUnmarshaler
 			json.Unmarshaler
 			Expose() string
 			IsSet() bool
-		} { return new(redact.SecretURL) }, "postgres://app:" + secretCanary + "@db/x"},
+		} {
+			return new(redact.SecretURL)
+		}, "postgres://app:" + secretCanary + "@db/x"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := tc.newValue()
