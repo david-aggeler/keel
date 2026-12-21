@@ -53,6 +53,44 @@ func TestFamilyChildEngine(t *testing.T) {
 					value = "synthetic.token"
 					marker = "[REDACTED]"
 				}
+				counts := map[string]int{}
+				for _, row := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+					var r map[string]any
+					if err := json.Unmarshal([]byte(row), &r); err != nil {
+						t.Fatal(err)
+					}
+					event, _ := r["event_type"].(string)
+					switch event {
+					case "process_start", "process_end":
+						if !strings.Contains(r["command_line"].(string), marker) {
+							t.Fatalf("unmasked lifecycle %s", event)
+						}
+						counts[event]++
+					case "process_output", "process_output_tail":
+						expected := marker
+						if form == "foreign" {
+							expected = "Bearer " + marker
+						}
+						if r["data"] != expected {
+							t.Fatalf("unmasked output %s", event)
+						}
+						counts[event+":"+r["stream"].(string)]++
+					}
+				}
+				for _, event := range []string{"process_start", "process_end", "process_output_tail:stdout", "process_output_tail:stderr"} {
+					if counts[event] != 1 {
+						t.Fatalf("event %s count %d", event, counts[event])
+					}
+				}
+				for _, stream := range []string{"stdout", "stderr"} {
+					want := 0
+					if level == slog.LevelDebug {
+						want = 1
+					}
+					if counts["process_output:"+stream] != want {
+						t.Fatal("enabled line count")
+					}
+				}
 				if strings.Contains(out.String(), value) || !strings.Contains(out.String(), marker) {
 					t.Fatalf("child records not masked for %s", form)
 				}
@@ -136,6 +174,9 @@ func TestFamilyOverlongChild(t *testing.T) {
 				t.Fatal(err)
 			}
 			line := strings.Repeat("x", size)
+			if size > 65536 {
+				line = strings.Repeat("x", 65510) + "ghp_" + strings.Repeat("A", 36) + strings.Repeat("x", 50)
+			}
 			calls := 0
 			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(line + end), Classify: func(_, _ string) procexec.LineClass { calls++; return procexec.LineClass{} }})
 			if err != nil {
@@ -189,5 +230,57 @@ func TestFamilyChildBlankAfterCRLF(t *testing.T) {
 		if !strings.Contains(out.String(), `"data":"`+value+`"`) {
 			t.Fatalf("missing line %s", value)
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-210, keel/ac-989
+func TestFamilyLateRegistrationAcrossTailCut(t *testing.T) {
+	var out bytes.Buffer
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	input, send := io.Pipe()
+	defer input.Close()
+	defer send.Close()
+	ready := make(chan struct{}, 1)
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(send, strings.Repeat("x", 4090)+"canary-7f3a9c\n"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not reach barrier")
+	}
+	if err = l.RegisterSecret("late", redact.NewSecret("canary-7f3a9c")); err != nil {
+		t.Fatal(err)
+	}
+	send.Close()
+	if _, err = p.Wait(); err == nil {
+		t.Fatal("missing child failure")
+	}
+	var lines, tails int
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var r map[string]any
+		if err = json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatal(err)
+		}
+		if r["event_type"] == "process_output" {
+			lines++
+		}
+		if r["event_type"] == "process_output_tail" {
+			tails++
+			if r["data"] != "[REDACTED:truncated]" {
+				t.Fatal("tail used stale engine")
+			}
+		}
+	}
+	if lines != 1 || tails != 1 {
+		t.Fatalf("line/tail counts %d/%d", lines, tails)
 	}
 }

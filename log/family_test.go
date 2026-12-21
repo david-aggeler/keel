@@ -3,10 +3,13 @@ package log_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/redact"
 	"log/slog"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +41,9 @@ func TestLoggerFamily(t *testing.T) {
 	if strings.Contains(b.String(), "canary-7f3a9c") || !strings.Contains(b.String(), "[REDACTED:c]") {
 		t.Fatal("configured value not masked")
 	}
+	if !strings.Contains(b.String(), `"k":"v"`) {
+		t.Fatal("FromSlog lost bound attribute")
+	}
 	if err := bound.RegisterSecret("late", redact.NewSecret("second-1b2c3d")); err != nil {
 		t.Fatal(err)
 	}
@@ -50,6 +56,17 @@ func TestLoggerFamily(t *testing.T) {
 	}
 	if strings.Contains(b.String(), "second-1b2c3d") || !strings.Contains(b.String(), "[REDACTED:late]") {
 		t.Fatal("late value not masked")
+	}
+	if !strings.Contains(b.String(), `"bound":"[REDACTED:late]"`) {
+		t.Fatal("lost masked bound attribute")
+	}
+	if err := logging.FromSlog(l.Slog()).RegisterSecret("converted", redact.NewSecret("converted-canary")); err != nil {
+		t.Fatal(err)
+	}
+	b.Reset()
+	l.Info("converted-canary")
+	if !strings.Contains(b.String(), "[REDACTED:converted]") || strings.Contains(b.String(), "converted-canary") {
+		t.Fatal("conversion did not update family")
 	}
 	var wg sync.WaitGroup
 	for i := 0; i < 50; i++ {
@@ -76,6 +93,9 @@ func TestLoggerFamily(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), "keel/log: ") || !strings.Contains(err.Error(), tc.reason) || l.Redactor() != old {
 			t.Fatalf("atomic rejection: %v", err)
 		}
+		if (tc.value != "" && strings.Contains(err.Error(), tc.value)) || (tc.label == "a b" && strings.Contains(err.Error(), tc.label)) || (tc.label == "x" && !strings.Contains(err.Error(), "x")) {
+			t.Fatal("unsafe rejection error")
+		}
 	}
 	var foreign bytes.Buffer
 	f := logging.FromSlog(slog.New(slog.NewTextHandler(&foreign, nil)))
@@ -83,11 +103,26 @@ func TestLoggerFamily(t *testing.T) {
 	if strings.Contains(foreign.String(), "synthetic.token") || !strings.Contains(foreign.String(), "[REDACTED]") {
 		t.Fatal("foreign logger not redacted")
 	}
+	plain, err := logging.New(logging.Config{Writer: &b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plain.Close()
+	if plain.Redactor() != redact.Default() {
+		t.Fatal("New default engine")
+	}
+	u, err := redact.ParseSecretURL("postgres://app:valid-canary@h/x")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, x := range []*logging.Logger{nil, f} {
 		if x.Redactor() != redact.Default() {
 			t.Fatal("default engine")
 		}
 		if err := x.RegisterSecret("x", redact.NewSecret("valid-canary")); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
+			t.Fatal(err)
+		}
+		if err := x.RegisterURL("db", u); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
 			t.Fatal(err)
 		}
 	}
@@ -98,7 +133,7 @@ func TestLoggerFamily(t *testing.T) {
 
 // DHF-TEST: keel/requirement-210, keel/ac-989, keel/ac-990, keel/ac-991
 func TestFamilyWarningsAndURL(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("a", redact.NewSecret("short")).AddSecret("b", redact.NewSecret("long\nvalue")).AddSecret("c", redact.NewSecret("public-canary")).ExcludePublicDefaults("public-canary").Build()
+	e, err := redact.NewBuilder().AddSecret("a", redact.NewSecret("tiny")).AddSecret("b", redact.NewSecret("long\nvalue")).AddSecret("c", redact.NewSecret("public-canary")).ExcludePublicDefaults("public-canary").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,9 +146,31 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 	if strings.Count(out.String(), "redaction value not registered") != 2 || !strings.Contains(out.String(), "too_short") || !strings.Contains(out.String(), "multiline") || strings.Contains(out.String(), "public_default") {
 		t.Fatal("incorrect skipped warnings")
 	}
+	rows := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(rows) != 2 {
+		t.Fatal("warning count")
+	}
+	for i, row := range rows {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(row), &record); err != nil {
+			t.Fatal(err)
+		}
+		label, reason := "a", "too_short"
+		if i == 1 {
+			label, reason = "b", "multiline"
+		}
+		if record["level"] != "WARN" || record["label"] != label || record["reason"] != reason || record["msg"] != "redaction value not registered" {
+			t.Fatalf("wrong warning: %v", record)
+		}
+		for _, value := range []string{"tiny", "long\nvalue", "public-canary"} {
+			if strings.Contains(row, value) {
+				t.Fatal("warning exposed skipped value")
+			}
+		}
+	}
 	old := l.Redactor()
 	err = l.RegisterSecret("x", redact.NewSecret("public-canary"))
-	if err == nil || !strings.Contains(err.Error(), "public_default") || l.Redactor() != old {
+	if err == nil || !strings.Contains(err.Error(), "public_default") || !strings.Contains(err.Error(), "x") || strings.Contains(err.Error(), "public-canary") || l.Redactor() != old {
 		t.Fatal("exclusion lost in family registration")
 	}
 	u, err := redact.ParseSecretURL("postgres://app:pw-canary-7f3a9c@h/x")
@@ -123,10 +180,15 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 	if err = l.RegisterURL("db", u); err != nil {
 		t.Fatal(err)
 	}
-	out.Reset()
-	// cspell:disable-next-line -- encoded URL credential fixtures
-	l.Info("pw-canary-7f3a9c cHctY2FuYXJ5LTdmM2E5Yw== YXBwOnB3LWNhbmFyeS03ZjNhOWM=")
-	if strings.Contains(out.String(), "pw-canary") || !strings.Contains(out.String(), "[REDACTED:db]") {
-		t.Fatal("URL registration missing")
+	for _, value := range []string{"pw-canary-7f3a9c", url.QueryEscape("pw-canary-7f3a9c"), base64.StdEncoding.EncodeToString([]byte("app:pw-canary-7f3a9c")), base64.StdEncoding.EncodeToString([]byte("pw-canary-7f3a9c"))} {
+		out.Reset()
+		l.Info(value)
+		var record map[string]any
+		if err := json.Unmarshal(bytes.TrimSpace(out.Bytes()), &record); err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimRight(record["msg"].(string), "=") != "[REDACTED:db]" {
+			t.Fatalf("URL form not masked: %v", record)
+		}
 	}
 }

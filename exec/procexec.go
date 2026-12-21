@@ -411,10 +411,16 @@ func (p *Process) Wait() (Result, error) {
 		}
 		tail := p.tail.lines()
 		for _, line := range tail {
+			engine := loggerRedactor(p.logger)
+			// A changed engine cannot recognize a new secret split by an earlier cut.
+			// Retain bounded storage and hide the whole prefix when its safety is unknown.
+			if line.truncated > 0 && line.engine != engine && line.data != "[REDACTED:overlong]" {
+				line.data = "[REDACTED:truncated]"
+			}
 			args := []any{
 				"event_type", "process_output_tail",
 				"stream", line.stream,
-				"data", lineRecordValue(p.logger, loggerRedactor(p.logger).RedactString(line.data)),
+				"data", lineRecordValue(p.logger, engine.RedactString(line.data)),
 			}
 			if line.declared != nil {
 				args = append(args, "declared_level", line.declared.Level().String())
@@ -689,7 +695,7 @@ func (w *captureWriter) flush() {
 // carries the program attribute; lower records stay untagged. The caller holds
 // w.mu.
 //
-// DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
+// DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171, keel/requirement-210
 func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visible bool) {
 	lineBytes := saturatingAddUint64(uint64(len(line)), truncated)
 	line = strings.TrimRight(line, "\r")
@@ -700,19 +706,23 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 	if w.classify != nil && lineBytes <= maxLogLineBytes {
 		class = w.classify(w.streamName, line)
 	}
-	data := loggerRedactor(w.logger).RedactString(maskedLine)
+	engine := loggerRedactor(w.logger)
+	data := engine.RedactString(maskedLine)
 	if lineBytes > maxLogLineBytes {
 		data = "[REDACTED:overlong]"
 		truncated = lineBytes
 	} else if truncated > 0 {
 		limit := min(uint64(maxLogLineBytes), lineBytes)
 		if uint64(len(data)) > limit {
+			for limit > 0 && !utf8.RuneStart(data[limit]) {
+				limit--
+			}
 			data = data[:limit]
 		}
 		truncated = lineBytes - uint64(len(data))
 	}
 
-	w.tail.add(w.streamName, data, class.Declared, truncated)
+	w.tail.add(w.streamName, data, class.Declared, truncated, engine)
 
 	// The failure tail requires the redacted line even when the handler would
 	// reject it. Decide before allocating record attributes.
@@ -879,13 +889,17 @@ type tailLine struct {
 	data      string
 	declared  slog.Leveler
 	truncated uint64
+	engine    *redaction.Engine
 }
 
-func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated uint64) {
+func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated uint64, engines ...*redaction.Engine) {
 	if t == nil {
 		return
 	}
 	line := tailLine{stream: stream, data: data, declared: declared, truncated: truncated}
+	if len(engines) > 0 {
+		line.engine = engines[0]
+	}
 	if len(data) > failureTailLineBytes {
 		cut := failureTailLineBytes
 		for cut > 0 && !utf8.RuneStart(data[cut]) {

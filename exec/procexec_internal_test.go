@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -521,5 +522,26 @@ func TestCapturePrivateKeyFramingBeyondRetainedPrefix(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type engineRecordingLogger struct {
+	recordingProcessLogger
+	engine *redact.Engine
+}
+
+func (l *engineRecordingLogger) Redactor() *redact.Engine { return l.engine }
+
+// DHF-TEST: keel/requirement-210
+func TestExpandedRedactionRuneBoundary(t *testing.T) {
+	e, err := redact.NewBuilder().AddSecret("x", redact.NewSecret("abcdefgh")).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &engineRecordingLogger{engine: e}
+	w := &captureWriter{logger: l, streamName: "stdout"}
+	mustWrite(t, w, "abcdefghééé\xc3\n")
+	if len(l.lines) != 1 || !utf8.ValidString(l.lines[0].data) {
+		t.Fatalf("invalid UTF-8 record: %+v", l.lines)
 	}
 }
