@@ -242,10 +242,16 @@ type registrySpan struct {
 }
 
 func (e *Engine) collectSpans(s string) []registrySpan {
+	if observer := e.state().observe.Load(); observer != nil {
+		(*observer)(s)
+	}
 	var spans []registrySpan
 	for index, r := range e.state().rules {
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
+		}
+		if observer := e.state().observePatterns.Load(); observer != nil {
+			(*observer)(r.id)
 		}
 		priority := len(defaultRules)
 		if index < len(defaultRules) {

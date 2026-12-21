@@ -23,7 +23,7 @@ func TestAliasesAndPseudonym(t *testing.T) {
 	}
 	key := redact.NewSecret("0123456789abcdef")
 	mac := hmac.New(sha256.New, []byte(key.Expose()))
-	mac.Write([]byte("user\x00alice"))
+	_, _ = mac.Write([]byte("user\x00alice"))
 	want := fmt.Sprintf("<user:%x>", mac.Sum(nil)[:6])
 	for i := 0; i < 2; i++ {
 		p, err := redact.Pseudonym(key, "user", "alice")

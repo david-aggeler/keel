@@ -68,7 +68,9 @@ func TestReports(t *testing.T) {
 	}
 	data, _ := json.Marshal(err)
 	var decoded string
-	json.Unmarshal(data, &decoded)
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
 	if decoded != text {
 		t.Fatal(string(data))
 	}
