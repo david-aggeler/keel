@@ -229,8 +229,7 @@ func (r secretReader) Read(p []byte) (int, error) { return r.read(p) }
 // DHF-REQ: keel/requirement-207
 type SecretURL struct{ value func() (raw, masked string) }
 
-// Reuse the engine's URL rules, excluding unrelated content rules so paths,
-// queries and fragments remain byte-identical.
+// Reuse the engine's URL credential policy on an isolated authority.
 var secretURLEngine = func() *Engine {
 	var rules []compiledRule
 	for _, rule := range defaultRules {
@@ -250,10 +249,27 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 	if raw == "" {
 		return SecretURL{}, nil
 	}
-	if _, err := url.Parse(raw); err != nil {
+	parsed, err := url.Parse(raw)
+	if err != nil {
 		return SecretURL{}, errSecretURL
 	}
-	masked := secretURLEngine.RedactString(raw)
+	masked := raw
+	if parsed.User != nil {
+		// Userinfo exists only in a hierarchical authority. Locate its raw
+		// bounds rather than reserializing the URL, which normalizes bytes.
+		start := 2
+		if parsed.Scheme != "" {
+			start += len(parsed.Scheme) + 1
+		}
+		end := len(raw)
+		if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
+			end = start + i
+		}
+		// A synthetic scheme lets the shared rules handle network-path URLs.
+		const prefix = "secret://"
+		authority := secretURLEngine.RedactString(prefix + raw[start:end])
+		masked = raw[:start] + strings.TrimPrefix(authority, prefix) + raw[end:]
+	}
 	return SecretURL{value: func() (string, string) { return raw, masked }}, nil
 }
 

@@ -247,6 +247,14 @@ func TestSecretURLRendering(t *testing.T) {
 		{"https://sometoken@git.example.com/r", "https://***@git.example.com/r"},
 		{"https://ghp_x:x-oauth-basic@github.com/r", "https://***:***@github.com/r"},
 		{"https://example.com/path", "https://example.com/path"},
+		{"//app:pw123456@db/x", "//app:***@db/x"},
+		{"//sometoken@git.example.com/r", "//***@git.example.com/r"},
+		{"//ghp_x:x-oauth-basic@github.com/r", "//***:***@github.com/r"},
+		{"https://example.com/?next=https://app:pw123456@db/x", "https://example.com/?next=https://app:pw123456@db/x"},
+		{"https://example.com/https://app:pw123456@db/x", "https://example.com/https://app:pw123456@db/x"},
+		{"https://example.com/#https://app:pw123456@db/x", "https://example.com/#https://app:pw123456@db/x"},
+		{"//app:pw123456@db/x?next=https://app:pw123456@db/x", "//app:***@db/x?next=https://app:pw123456@db/x"},
+
 		{"", ""},
 	} {
 		u, err := redact.ParseSecretURL(tc.raw)
