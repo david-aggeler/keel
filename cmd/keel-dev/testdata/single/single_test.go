@@ -1,3 +1,4 @@
+// cspell:ignore subtest Xcase
 package single
 
 import "testing"
