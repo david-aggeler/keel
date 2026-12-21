@@ -73,6 +73,7 @@ func TestAddConfig(t *testing.T) {
 			Peers map[key]string
 			Long  map[string]redact.Secret
 		}{}
+		cfg.Auth = auth{token: redact.Secret{}, hidden: nil}
 		cfg.Peers = map[key]string{}
 		cfg.Long = map[string]redact.Secret{strings.Repeat("x", 64): redact.NewSecret("privatevalue987")}
 		e, err := add(t, &cfg).Build()
