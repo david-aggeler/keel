@@ -410,10 +410,10 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 func TestExecPrivateKeyLineMatrix(t *testing.T) {
 	for _, width := range []int{64, 80} {
 		for _, ending := range []string{"\n", "\r\n"} {
-			for _, indent := range []string{"", "  "} {
+			for _, indent := range []string{"", "  ", strings.Repeat(" ", 65536)} {
 				for _, headers := range []bool{false, true} {
 					for _, enabled := range []bool{false, true} {
-						name := fmt.Sprintf("width=%d/crlf=%t/indent=%t/headers=%t/enabled=%t", width, ending == "\r\n", indent != "", headers, enabled)
+						name := fmt.Sprintf("width=%d/crlf=%t/indent=%d/headers=%t/enabled=%t", width, ending == "\r\n", len(indent), headers, enabled)
 						t.Run(name, func(t *testing.T) {
 							lines := []string{"-----BEGIN RSA PRIVATE KEY-----"}
 							if headers {

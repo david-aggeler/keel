@@ -147,9 +147,11 @@ func (l *DiscardedLine) frame(c byte) {
 	}
 }
 
-// Finish advances stream state once, after the complete discarded line.
-func (l *DiscardedLine) Finish() {
+// Finish advances stream state once, after the complete discarded line, and
+// reports whether the line contains private-key material.
+func (l *DiscardedLine) Finish() bool {
 	s := l.state
+	masked := l.anyBegin || s.end != "" && (!l.seen || !l.foreign || !s.body && l.header == 2 || l.endAtStart && l.endTrailing)
 	if l.open {
 		s.end = "digest"
 		s.endDigest = l.opened
@@ -164,4 +166,5 @@ func (l *DiscardedLine) Finish() {
 		}
 	}
 	*l = DiscardedLine{}
+	return masked
 }

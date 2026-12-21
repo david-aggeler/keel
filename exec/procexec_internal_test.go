@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -487,5 +488,34 @@ func TestOutputTailTruncatesLongLinesOnARuneBoundary(t *testing.T) {
 	nilTail.add("stdout", "x", nil, 0)
 	if nilTail.lines() != nil {
 		t.Fatal("nil tail must keep nothing")
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-977
+func TestCapturePrivateKeyFramingBeyondRetainedPrefix(t *testing.T) {
+	for _, chunk := range []int{1, 7, 65536, 70000} {
+		t.Run(strconv.Itoa(chunk), func(t *testing.T) {
+			logger := &recordingProcessLogger{}
+			w := &captureWriter{logger: logger, streamName: "stdout", tail: &outputTail{}}
+			input := strings.Repeat(" ", 65536) + "-----BEGIN PRIVATE KEY-----\nAAAA\n" + strings.Repeat(" ", 65536) + "-----END PRIVATE KEY-----\nBBBB\n"
+			for len(input) > 0 {
+				n := min(chunk, len(input))
+				mustWrite(t, w, input[:n])
+				input = input[n:]
+				if w.pending.Len() > 65536 {
+					t.Fatal("pending line exceeded 64 KiB")
+				}
+			}
+			w.flush()
+			want := []string{"[REDACTED:private_key]", "[REDACTED:private_key]", "[REDACTED:private_key]", "BBBB"}
+			if len(logger.lines) != len(want) {
+				t.Fatalf("records = %d, want %d", len(logger.lines), len(want))
+			}
+			for i, line := range logger.lines {
+				if line.data != want[i] {
+					t.Errorf("line %d = %q, want %q", i, line.data, want[i])
+				}
+			}
+		})
 	}
 }
