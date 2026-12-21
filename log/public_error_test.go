@@ -40,3 +40,22 @@ func TestPublicErrorCause(t *testing.T) {
 		t.Fatal("cause in ordinary log value")
 	}
 }
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1013
+func TestFailureReturnsPublicError(t *testing.T) {
+	var l *logging.Logger
+	e := logging.NewOperationalError("db.down", fmt.Errorf("private cause"))
+	e.CorrelationID = "req-1"
+	if got := l.Failure("failed", e); got != e {
+		t.Fatalf("got %v, want same pointer", got)
+	}
+	e.CorrelationID = "a b"
+	got := l.Failure("failed", e)
+	if got == nil || got == e || e.CorrelationID != "a b" {
+		t.Fatal("id replacement must use a copy")
+	}
+	if l.Failure("failed", nil) != nil {
+		t.Fatal("nil failure")
+	}
+}

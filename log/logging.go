@@ -709,6 +709,16 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 			record := r
 			if i >= h.mandatoryHandlers {
 				record = unsealRecord(r)
+				if ctx.Value(failureContextKey{}) == true {
+					filtered := slog.NewRecord(record.Time, record.Level, record.Message, record.PC)
+					record.Attrs(func(a slog.Attr) bool {
+						if a.Key != "root_cause" {
+							filtered.AddAttrs(a)
+						}
+						return true
+					})
+					record = filtered
+				}
 			}
 
 			err = errors.Join(err, handler.Handle(ctx, record))
