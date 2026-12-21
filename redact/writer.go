@@ -107,6 +107,7 @@ func (w *Writer) flush(newline bool) error {
 	if w.state().overlong {
 		w.state().discarded.Finish()
 		out = []byte("[REDACTED:overlong]")
+		w.state().engine.count("overlong")
 	} else {
 		line := string(w.state().pending)
 		masked := w.state().key.RedactLine(line)

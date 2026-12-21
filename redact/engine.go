@@ -27,6 +27,7 @@ type Rule struct {
 // is ready for use. Builders are not safe for concurrent modification.
 type Builder struct{ storage func() *builderState }
 type builderState struct {
+	counts       *counterFamily
 	aliases      []alias
 	configErrors []error
 	rules        []Rule
@@ -72,7 +73,7 @@ func (b *Builder) Build() (*Engine, error) {
 		}
 		re, err := regexp.Compile(r.Pattern)
 		if err != nil {
-			return nil, fmt.Errorf("keel/redact: rule %q pattern: %w", r.ID, err)
+			return nil, fmt.Errorf("keel/redact: rule %q invalid pattern", r.ID)
 		}
 		rules = append(rules, compiledRule{id: r.ID, trigger: asciiLower(r.Trigger), re: re, capture: true})
 		ids[r.ID] = true
@@ -91,7 +92,11 @@ func (b *Builder) Build() (*Engine, error) {
 	if len(b.state().aliases) > 0 && registry == nil {
 		registry = &registryEngine{}
 	}
-	state := &engineState{rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...)}
+	counts := b.state().counts
+	if counts == nil {
+		counts = &counterFamily{values: map[string]uint64{}}
+	}
+	state := &engineState{counts: counts, rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...)}
 	if registry != nil {
 		state.triggers = compileTriggers(rules, registry.values)
 	}
@@ -107,6 +112,7 @@ func (e *Engine) state() *engineState  { return e.storage() }
 func newEngine(s *engineState) *Engine { return &Engine{storage: func() *engineState { return s }} }
 
 type engineState struct {
+	counts   *counterFamily
 	aliases  []alias
 	rules    []compiledRule
 	registry *registryEngine
@@ -129,7 +135,7 @@ type compiledRule struct {
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-var defaultEngine = newEngine(&engineState{rules: defaultRules})
+var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}})
 
 // Default returns the shared engine containing only the default rules.
 func Default() *Engine { return defaultEngine }
@@ -177,6 +183,11 @@ func (e *Engine) RedactString(s string) string {
 //
 // DHF-REQ: keel/requirement-206
 func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int) {
+	e = e.effective()
+	return e.redactRegistry(s, offsets)
+}
+
+func (e *Engine) redactLegacy(s string, offsets []int) (string, []int) {
 	e = e.effective()
 	if e.state().registry != nil {
 		if len(e.state().aliases) == 0 && !triggerMatch(e.state().triggers, s) {

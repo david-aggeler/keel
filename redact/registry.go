@@ -118,6 +118,8 @@ func (e *Engine) Extend() *Builder {
 	e = e.effective()
 	b := NewBuilder()
 	b.state().registry = &registryBuilder{inherited: e.state().registry}
+	b.state().aliases = append([]alias(nil), e.state().aliases...)
+	b.state().counts = e.state().counts
 	for _, r := range e.state().rules[len(defaultRules):] {
 		b.state().rules = append(b.state().rules, Rule{ID: r.id, Pattern: r.re.String(), Trigger: r.trigger})
 	}
@@ -239,7 +241,7 @@ type registrySpan struct {
 	priority     int
 }
 
-func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
+func (e *Engine) collectSpans(s string) []registrySpan {
 	var spans []registrySpan
 	for index, r := range e.state().rules {
 		if !containsFold(s, r.trigger, r.unicodeFold) {
@@ -273,7 +275,11 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			add(start+prefix, end-suffix, replacement[prefix:len(replacement)-suffix])
 		}
 	}
-	for _, v := range e.state().registry.values {
+	var values []valuePattern
+	if e.state().registry != nil {
+		values = e.state().registry.values
+	}
+	for _, v := range values {
 		if !strings.Contains(s, v.trigger) {
 			continue
 		}
@@ -295,7 +301,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			if insideMarker(s, m[0], m[1]) {
 				continue
 			}
-			spans = append(spans, registrySpan{m[0], m[1], "[REDACTED:" + v.label + "]", v.label, len(defaultRules)})
+			spans = append(spans, registrySpan{m[0], m[1], "[REDACTED:" + v.label + "]", "value:" + v.label, len(defaultRules)})
 		}
 	}
 	sort.Slice(spans, func(i, j int) bool {
@@ -323,6 +329,11 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 	}
 	merged = append(merged, aliasSpans(s, e.state().aliases, merged)...)
 	sort.Slice(merged, func(i, j int) bool { return merged[i].start < merged[j].start })
+	return merged
+}
+
+func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
+	merged := e.collectSpans(s)
 	mapped := append([]int(nil), offsets...)
 	// Replace all disjoint unions together to copy the input only once.
 	matches := make([][]int, len(merged))
@@ -331,6 +342,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 	}
 	next := 0
 	s, mapped = replaceSpans(s, mapped, matches, func(string) string {
+		e.count(merged[next].name)
 		marker := merged[next].marker
 		next++
 		return marker
