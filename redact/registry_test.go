@@ -309,6 +309,26 @@ func TestRegistryURLOriginalSpelling(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-209, keel/ac-962
+func TestRegistryMarkerGrammar(t *testing.T) {
+	// DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-962
+	e, err := redact.NewBuilder().AddSecret("db", redact.NewSecret("hunter2secret")).AddSecret("c", redact.NewSecret("REDACTED")).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("malformed", func(t *testing.T) {
+		if got := e.RedactString("[REDACTED:prefix hunter2secret suffix]"); strings.Contains(got, "hunter2secret") {
+			t.Fatal("malformed marker hides registered secret")
+		}
+	})
+	t.Run("bearer", func(t *testing.T) {
+		first := e.RedactString("Bearer abcdefgh")
+		if first != "Bearer [REDACTED]" || e.RedactString(first) != first {
+			t.Fatal("bearer marker changes on second pass")
+		}
+	})
+}
+
+// DHF-TEST: keel/requirement-209, keel/ac-962
 func TestRegistryRuleMarkerIdempotence(t *testing.T) {
 	for _, label := range []string{"ghp_" + strings.Repeat("A", 36), "consumer-canary"} {
 		e, err := redact.NewBuilder().AddSecret(label, redact.NewSecret("hunter2secret")).AddRule(redact.Rule{ID: "consumer", Trigger: "consumer", Pattern: "consumer-canary"}).Build()

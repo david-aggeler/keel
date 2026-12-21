@@ -339,9 +339,16 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 // Existing redaction markers are terminal output.
 func insideMarker(s string, start, end int) bool {
 	left := strings.LastIndexByte(s[:start+1], '[')
-	if left < 0 || !strings.HasPrefix(s[left:], "[REDACTED:") {
+	if left < 0 {
 		return false
 	}
 	right := strings.IndexByte(s[left:], ']')
-	return right >= 0 && left+right >= end
+	if right < 0 || left+right < end {
+		return false
+	}
+	marker := s[left : left+right+1]
+	if marker == "[REDACTED]" {
+		return true
+	}
+	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:") : len(marker)-1])
 }
