@@ -45,6 +45,8 @@ const (
 //
 // DHF-REQ: keel/requirement-30, keel/requirement-33, keel/requirement-56, keel/requirement-200
 type Config struct {
+	// Redactor selects the shared family engine; nil uses redact.Default().
+	// DHF-REQ: keel/requirement-210
 	Redactor *redaction.Engine
 	// Service is the value stamped into the "service" field of every record.
 	Service string
