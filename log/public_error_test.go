@@ -1,0 +1,29 @@
+package log_test
+
+import (
+	"encoding/json"
+	"fmt"
+	logging "github.com/david-aggeler/keel/log"
+	"strings"
+	"testing"
+)
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1009
+func TestPublicErrorRendering(t *testing.T) {
+	e := &logging.OperationalError{Op: "canary-7f3a9c", Message: "canary-7f3a9c"}
+	if e.Error() != "operational error" {
+		t.Errorf("Error() = %q", e.Error())
+	}
+	for _, value := range []any{e, *e, struct{ E any }{e}, struct{ E any }{*e}} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+			if s := fmt.Sprintf(verb, value); strings.Contains(s, "canary-7f3a9c") {
+				t.Errorf("%s leaks: %s", verb, s)
+			}
+		}
+	}
+	b, err := json.Marshal(e)
+	if err != nil || string(b) != `{"code":""}` {
+		t.Errorf("JSON = %s, %v", b, err)
+	}
+}
