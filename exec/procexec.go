@@ -242,7 +242,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	// DHF-REQ: keel/requirement-183
 	startAttrs := withProcessID([]any{
 		"program", req.Program,
-		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs),
+		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs, loggerRedactor(logger)),
 		"working_dir", workingDir,
 	}, processID)
 	if req.MaxOutputBytes > 0 {
@@ -414,7 +414,7 @@ func (p *Process) Wait() (Result, error) {
 			args := []any{
 				"event_type", "process_output_tail",
 				"stream", line.stream,
-				"data", lineRecordValue(p.logger, line.data),
+				"data", lineRecordValue(p.logger, loggerRedactor(p.logger).RedactString(line.data)),
 			}
 			if line.declared != nil {
 				args = append(args, "declared_level", line.declared.Level().String())
@@ -680,7 +680,7 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 	if w.classify != nil {
 		class = w.classify(w.streamName, line)
 	}
-	data := redactedString(maskedLine, truncated > 0)
+	data := loggerRedactor(w.logger).RedactString(maskedLine)
 	if truncated > 0 {
 		dataLimit := uint64(maxLogLineBytes)
 		if lineBytes < dataLimit {
@@ -976,7 +976,7 @@ func (l *outputLimit) Err() error {
 	return l.err
 }
 
-func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool) string {
+func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool, engines ...*redaction.Engine) string {
 	parts := make([]string, 0, len(args)+1)
 	parts = append(parts, shellQuote(program))
 	for i, arg := range args {
@@ -985,7 +985,7 @@ func renderCommandLine(program string, args []string, sensitiveArgs map[int]bool
 		}
 		parts = append(parts, shellQuote(arg))
 	}
-	return capCommandLine(parts)
+	return capCommandLine(parts, engines...)
 }
 
 const commandLineLimit = 2048
@@ -996,7 +996,11 @@ const commandLineLimit = 2048
 // real argument boundary into apparent quoted content.
 //
 // DHF-REQ: keel/requirement-191
-func capCommandLine(parts []string) string {
+func capCommandLine(parts []string, engines ...*redaction.Engine) string {
+	engine := redaction.Default()
+	if len(engines) > 0 {
+		engine = engines[0]
+	}
 	var rendered strings.Builder
 	boundaries := make([]int, 0, len(parts)-1)
 	for i, part := range parts {
@@ -1006,7 +1010,7 @@ func capCommandLine(parts []string) string {
 		}
 		rendered.WriteString(part)
 	}
-	line, boundaries := redaction.Default().RedactStringWithOffsets(rendered.String(), boundaries)
+	line, boundaries := engine.RedactStringWithOffsets(rendered.String(), boundaries)
 	if len(line) <= commandLineLimit {
 		return line
 	}
@@ -1055,4 +1059,17 @@ func shellQuote(s string) string {
 		return s
 	}
 	return strconv.Quote(s)
+}
+
+// DHF-REQ: keel/requirement-210
+func loggerRedactor(logger processLogger) *redaction.Engine {
+	if r, ok := logger.(interface{ Redactor() *redaction.Engine }); ok {
+		return r.Redactor()
+	}
+	if l, ok := logger.(*slog.Logger); ok {
+		if r, ok := l.Handler().(interface{ Redactor() *redaction.Engine }); ok {
+			return r.Redactor()
+		}
+	}
+	return redaction.Default()
 }

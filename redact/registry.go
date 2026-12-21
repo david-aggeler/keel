@@ -32,8 +32,9 @@ type valuePattern struct {
 	re             *regexp.Regexp
 }
 type registryEngine struct {
-	values  []valuePattern
-	skipped []SkippedSecret
+	excluded map[string]bool
+	values   []valuePattern
+	skipped  []SkippedSecret
 }
 
 func (b *Builder) registryState() *registryBuilder {
@@ -118,6 +119,9 @@ func (e *Engine) Extend() *Builder {
 	e = e.effective()
 	b := NewBuilder()
 	b.state().registry = &registryBuilder{inherited: e.state().registry}
+	if e.state().registry != nil {
+		b.state().registry.excluded = cloneExclusions(e.state().registry.excluded)
+	}
 	b.state().aliases = append([]alias(nil), e.state().aliases...)
 	b.state().counts = e.state().counts
 	for _, r := range e.state().rules[len(defaultRules):] {
@@ -131,7 +135,7 @@ func (b *Builder) buildRegistry() (*registryEngine, error) {
 		return nil, nil
 	}
 	r := b.state().registry
-	result := &registryEngine{}
+	result := &registryEngine{excluded: cloneExclusions(r.excluded)}
 	if r.inherited != nil {
 		result.values = append(result.values, r.inherited.values...)
 		result.skipped = append(result.skipped, r.inherited.skipped...)
@@ -393,4 +397,12 @@ func insideMarker(s string, start, end int) bool {
 		return true
 	}
 	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+}
+
+func cloneExclusions(values map[string]bool) map[string]bool {
+	result := make(map[string]bool, len(values))
+	for k, v := range values {
+		result[k] = v
+	}
+	return result
 }

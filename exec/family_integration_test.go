@@ -1,0 +1,127 @@
+package exec_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	procexec "github.com/david-aggeler/keel/exec"
+	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/redact"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+)
+
+// DHF-TEST: keel/requirement-210, keel/ac-965
+func TestFamilyChildEngine(t *testing.T) {
+	for _, form := range []string{"keel", "slog", "derived", "context", "foreign"} {
+		t.Run(form, func(t *testing.T) {
+			for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo} {
+				var out bytes.Buffer
+				e, err := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).Build()
+				if err != nil {
+					t.Fatal(err)
+				}
+				l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: level})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer l.Close()
+				req := procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "printf '%s\\n' \"$1\"; printf '%s\\n' \"$1\" >&2; exit 3", "child", "canary-7f3a9c"}}
+				switch form {
+				case "slog":
+					req.Logger = l.Slog()
+				case "derived":
+					req.Logger = l.Slog().With("k", "v")
+				case "context":
+					req.Logger = logging.FromContext(logging.WithLogger(context.Background(), l.Slog()))
+				case "foreign":
+					req.Logger = slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: level}))
+					req.Args[3] = "Bearer synthetic.token"
+				}
+				p, err := procexec.ProcessStart(context.Background(), req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = p.Wait(); err == nil {
+					t.Fatal("missing child failure")
+				}
+				value, marker := "canary-7f3a9c", "[REDACTED:c]"
+				if form == "foreign" {
+					value = "synthetic.token"
+					marker = "[REDACTED]"
+				}
+				if strings.Contains(out.String(), value) || !strings.Contains(out.String(), marker) {
+					t.Fatalf("child records not masked for %s", form)
+				}
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-210, keel/ac-989
+func TestFamilyRunningChild(t *testing.T) {
+	var out bytes.Buffer
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	input, send := io.Pipe()
+	defer input.Close()
+	defer send.Close()
+	ready := make(chan struct{}, 1)
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "printf 'canary-7f3a9c\ncanary-'; read signal; printf '7f3a9c\n'; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not reach barrier")
+	}
+	if err = l.RegisterSecret("late", redact.NewSecret("canary-7f3a9c")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = io.WriteString(send, "go\n"); err != nil {
+		t.Fatal(err)
+	}
+	send.Close()
+	if _, err = p.Wait(); err == nil {
+		t.Fatal("missing child failure")
+	}
+	var lines, tails int
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		var r map[string]any
+		if err = json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatal(err)
+		}
+		if r["event_type"] == "process_output" {
+			lines++
+			if lines == 2 && r["data"] != "[REDACTED:late]" {
+				t.Fatal("buffered line used stale engine")
+			}
+		}
+		if r["event_type"] == "process_output_tail" {
+			tails++
+			if r["data"] != "[REDACTED:late]" {
+				t.Fatal("tail used stale engine")
+			}
+		}
+	}
+	if lines != 2 || tails != 2 {
+		t.Fatalf("line/tail counts %d/%d", lines, tails)
+	}
+}
+
+type readyWriter struct{ ready chan struct{} }
+
+func (w readyWriter) Write(p []byte) (int, error) {
+	select {
+	case w.ready <- struct{}{}:
+	default:
+	}
+	return len(p), nil
+}
