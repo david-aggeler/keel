@@ -256,7 +256,7 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 		}
 		// net/url accepts literal @ bytes inside userinfo; only the last @
 		// terminates it. Apply the default credential policy to that entire
-		// span, retaining the original username and all noncredential bytes.
+		// span, retaining the original username and the remaining URL bytes.
 		end = start + strings.LastIndexByte(raw[start:end], '@')
 		userinfo := raw[start:end]
 		credential := "***"
