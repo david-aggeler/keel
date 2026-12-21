@@ -2,6 +2,7 @@ absenttool
 aggeler
 ambig
 autonumber
+Bearerabc
 canonicality
 checksummed
 chezmoi
