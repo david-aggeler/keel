@@ -57,8 +57,8 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 			if _, err := p.Wait(); err == nil {
 				t.Fatal("expected child failure")
 			}
-			if got := calls.Load(); got != 1 {
-				t.Fatalf("line engine invocations = %d, want 1", got)
+			if got := calls.Load(); got != 2 {
+				t.Fatalf("line engine invocations = %d, want 2", got)
 			}
 			logger.Info("ordinary string", "event_type", "ordinary", "data", tc.want)
 			file, err := os.ReadFile(logger.JSONLLogPath())
@@ -245,8 +245,8 @@ func TestExecCustomHandlersReceiveStringData(t *testing.T) {
 					t.Fatalf("%s data = %#v", event, values[0].Any())
 				}
 			}
-			if got := calls.Load(); got != 1 {
-				t.Fatalf("line engine invocations = %d, want 1", got)
+			if got := calls.Load(); got != 2 {
+				t.Fatalf("line engine invocations = %d, want 2", got)
 			}
 		})
 	}
@@ -334,7 +334,7 @@ func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
 	if _, err := p.Wait(); err == nil {
 		t.Fatal("expected child failure")
 	}
-	if calls.Load() != 1 {
+	if calls.Load() != 2 {
 		t.Fatalf("disabled line engine invocations = %d", calls.Load())
 	}
 	if logger.calls.Load() != 0 {

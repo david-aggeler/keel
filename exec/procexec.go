@@ -460,6 +460,7 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 }
 
 type captureWriter struct {
+	pendingLast    byte
 	privateKey     pemstate.State
 	discardedKey   pemstate.DiscardedLine
 	mu             sync.Mutex
@@ -536,6 +537,9 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 // appendPending retains a bounded prefix of the current logical line and
 // counts the remainder without allocating for it.
 func (w *captureWriter) appendPending(p []byte) {
+	if len(p) > 0 {
+		w.pendingLast = p[len(p)-1]
+	}
 	w.updatePendingVisibility(p)
 	// Classify all physical-line bytes once the retained prefix fills up.
 	// DHF-REQ: keel/requirement-213
@@ -615,6 +619,15 @@ func (w *captureWriter) emitPendingLine() {
 		w.pendingVisible = true
 	}
 	data := w.pending.Bytes()
+	total := saturatingAddUint64(uint64(len(data)), w.pendingDropped)
+	if w.pendingLast == '\r' {
+		total--
+		if w.pendingDropped > 0 {
+			w.pendingDropped--
+		} else {
+			data = data[:len(data)-1]
+		}
+	}
 	cut := len(data)
 	if cut > 0 {
 		start := cut - 1
@@ -646,6 +659,12 @@ func (w *captureWriter) emitPendingLine() {
 	w.pendingDropped = 0
 	w.pendingVisible = false
 	w.pendingUTF8Len = 0
+	if total > maxLogLineBytes {
+		line = ""
+		maskedLine = "[REDACTED:overlong]"
+		truncated = total
+		visible = true
+	}
 	w.logLine(line, maskedLine, truncated, visible)
 }
 
@@ -677,28 +696,21 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 		return
 	}
 	var class LineClass
-	if w.classify != nil {
+	if w.classify != nil && lineBytes <= maxLogLineBytes {
 		class = w.classify(w.streamName, line)
 	}
 	data := loggerRedactor(w.logger).RedactString(maskedLine)
-	if truncated > 0 {
-		dataLimit := uint64(maxLogLineBytes)
-		if lineBytes < dataLimit {
-			dataLimit = lineBytes
+	if lineBytes > maxLogLineBytes {
+		data = "[REDACTED:overlong]"
+		truncated = lineBytes
+	} else if truncated > 0 {
+		limit := min(uint64(maxLogLineBytes), lineBytes)
+		if uint64(len(data)) > limit {
+			data = data[:limit]
 		}
-		if uint64(len(data)) > dataLimit {
-			cut := int(dataLimit)
-			for cut > 0 && !utf8.RuneStart(data[cut]) {
-				cut--
-			}
-			data = data[:cut]
-		}
-		// ac-889 defines truncation against the emitted, already-redacted data,
-		// so length-changing redaction is part of the exact byte delta. Capping
-		// expanding redaction at the original logical-line length keeps that
-		// delta non-negative as well as exact.
 		truncated = lineBytes - uint64(len(data))
 	}
+
 	w.tail.add(w.streamName, data, class.Declared, truncated)
 
 	// The failure tail requires the redacted line even when the handler would

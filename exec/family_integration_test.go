@@ -125,3 +125,47 @@ func (w readyWriter) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
+
+// DHF-TEST: keel/requirement-210, keel/ac-966, keel/requirement-81, keel/ac-889
+func TestFamilyOverlongChild(t *testing.T) {
+	for _, end := range []string{"\n", "\r\n", ""} {
+		for _, size := range []int{65536, 65600} {
+			var out bytes.Buffer
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := strings.Repeat("x", size)
+			calls := 0
+			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(line + end), Classify: func(_, _ string) procexec.LineClass { calls++; return procexec.LineClass{} }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = p.Wait(); err == nil {
+				t.Fatal("missing failure")
+			}
+			l.Close()
+			seen := 0
+			for _, row := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+				var r map[string]any
+				if err = json.Unmarshal([]byte(row), &r); err != nil {
+					t.Fatal(err)
+				}
+				if r["event_type"] != "process_output" && r["event_type"] != "process_output_tail" {
+					continue
+				}
+				seen++
+				if size > 65536 {
+					if r["data"] != "[REDACTED:overlong]" || r["truncated_bytes"] != float64(65600) {
+						t.Fatalf("overlong record has data length %d and truncated_bytes %v", len(r["data"].(string)), r["truncated_bytes"])
+					}
+				} else if r["event_type"] == "process_output" && (r["data"] != line || r["truncated_bytes"] != nil) {
+					t.Fatal("boundary line changed")
+				}
+			}
+			if seen != 2 || (size > 65536 && calls != 0) || (size == 65536 && calls != 1) {
+				t.Fatalf("records/calls %d/%d", seen, calls)
+			}
+		}
+	}
+}

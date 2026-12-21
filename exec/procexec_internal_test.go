@@ -133,11 +133,11 @@ func TestCaptureWriterCapsAnOverlongPendingLine(t *testing.T) {
 			if len(got.data) > maxLogLineBytes || !utf8.ValidString(got.data) {
 				t.Fatalf("logged data bytes/valid = %d/%v, want at most %d valid bytes", len(got.data), utf8.ValidString(got.data), maxLogLineBytes)
 			}
-			if got.truncatedBytes != uint64(len(line)-len(got.data)) {
+			if got.truncatedBytes != uint64(len(line)) {
 				t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
 			}
 			tailLines := tail.lines()
-			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)-len(tailLines[0].data)) {
+			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)) {
 				t.Fatalf("tail = %#v, want one line with all earlier and tail truncation counted", tailLines)
 			}
 		})
@@ -190,7 +190,7 @@ func TestCaptureWriterRedactsCredentialSpanningLogLineCap(t *testing.T) {
 				if len(got.data) > maxLogLineBytes {
 					t.Fatalf("logged data bytes = %d, want at most %d", len(got.data), maxLogLineBytes)
 				}
-				if got.truncatedBytes != uint64(len(line)-len(got.data)) {
+				if got.truncatedBytes != uint64(len(line)) {
 					t.Fatalf("truncated_bytes = %d, want %d", got.truncatedBytes, len(line)-len(got.data))
 				}
 			})
@@ -229,7 +229,7 @@ func TestCaptureWriterKeepsExpandingRedactionTruncationExact(t *testing.T) {
 				t.Fatalf("truncated_bytes = %d, want exact non-negative delta %d", got.truncatedBytes, len(line)-len(got.data))
 			}
 			tailLines := tail.lines()
-			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)-len(tailLines[0].data)) {
+			if len(tailLines) != 1 || tailLines[0].truncated != uint64(len(line)-len(got.data)) {
 				t.Fatalf("tail = %#v, want exact non-negative truncation", tailLines)
 			}
 		})
@@ -256,11 +256,11 @@ func TestCaptureWriterCountsPast32BitMaxInt(t *testing.T) {
 
 	w.flush()
 
-	if len(logger.lines) != 1 || logger.lines[0].truncatedBytes != dropped {
+	if len(logger.lines) != 1 || logger.lines[0].truncatedBytes != dropped+1 {
 		t.Fatalf("records = %#v, want truncated_bytes=%d", logger.lines, dropped)
 	}
 	tailLines := tail.lines()
-	if len(tailLines) != 1 || tailLines[0].truncated != dropped {
+	if len(tailLines) != 1 || tailLines[0].truncated != dropped+1 {
 		t.Fatalf("tail = %#v, want truncated=%d", tailLines, dropped)
 	}
 	if got, want := saturatingAddUint64(^uint64(0)-1, 2), ^uint64(0); got != want {
@@ -365,13 +365,13 @@ func TestCaptureWriterClassifiesOnlyRetainedPrefixOfOverlongLine(t *testing.T) {
 				w.flush()
 			}
 
-			if got, want := classified, line[:maxLogLineBytes]; got != want {
+			if got, want := classified, ""; got != want {
 				t.Fatalf("classified line bytes = %d, want retained prefix bytes = %d", len(got), len(want))
 			}
 			if len(logger.lines) != 1 || logger.lines[0].level != "DEBUG" || logger.lines[0].declaredLevel != "" {
 				t.Fatalf("records = %#v, want suffix marker outside the classification boundary", logger.lines)
 			}
-			if got, want := logger.lines[0].truncatedBytes, uint64(len(" LEVEL=ERROR")); got != want {
+			if got, want := logger.lines[0].truncatedBytes, uint64(len(line)); got != want {
 				t.Fatalf("truncated_bytes = %d, want %d", got, want)
 			}
 		})

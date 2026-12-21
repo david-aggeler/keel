@@ -6,16 +6,14 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
-
-	logging "github.com/david-aggeler/keel/log"
 )
 
 const maxLogLineBytes = 64 * 1024
 
 // lineLogWriter routes child-process output through keel/log line by line:
 // every complete line becomes a log record (timestamped, redacted, delivered to
-// all sinks) while the child is still running. Each record keeps at most the first 64 KiB
-// and reports any dropped bytes in truncated_bytes.
+// all sinks) while the child is still running. Lines over 64 KiB become a marker
+// with their full length in truncated_bytes.
 //
 // This is the only sanctioned way for keel-dev to surface child output; handing
 // os.Stdout/os.Stderr to a subprocess is a lint violation (no-raw-stdout-stream).
@@ -30,6 +28,7 @@ type lineLogWriter struct {
 	buf     bytes.Buffer
 	level   slog.Level
 	dropped int64
+	last    byte
 }
 
 func newLineLogWriter(logger *slog.Logger, step, stream string) *lineLogWriter {
@@ -47,6 +46,7 @@ func (w *lineLogWriter) Write(p []byte) (int, error) {
 			w.dropped = 0
 			continue
 		}
+		w.last = b
 		if w.buf.Len() < maxLogLineBytes {
 			if w.buf.Cap() == 0 {
 				// Reserve once and reuse on Reset; geometric growth must not
@@ -83,13 +83,15 @@ func (w *lineLogWriter) emit(line string) {
 	// One level for both streams; the stream is an attribute, and a child's
 	// failure is reported from its exit status by keel/exec (keel/requirement-24).
 	attrs := []any{"stream", w.stream, "step", w.step, "event_type", "process_output"}
-	if w.dropped > 0 {
-		attrs = append(attrs, "truncated_bytes", w.dropped)
-		// The URL credential terminator may be in the discarded suffix.
-		// Complete it for redaction before any sink sees the retained prefix,
-		// then remove the synthetic terminator, as keel/exec does for its lines.
-		line = strings.TrimSuffix(logging.RedactString(line+"@"), "@")
+	total := int64(w.buf.Len()) + w.dropped
+	if w.last == '\r' {
+		total--
 	}
+	if total > maxLogLineBytes {
+		attrs = append(attrs, "truncated_bytes", total)
+		line = "[REDACTED:overlong]"
+	}
+
 	w.logger.Log(context.Background(), w.level, line, attrs...)
 }
 
