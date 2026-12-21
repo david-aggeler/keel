@@ -1,0 +1,472 @@
+package redact_test
+
+import (
+	"bytes"
+	"encoding"
+	"encoding/base64"
+	"encoding/gob"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"go/build"
+	"io"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/david-aggeler/keel/redact"
+)
+
+const secretCanary = "canary-7f3a9c"
+
+var secretVerbs = []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%T", "%p", "%20.4s", "%#q"}
+
+func secretOutputs(t *testing.T, value any) []string {
+	t.Helper()
+	var out []string
+	for _, verb := range secretVerbs {
+		out = append(out, fmt.Sprintf(verb, value))
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = append(out, string(b))
+	for _, jsonHandler := range []bool{false, true} {
+		var b bytes.Buffer
+		var h slog.Handler = slog.NewTextHandler(&b, nil)
+		if jsonHandler {
+			h = slog.NewJSONHandler(&b, nil)
+		}
+		slog.New(h).Info("test", "value", value)
+		out = append(out, b.String())
+	}
+	var gobBytes bytes.Buffer
+	// gob may refuse a type with no exported fields. Even on failure it
+	// must not have written any secret bytes.
+	_ = gob.NewEncoder(&gobBytes).Encode(value)
+	out = append(out, gobBytes.String())
+	return out
+}
+
+func noSecretOutput(t *testing.T, value any, raw string, partial bool) {
+	t.Helper()
+	for _, out := range secretOutputs(t, value) {
+		for _, forbidden := range []string{raw, hex.EncodeToString([]byte(raw)), strings.ToUpper(hex.EncodeToString([]byte(raw))), base64.StdEncoding.EncodeToString([]byte(raw))} {
+			if strings.Contains(out, forbidden) {
+				t.Fatalf("secret appeared in rendering of %T", value)
+			}
+		}
+		if partial {
+			for i := 0; i+4 <= len(raw); i++ {
+				if strings.Contains(out, raw[i:i+4]) {
+					t.Fatalf("partial secret appeared in rendering of %T", value)
+				}
+			}
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-954
+func TestSecretRendering(t *testing.T) {
+	s := redact.NewSecret(secretCanary)
+	for _, v := range []any{s, &s, struct{ Value redact.Secret }{s}, &struct{ Value redact.Secret }{s}, struct{ value redact.Secret }{s}, &struct{ value redact.Secret }{s}} {
+		noSecretOutput(t, v, secretCanary, false)
+	}
+	for _, s := range []redact.Secret{s, {}} {
+		want := ""
+		if s.IsSet() {
+			want = "[REDACTED]"
+		}
+		for _, v := range []any{s, &s} {
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d", "%20.4s", "%#q"} {
+				if got := fmt.Sprintf(verb, v); got != want {
+					t.Errorf("%s = %q, want %q", verb, got, want)
+				}
+			}
+			text, err := v.(encoding.TextMarshaler).MarshalText()
+			if err != nil || string(text) != want {
+				t.Fatal("text rendering differs")
+			}
+			b, err := json.Marshal(v)
+			if err != nil || string(b) != `"`+want+`"` {
+				t.Fatal("JSON rendering differs")
+			}
+		}
+		if s.String() != want || s.GoString() != want || s.LogValue().String() != want {
+			t.Fatal("direct rendering differs")
+		}
+		b, err := json.Marshal(struct{ Value redact.Secret }{s})
+		if err != nil || string(b) != `{"Value":"`+want+`"}` {
+			t.Fatal("exported field JSON rendering differs")
+		}
+		if got := fmt.Sprintf("%#v", struct{ Value redact.Secret }{s}); !strings.Contains(got, "Value:"+want) {
+			t.Fatal("exported field fmt rendering differs")
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-955
+func TestSecretDecoding(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		newValue func() interface {
+			encoding.TextUnmarshaler
+			json.Unmarshaler
+			Expose() string
+			IsSet() bool
+		}
+		valid string
+	}{
+		{"secret", func() interface {
+			encoding.TextUnmarshaler
+			json.Unmarshaler
+			Expose() string
+			IsSet() bool
+		} { return new(redact.Secret) }, secretCanary},
+		{"url", func() interface {
+			encoding.TextUnmarshaler
+			json.Unmarshaler
+			Expose() string
+			IsSet() bool
+		} { return new(redact.SecretURL) }, "postgres://app:" + secretCanary + "@db/x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v := tc.newValue()
+			for _, method := range []string{"text", "json"} {
+				decode := func(input string) error {
+					if method == "text" {
+						return v.UnmarshalText([]byte(input))
+					}
+					b, _ := json.Marshal(input)
+					return v.UnmarshalJSON(b)
+				}
+				if err := decode(tc.valid); err != nil || v.Expose() != tc.valid || !v.IsSet() {
+					t.Fatal("valid decode differs")
+				}
+				for _, marker := range []string{"***", "[REDACTED]", "[REDACTED:db]"} {
+					if err := decode(marker); err == nil || err.Error() != "keel/redact: marker is not a secret" {
+						t.Fatal("marker accepted or error differs")
+					}
+					if v.Expose() != tc.valid {
+						t.Fatal("failed decode changed value")
+					}
+				}
+				if err := decode(""); err != nil || v.IsSet() || v.Expose() != "" {
+					t.Fatal("empty decode differs")
+				}
+			}
+			if err := v.UnmarshalText([]byte(tc.valid)); err != nil {
+				t.Fatal(err)
+			}
+			if err := v.UnmarshalJSON([]byte("null")); err != nil || v.IsSet() {
+				t.Fatal("null decode differs")
+			}
+			for _, invalid := range []string{`123`, `{}`, `[]`, `true`, `"` + secretCanary, `"\z` + secretCanary + `"`} {
+				if err := v.UnmarshalJSON([]byte(invalid)); err == nil || strings.Contains(err.Error(), secretCanary) {
+					t.Fatal("invalid JSON error differs")
+				}
+			}
+		})
+	}
+	var fields struct {
+		Secret redact.Secret
+		URL    redact.SecretURL
+	}
+	if err := json.Unmarshal([]byte(`{"Secret":"canary-7f3a9c","URL":"https://app:canary-7f3a9c@host/path"}`), &fields); err != nil || fields.Secret.Expose() != secretCanary || fields.URL.Expose() != "https://app:"+secretCanary+"@host/path" {
+		t.Fatal("struct decoding differs")
+	}
+	for _, invalid := range []string{"postgres://u:" + secretCanary + "@h:bad port/db", "https://" + secretCanary + "%zz@h/"} {
+		u, err := redact.ParseSecretURL(invalid)
+		if err == nil || err.Error() != "keel/redact: invalid secret URL" || u.IsSet() {
+			t.Fatal("invalid URL error differs")
+		}
+		b, _ := json.Marshal(invalid)
+		if err := fields.URL.UnmarshalJSON(b); err == nil || err.Error() != "keel/redact: invalid secret URL" {
+			t.Fatal("URL decode error differs")
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-956
+func TestSecretAccessAndMethodSets(t *testing.T) {
+	s := redact.NewSecret(secretCanary)
+	if !s.IsSet() || s.Expose() != secretCanary || (redact.Secret{}).IsSet() || redact.NewSecret("").IsSet() {
+		t.Fatal("access differs")
+	}
+	for _, tc := range []struct {
+		a, b redact.Secret
+		want bool
+	}{
+		{s, redact.NewSecret(secretCanary), true}, {s, redact.NewSecret("canary-7f3a9d"), false}, {s, redact.NewSecret("short"), false}, {s, {}, false}, {{}, s, false}, {{}, {}, false},
+	} {
+		if tc.a.Equal(tc.b) != tc.want {
+			t.Fatal("Equal differs")
+		}
+	}
+	if reflect.DeepEqual(s, redact.NewSecret(secretCanary)) {
+		t.Fatal("secrets must be closure-held")
+	}
+	for _, tc := range []struct {
+		value   any
+		methods []string
+	}{
+		{redact.Secret{}, []string{"ApplyBasic", "ApplyBearer", "Equal", "Expose", "Format", "GoString", "IsSet", "LogValue", "MarshalJSON", "MarshalText", "Reader", "String"}},
+		{redact.SecretURL{}, []string{"Expose", "Format", "GoString", "IsSet", "LogValue", "MarshalJSON", "MarshalText", "String"}},
+	} {
+		for _, pointer := range []bool{false, true} {
+			typ := reflect.TypeOf(tc.value)
+			want := slices.Clone(tc.methods)
+			if pointer {
+				typ = reflect.PointerTo(typ)
+				want = append(want, "UnmarshalJSON", "UnmarshalText")
+				slices.Sort(want)
+			}
+			var got []string
+			for i := 0; i < typ.NumMethod(); i++ {
+				got = append(got, typ.Method(i).Name)
+			}
+			if !slices.Equal(got, want) {
+				t.Fatalf("%v methods = %v, want %v", typ, got, want)
+			}
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-957
+func TestSecretURLRendering(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"postgres://app:pw123456@db:5432/x?sslmode=disable", "postgres://app:***@db:5432/x?sslmode=disable"},
+		{"https://sometoken@git.example.com/r", "https://***@git.example.com/r"},
+		{"https://ghp_x:x-oauth-basic@github.com/r", "https://***:***@github.com/r"},
+		{"https://example.com/path", "https://example.com/path"},
+		{"", ""},
+	} {
+		u, err := redact.ParseSecretURL(tc.raw)
+		if err != nil || u.Expose() != tc.raw || u.IsSet() != (tc.raw != "") {
+			t.Fatal("URL access differs")
+		}
+		for _, v := range []any{u, &u} {
+			for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%d"} {
+				if fmt.Sprintf(verb, v) != tc.want {
+					t.Fatal("URL fmt differs")
+				}
+			}
+			b, err := v.(encoding.TextMarshaler).MarshalText()
+			if err != nil || string(b) != tc.want {
+				t.Fatal("URL text differs")
+			}
+			b, err = json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			if err := json.Unmarshal(b, &got); err != nil || got != tc.want {
+				t.Fatal("URL JSON differs")
+			}
+		}
+		if u.String() != tc.want || u.GoString() != tc.want || u.LogValue().String() != tc.want {
+			t.Fatal("URL direct rendering differs")
+		}
+	}
+	u, err := redact.ParseSecretURL("https://app:" + secretCanary + "@host/path")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []any{u, &u, struct{ Value redact.SecretURL }{u}, struct{ value redact.SecretURL }{u}} {
+		noSecretOutput(t, v, secretCanary, false)
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-984
+func TestSecretHeaders(t *testing.T) {
+	h := http.Header{"Authorization": {"old"}}
+	if err := redact.NewSecret(secretCanary).ApplyBearer(h); err != nil || h.Get("Authorization") != "Bearer "+secretCanary {
+		t.Fatal("bearer differs")
+	}
+	if err := redact.NewSecret("p:w").ApplyBasic(h, "app"); err != nil {
+		t.Fatal(err)
+	}
+	u, p, ok := (&http.Request{Header: h}).BasicAuth()
+	if !ok || u != "app" || p != "p:w" {
+		t.Fatal("basic differs")
+	}
+	for _, tc := range []struct {
+		secret     redact.Secret
+		user, want string
+		basic      bool
+	}{
+		{redact.Secret{}, "app", "keel/redact: secret is not set", false},
+		{redact.Secret{}, "app", "keel/redact: secret is not set", true},
+		{redact.NewSecret("canary 7f3a9c"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret(secretCanary + "\n"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret("=abc"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret("abc=def"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret("***"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret(secretCanary), "a:b", "keel/redact: invalid basic-auth user", true},
+		{redact.NewSecret(secretCanary), "a\rb", "keel/redact: invalid basic-auth user", true},
+		{redact.NewSecret(secretCanary), "a\nb", "keel/redact: invalid basic-auth user", true},
+		{redact.NewSecret(secretCanary), "a\x00b", "keel/redact: invalid basic-auth user", true},
+	} {
+		h := http.Header{"Authorization": {"old"}, "X-Keep": {"yes"}}
+		before := h.Clone()
+		var err error
+		if tc.basic {
+			err = tc.secret.ApplyBasic(h, tc.user)
+		} else {
+			err = tc.secret.ApplyBearer(h)
+		}
+		if err == nil || err.Error() != tc.want || !reflect.DeepEqual(h, before) {
+			t.Fatal("failure mutated header or error differs")
+		}
+	}
+	var nilHeader http.Header
+	var nilPointer *testHeader
+	for _, h := range []redact.HeaderSetter{nil, nilHeader, nilPointer} {
+		for _, basic := range []bool{false, true} {
+			var err error
+			if basic {
+				err = redact.NewSecret(secretCanary).ApplyBasic(h, "app")
+			} else {
+				err = redact.NewSecret(secretCanary).ApplyBearer(h)
+			}
+			if err == nil || err.Error() != "keel/redact: header is nil" {
+				t.Fatal("nil header error differs")
+			}
+		}
+	}
+	custom := new(testHeader)
+	if err := redact.NewSecret("abc.DEF-1_~+/==").ApplyBearer(custom); err != nil || custom.value != "Bearer abc.DEF-1_~+/==" {
+		t.Fatal("custom setter differs")
+	}
+}
+
+type testHeader struct{ value string }
+
+func (h *testHeader) Set(key, value string) {
+	if key == "Authorization" {
+		h.value = value
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-984
+func TestSecretDependencyBoundary(t *testing.T) {
+	// go/build resolves the compile graph without invoking another command or
+	// including the net/http import used by these external contract tests.
+	seen := map[string]bool{}
+	var visit func(string, string)
+	visit = func(path, dir string) {
+		if seen[path] {
+			return
+		}
+		seen[path] = true
+		var pkg *build.Package
+		var err error
+		if strings.HasPrefix(path, "github.com/david-aggeler/keel/") {
+			pkg, err = build.Default.ImportDir("../"+strings.TrimPrefix(path, "github.com/david-aggeler/keel/"), 0)
+		} else {
+			pkg, err = build.Default.Import(path, dir, 0)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range pkg.Imports {
+			if imp != "C" {
+				visit(imp, pkg.Dir)
+			}
+		}
+	}
+	visit(".", ".")
+	if seen["net"] || seen["net/http"] {
+		t.Fatal("redact imports network stack")
+	}
+	allowed := map[string]bool{}
+	var urlDeps func(string)
+	urlDeps = func(path string) {
+		if allowed[path] {
+			return
+		}
+		allowed[path] = true
+		pkg, err := build.Default.Import(path, "", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range pkg.Imports {
+			if imp != "C" {
+				urlDeps(imp)
+			}
+		}
+	}
+	urlDeps("net/url")
+	for path := range seen {
+		if strings.HasPrefix(path, "net/") && !allowed[path] {
+			t.Fatalf("unexpected dependency %s", path)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-985
+func TestParseBearer(t *testing.T) {
+	for _, tc := range []struct {
+		header, want string
+		ok           bool
+	}{
+		{"Bearer abc.DEF-1_~+/==", "abc.DEF-1_~+/==", true}, {"bEARER   abc", "abc", true},
+		{"", "", false}, {"Bearer", "", false}, {"Bearer ", "", false}, {"Bearerabc", "", false}, {"Bearer abc def", "", false}, {"Basic dTpw", "", false}, {"Bearer [REDACTED]", "", false}, {"Bearer ***", "", false},
+		{"Bearer\tabc", "", false}, {"Bearer abc\r\n", "", false}, {"Bearer =", "", false}, {"Bearer abc=def", "", false}, {"Bearer abc ", "", false}, {" Bearer abc", "", false}, {"Bearer abc,def", "", false}, {"Bearer é", "", false},
+	} {
+		s, ok := redact.ParseBearer(tc.header)
+		if ok != tc.ok || s.Expose() != tc.want || s.IsSet() != tc.ok {
+			t.Fatalf("parse result differs for %q", tc.header)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/ac-986
+func TestSecretReader(t *testing.T) {
+	s := redact.NewSecret(secretCanary)
+	a, b := s.Reader(), s.Reader()
+	for _, r := range []io.Reader{a, b} {
+		noSecretOutput(t, r, secretCanary, true)
+	}
+	var gotA, gotB []byte
+	for i := range len(secretCanary) {
+		for j, r := range []io.Reader{a, b} {
+			var buf [1]byte
+			n, err := r.Read(buf[:])
+			if n != 1 || err != nil {
+				t.Fatal("reader ended early")
+			}
+			if j == 0 {
+				gotA = append(gotA, buf[0])
+			} else {
+				gotB = append(gotB, buf[0])
+			}
+			if i == 4 {
+				noSecretOutput(t, r, secretCanary, true)
+			}
+		}
+	}
+	if string(gotA) != secretCanary || string(gotB) != secretCanary {
+		t.Fatal("reader bytes differ")
+	}
+	for _, r := range []io.Reader{a, b} {
+		if n, err := r.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+			t.Fatal("reader must end with EOF")
+		}
+	}
+	if n, err := (redact.Secret{}).Reader().Read(make([]byte, 1)); n != 0 || err == nil || err.Error() != "keel/redact: secret is not set" {
+		t.Fatal("unset reader error differs")
+	}
+	r := s.Reader()
+	if n, err := r.Read(nil); n != 0 || err != nil {
+		t.Fatal("empty read advanced reader")
+	}
+	all, err := io.ReadAll(r)
+	if err != nil || string(all) != secretCanary {
+		t.Fatal("full reader differs")
+	}
+}
