@@ -187,3 +187,24 @@ func TestAddConfigBoundaries(t *testing.T) {
 		}
 	})
 }
+
+// DHF-TEST: keel/requirement-208 keel/ac-1036
+func TestAddConfigSecretFreeMaps(t *testing.T) {
+	for _, ports := range []any{
+		map[int]string{1: "http"},
+		map[int]any{1: "http", 2: []any{3}},
+		map[any]any{"port": map[int]string{1: "http"}},
+	} {
+		cfg := struct {
+			Ports any
+			Token redact.Secret
+		}{ports, redact.NewSecret("privatevalue987")}
+		e, err := redact.NewBuilder().AddConfig(&cfg).Build()
+		if err != nil || e == nil {
+			t.Fatalf("ports %T: engine=%v err=%v", ports, e, err)
+		}
+		if got := e.RedactString("privatevalue987"); got != "[REDACTED:Token]" {
+			t.Fatal(got)
+		}
+	}
+}
