@@ -50,7 +50,15 @@ func (e *OperationalError) Error() string {
 
 // Unwrap exposes the cause so errors.Is/errors.As work through the carrier.
 // Unlike the wire-string concat sites, a Go error chain genuinely survives here. (KD10.)
-func (e *OperationalError) Unwrap() error { return e.Err }
+func (e *OperationalError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	if e.cause != nil {
+		return e.cause()
+	}
+	return e.Err
+}
 
 // reservedLogKeys are the keys that LogValue emits for the carrier's own fields.
 // Metadata entries with these keys are silently dropped to avoid duplicate/ambiguous
@@ -78,16 +86,24 @@ func (e *OperationalError) LogValue() slog.Value {
 	if e == nil {
 		return slog.GroupValue()
 	}
-	attrs := make([]slog.Attr, 0, 3+len(e.Metadata))
+	attrs := []slog.Attr{slog.String("code", publicToken(e.Code, "invalid_code"))}
+	if e.CorrelationID != "" {
+		attrs = append(attrs, slog.String("correlation_id", publicToken(e.CorrelationID, "invalid_id")))
+	}
+	if p := e.publicValues(); len(p) > 0 {
+		values := make([]slog.Attr, 0, len(p))
+		for k, v := range p {
+			values = append(values, slog.Any(k, v))
+		}
+		attrs = append(attrs, slog.Attr{Key: "public", Value: slog.GroupValue(values...)})
+	}
 	if e.Op != "" {
 		attrs = append(attrs, slog.String("op", e.Op))
 	}
 	if e.Message != "" {
 		attrs = append(attrs, slog.String("message", e.Message))
 	}
-	if e.Err != nil {
-		attrs = append(attrs, slog.String("root_cause", redactString(e.Err.Error())))
-	}
+
 	if e.Task != "" {
 		attrs = append(attrs, slog.String("task", e.Task))
 	}

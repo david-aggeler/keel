@@ -27,3 +27,16 @@ func TestPublicErrorRendering(t *testing.T) {
 		t.Errorf("JSON = %s, %v", b, err)
 	}
 }
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1011
+func TestPublicErrorCause(t *testing.T) {
+	cause := fmt.Errorf("canary-7f3a9c")
+	e := logging.NewOperationalError("db.down", cause)
+	if e.Unwrap() != cause {
+		t.Fatal("cause not reachable")
+	}
+	if strings.Contains(e.LogValue().String(), "canary-7f3a9c") {
+		t.Fatal("cause in ordinary log value")
+	}
+}
