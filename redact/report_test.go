@@ -99,3 +99,48 @@ func TestReports(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-209 keel/ac-988 keel/ac-1028
+func TestAliasExtensionAndOpacity(t *testing.T) {
+	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1")
+	e, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := e.Extend().AddSecret("d", redact.NewSecret("second-1b2c3d")).AddAlias("bobby", "u2").Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.RedactString("canary-7f3a9c second-1b2c3d alice-example bobby"); got != "[REDACTED:c] second-1b2c3d u1 bobby" {
+		t.Fatal(got)
+	}
+	if got := f.RedactString("canary-7f3a9c second-1b2c3d alice-example bobby"); got != "[REDACTED:c] [REDACTED:d] u1 u2" {
+		t.Fatal(got)
+	}
+	if !reflect.DeepEqual(e.Stats(), f.Stats()) || e.Stats()["value:c"] != 2 || e.Stats()["value:d"] != 1 {
+		t.Fatal(e.Stats(), f.Stats())
+	}
+	w := e.NewWriter(io.Discard)
+	if _, err := w.Write([]byte("pending canary-7f3a9c")); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []any{b, *b, e, *e, w, *w, struct {
+		b *redact.Builder
+		e *redact.Engine
+		w *redact.Writer
+	}{b, e, w}} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
+			s := fmt.Sprintf(verb, v)
+			if strings.Contains(s, "canary") || strings.Contains(s, "alice-example") || strings.Contains(s, "pending") {
+				t.Fatal(s)
+			}
+		}
+		data, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "canary") || strings.Contains(string(data), "alice-example") {
+			t.Fatal(string(data))
+		}
+	}
+}
