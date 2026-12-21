@@ -1046,17 +1046,6 @@ func capCommandLine(parts []string, engines ...*redaction.Engine) string {
 	return line[:cut] + suffix
 }
 
-func redactedString(s string, truncated bool) string {
-	if !truncated {
-		return redaction.Default().RedactString(s)
-	}
-	// Complete any credential syntax whose terminator fell beyond the retained
-	// prefix. Redaction then sees the sensitive span without retaining the
-	// dropped suffix. Removing the synthetic terminator restores the bounded
-	// prefix shape; conservative masking is preferable to exposing a secret.
-	return strings.TrimSuffix(redaction.Default().RedactString(s+"@"), "@")
-}
-
 func shellQuote(s string) string {
 	if s == "" {
 		return "''"
