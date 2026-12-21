@@ -27,6 +27,7 @@ type Rule struct {
 // is ready for use. Builders are not safe for concurrent modification.
 type Builder struct{ storage func() *builderState }
 type builderState struct {
+	aliases      []alias
 	configErrors []error
 	rules        []Rule
 	registry     *registryBuilder
@@ -80,7 +81,17 @@ func (b *Builder) Build() (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	state := &engineState{rules: rules, registry: registry}
+	seenAliases := map[string]bool{}
+	for _, a := range b.state().aliases {
+		if len(a.value) < 3 || seenAliases[a.value] {
+			return nil, fmt.Errorf("keel/redact: short or duplicate alias")
+		}
+		seenAliases[a.value] = true
+	}
+	if len(b.state().aliases) > 0 && registry == nil {
+		registry = &registryEngine{}
+	}
+	state := &engineState{rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...)}
 	if registry != nil {
 		state.triggers = compileTriggers(rules, registry.values)
 	}
@@ -96,6 +107,7 @@ func (e *Engine) state() *engineState  { return e.storage() }
 func newEngine(s *engineState) *Engine { return &Engine{storage: func() *engineState { return s }} }
 
 type engineState struct {
+	aliases  []alias
 	rules    []compiledRule
 	registry *registryEngine
 	triggers *triggerMachine
@@ -137,7 +149,7 @@ func (e *Engine) effective() *Engine {
 func (e *Engine) Append(dst, src []byte) []byte {
 	e = e.effective()
 	if e.state().triggers != nil {
-		if !triggerMatch(e.state().triggers, src) {
+		if len(e.state().aliases) == 0 && !triggerMatch(e.state().triggers, src) {
 			return append(dst, src...)
 		}
 		return append(dst, e.RedactString(string(src))...)
@@ -167,7 +179,7 @@ func (e *Engine) RedactString(s string) string {
 func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int) {
 	e = e.effective()
 	if e.state().registry != nil {
-		if !triggerMatch(e.state().triggers, s) {
+		if len(e.state().aliases) == 0 && !triggerMatch(e.state().triggers, s) {
 			return s, append([]int(nil), offsets...)
 		}
 		return e.redactRegistry(s, offsets)

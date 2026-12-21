@@ -1,0 +1,84 @@
+package redact
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"fmt"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+type alias struct{ value, replacement string }
+
+// AddAlias registers a name or path replacement, validated by Build.
+// DHF-REQ: keel/requirement-214
+func (b *Builder) AddAlias(value, replacement string) *Builder {
+	b.state().aliases = append(b.state().aliases, alias{value, replacement})
+	return b
+}
+
+var kindPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// Pseudonym derives a stable keyed replacement using HMAC-SHA-256.
+// DHF-REQ: keel/requirement-214
+func Pseudonym(key Secret, kind, value string) (string, error) {
+	if len(key.Expose()) < 16 || !kindPattern.MatchString(kind) {
+		return "", fmt.Errorf("keel/redact: invalid pseudonym key or kind")
+	}
+	mac := hmac.New(sha256.New, []byte(key.Expose()))
+	_, _ = mac.Write([]byte(kind + "\x00" + value))
+	return fmt.Sprintf("<%s:%x>", kind, mac.Sum(nil)[:6]), nil
+}
+
+func aliasSpans(s string, aliases []alias, secrets []registrySpan) []registrySpan {
+	var spans []registrySpan
+	for start := 0; start < len(s); {
+		var best *alias
+		for i := range aliases {
+			a := &aliases[i]
+			end := start + len(a.value)
+			if !strings.HasPrefix(s[start:], a.value) || insideMarker(s, start, end) {
+				continue
+			}
+			blocked := false
+			for _, span := range secrets {
+				if start < span.end && end > span.start {
+					blocked = true
+					break
+				}
+			}
+			if blocked {
+				continue
+			}
+			word := func(r rune) bool {
+				return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || strings.HasPrefix(a.value, "/") && (r == '-' || r == '.')
+			}
+			if start > 0 {
+				r, _ := utf8.DecodeLastRuneInString(s[:start])
+				if word(r) {
+					continue
+				}
+			}
+			if end < len(s) {
+				r, _ := utf8.DecodeRuneInString(s[end:])
+				if word(r) {
+					continue
+				}
+			}
+			if best == nil || len(a.value) > len(best.value) {
+				best = a
+			}
+		}
+		if best != nil {
+			end := start + len(best.value)
+			spans = append(spans, registrySpan{start, end, best.replacement, "alias", len(defaultRules) + 1})
+			start = end
+		} else {
+			_, n := utf8.DecodeRuneInString(s[start:])
+			start += n
+		}
+	}
+	return spans
+}

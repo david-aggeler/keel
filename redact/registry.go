@@ -321,6 +321,8 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			merged = append(merged, s)
 		}
 	}
+	merged = append(merged, aliasSpans(s, e.state().aliases, merged)...)
+	sort.Slice(merged, func(i, j int) bool { return merged[i].start < merged[j].start })
 	mapped := append([]int(nil), offsets...)
 	// Replace all disjoint unions together to copy the input only once.
 	matches := make([][]int, len(merged))
