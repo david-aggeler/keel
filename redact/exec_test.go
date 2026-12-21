@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -341,4 +343,154 @@ func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
 	if capture.tail == "" || strings.Contains(capture.tail, "Bearer a") || strings.Contains(capture.tail, strings.Repeat("a", 8)) {
 		t.Fatalf("unsafe tail %q", capture.tail)
 	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-977
+func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(map[bool]string{true: "enabled", false: "disabled"}[enabled], func(t *testing.T) {
+			capture := logtest.NewCapture()
+			level := slog.LevelDebug
+			if !enabled {
+				level = slog.LevelInfo
+			}
+			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := logger.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			block := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 64) + "\n\n" + strings.Repeat("B", 80) + "\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n"
+			for _, input := range []string{block, "-----BEGIN PRIVATE KEY-----\nAAAA\n", "next run text\n"} {
+				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; printf 'other stream text\\n' >&2; exit 3"}, Stdin: strings.NewReader(input)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result, err := p.Wait(); err == nil || result.ExitCode != 3 {
+					t.Fatalf("child result: %+v, %v", result, err)
+				}
+			}
+			var markers, finished, other, next, records int
+			for _, rec := range capture.AllJSON() {
+				if rec["event_type"] != "process_output" && rec["event_type"] != "process_output_tail" {
+					continue
+				}
+				data, _ := rec["data"].(string)
+				if rec["event_type"] == "process_output" {
+					records++
+				}
+				if strings.Contains(data, "AAAA") || strings.Contains(data, "BBBB") || strings.Contains(data, "PRIVATE KEY-----") {
+					t.Errorf("leaked child line %q", data)
+				}
+				switch data {
+				case "[REDACTED:private_key]":
+					markers++
+				case "build finished: 3 files":
+					finished++
+				case "other stream text":
+					other++
+				case "next run text":
+					next++
+				}
+			}
+			if markers == 0 || finished == 0 || other == 0 || next == 0 {
+				t.Fatalf("missing output: markers=%d finished=%d other=%d next=%d", markers, finished, other, next)
+			}
+			if !enabled && records != 0 {
+				t.Fatalf("disabled output built %d line records", records)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-977
+func TestExecPrivateKeyLineMatrix(t *testing.T) {
+	for _, width := range []int{64, 80} {
+		for _, ending := range []string{"\n", "\r\n"} {
+			for _, indent := range []string{"", "  ", strings.Repeat(" ", 65536)} {
+				for _, headers := range []bool{false, true} {
+					for _, enabled := range []bool{false, true} {
+						name := fmt.Sprintf("width=%d/crlf=%t/indent=%d/headers=%t/enabled=%t", width, ending == "\r\n", len(indent), headers, enabled)
+						t.Run(name, func(t *testing.T) {
+							lines := []string{"-----BEGIN RSA PRIVATE KEY-----"}
+							if headers {
+								lines = append(lines, "Proc-Type: 4,ENCRYPTED", "DEK-Info: synthetic", "")
+							}
+							lines = append(lines, strings.Repeat("A", width), strings.Repeat("B", width), "-----END RSA PRIVATE KEY-----")
+							var input strings.Builder
+							var want []string
+							for _, line := range lines {
+								input.WriteString(indent + line + ending)
+								// Empty and whitespace-only child lines produce no record.
+								if line != "" {
+									want = append(want, "[REDACTED:private_key]")
+								}
+							}
+							input.WriteString("build finished: 3 files" + ending)
+							want = append(want, "build finished: 3 files")
+							capture := logtest.NewCapture()
+							level := slog.LevelInfo
+							if enabled {
+								level = slog.LevelDebug
+							}
+							logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
+							if err != nil {
+								t.Fatal(err)
+							}
+							t.Cleanup(func() {
+								if err := logger.Close(); err != nil {
+									t.Error(err)
+								}
+							})
+							p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(input.String())})
+							if err != nil {
+								t.Fatal(err)
+							}
+							if result, err := p.Wait(); err == nil || result.ExitCode != 3 {
+								t.Fatalf("child result: %+v, %v", result, err)
+							}
+							var records, tails []string
+							for _, rec := range capture.AllJSON() {
+								data, _ := rec["data"].(string)
+								switch rec["event_type"] {
+								case "process_output":
+									records = append(records, data)
+								case "process_output_tail":
+									tails = append(tails, data)
+								}
+							}
+							if !slices.Equal(tails, want) {
+								t.Fatalf("tail = %q, want %q", tails, want)
+							}
+							if enabled {
+								if !slices.Equal(records, want) {
+									t.Fatalf("records = %q, want %q", records, want)
+								}
+							} else if len(records) != 0 {
+								t.Fatalf("disabled records = %q", records)
+							}
+						})
+					}
+				}
+			}
+		}
+	}
+}
+
+type thresholdHandler struct {
+	slog.Handler
+	minimum slog.Level
+}
+
+func (h thresholdHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= h.minimum && h.Handler.Enabled(ctx, level)
+}
+func (h thresholdHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return thresholdHandler{Handler: h.Handler.WithAttrs(attrs), minimum: h.minimum}
+}
+func (h thresholdHandler) WithGroup(group string) slog.Handler {
+	return thresholdHandler{Handler: h.Handler.WithGroup(group), minimum: h.minimum}
 }

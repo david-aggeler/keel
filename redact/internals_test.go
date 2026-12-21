@@ -13,6 +13,12 @@ func ObserveForTest(e *Engine, f func(string)) func() {
 	return func() { e.observe.Store(old) }
 }
 
+// ObservePatternsForTest counts pattern dispatches on one engine only.
+func ObservePatternsForTest(e *Engine, f func(string)) func() {
+	old := e.observePatterns.Swap(&f)
+	return func() { e.observePatterns.Store(old) }
+}
+
 // DHF-TEST: keel/requirement-206, keel/ac-944
 func TestDefaultRuleTriggerCoverage(t *testing.T) {
 	b, err := os.ReadFile("testdata/corpus.txt")
@@ -24,7 +30,17 @@ func TestDefaultRuleTriggerCoverage(t *testing.T) {
 			t.Fatalf("rule %s has no trigger", r.id)
 		}
 		for _, line := range strings.Split(string(b), "\n")[2:] {
-			if r.re.ReplaceAllStringFunc(line, r.replacement) != line && !containsFold(line, r.trigger, r.unicodeFold) {
+			// Measure matching independently of the trigger check.
+			changed := false
+			switch {
+			case r.find != nil:
+				changed = len(r.find(line)) > 0
+			case r.capture:
+				changed = r.re.MatchString(line)
+			default:
+				changed = r.re.ReplaceAllStringFunc(line, r.replacement) != line
+			}
+			if changed && !containsFold(line, r.trigger, r.unicodeFold) {
 				t.Errorf("rule %s skipped a corpus secret", r.id)
 			}
 		}

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/internal/pemstate"
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
 	redaction "github.com/david-aggeler/keel/redact"
@@ -459,6 +460,8 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 }
 
 type captureWriter struct {
+	privateKey     pemstate.State
+	discardedKey   pemstate.DiscardedLine
 	mu             sync.Mutex
 	pending        bytes.Buffer
 	pendingDropped uint64
@@ -534,6 +537,15 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 // counts the remainder without allocating for it.
 func (w *captureWriter) appendPending(p []byte) {
 	w.updatePendingVisibility(p)
+	// Classify all physical-line bytes once the retained prefix fills up.
+	// DHF-REQ: keel/requirement-213
+	if w.pendingDropped > 0 {
+		w.discardedKey.Write(p)
+	} else if len(p) > maxLogLineBytes-w.pending.Len() {
+		w.discardedKey = w.privateKey.DiscardLine()
+		w.discardedKey.Write(w.pending.Bytes())
+		w.discardedKey.Write(p)
+	}
 	remaining := maxLogLineBytes - w.pending.Len()
 	if remaining < 0 {
 		remaining = 0
@@ -616,11 +628,25 @@ func (w *captureWriter) emitPendingLine() {
 	line := string(data[:cut])
 	truncated := saturatingAddUint64(w.pendingDropped, uint64(len(data)-cut))
 	visible := w.pendingVisible
+	// Framing sees every byte, including discarded bytes and disabled levels.
+	// DHF-REQ: keel/requirement-213
+	var maskedLine string
+	if w.pendingDropped > 0 {
+		maskedLine = strings.TrimRight(line, "\r")
+		if w.discardedKey.Finish() {
+			maskedLine = pemstate.Marker
+		}
+	} else {
+		maskedLine = w.privateKey.RedactLine(strings.TrimRight(line, "\r"))
+		if strings.Contains(line, "-----BEGIN ") {
+			maskedLine = strings.TrimRight(line, "\r")
+		}
+	}
 	w.pending.Reset()
 	w.pendingDropped = 0
 	w.pendingVisible = false
 	w.pendingUTF8Len = 0
-	w.logLine(line, truncated, visible)
+	w.logLine(line, maskedLine, truncated, visible)
 }
 
 // flush emits any final unterminated line still buffered after the process has
@@ -644,7 +670,7 @@ func (w *captureWriter) flush() {
 // w.mu.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-167, keel/requirement-171
-func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
+func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visible bool) {
 	lineBytes := saturatingAddUint64(uint64(len(line)), truncated)
 	line = strings.TrimRight(line, "\r")
 	if !visible {
@@ -654,7 +680,7 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	if w.classify != nil {
 		class = w.classify(w.streamName, line)
 	}
-	data := redactedString(line, truncated > 0)
+	data := redactedString(maskedLine, truncated > 0)
 	if truncated > 0 {
 		dataLimit := uint64(maxLogLineBytes)
 		if lineBytes < dataLimit {

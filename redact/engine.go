@@ -12,7 +12,8 @@ import (
 
 // Rule adds a consumer-specific mask. ID is a 1–64 byte ASCII label containing
 // letters, digits, dots, underscores or hyphens. Pattern is an RE2 expression;
-// capture group 1 is masked when present, otherwise the whole match is masked.
+// capture group 1 is masked when it participates, otherwise the whole match is
+// masked.
 // Trigger is a literal of at least three bytes, matched without ASCII case.
 // Every input matched by Pattern must contain Trigger. The marker is
 // [REDACTED:<ID>]. Build validates all fields.
@@ -68,7 +69,8 @@ func (b *Builder) Build() (*Engine, error) {
 type Engine struct {
 	rules []compiledRule
 	// The observer is set only by test helpers, never by the public API.
-	observe atomic.Pointer[func(string)]
+	observe         atomic.Pointer[func(string)]
+	observePatterns atomic.Pointer[func(string)]
 }
 
 type compiledRule struct {
@@ -78,6 +80,9 @@ type compiledRule struct {
 	replacement func(string) string
 	capture     bool
 	unicodeFold bool
+	find        func(string) [][]int
+	boundary    bool
+	exactClass  string
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -128,8 +133,49 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		(*observer)(s)
 	}
 	mapped := append([]int(nil), offsets...)
+	// Track PEM line boundaries through earlier substitutions. Detecting the
+	// block after token replacement could mistake a masked base64 line for a
+	// foreign line and expose the rest of the block.
+	// DHF-REQ: keel/requirement-213
+	userOffsets := len(mapped)
+	var privateSpans [][]int
+	var framing []bool
+	if containsFold(s, "private key-----", false) {
+		privateSpans = privateKeySpans(s)
+		for _, span := range privateSpans {
+			mapped = append(mapped, span...)
+			framing = append(framing, strings.Contains(s[span[0]:span[1]], "-----BEGIN "))
+		}
+	}
 	for _, r := range e.rules {
+		if r.id == "private_key" && r.find != nil && len(privateSpans) > 0 {
+			var spans [][]int
+			for i := range privateSpans {
+				start, end := mapped[userOffsets+2*i], mapped[userOffsets+2*i+1]
+				if start < 0 || end < start {
+					continue
+				}
+				// An earlier enclosing header or JSON rule owns framing it has
+				// already replaced. Body lines still get the private-key marker.
+				if framing[i] && !strings.Contains(s[start:end], "-----BEGIN ") {
+					continue
+				}
+				spans = append(spans, []int{start, end})
+			}
+			if observer := e.observePatterns.Load(); observer != nil {
+				(*observer)(r.id)
+			}
+			s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:private_key]" })
+			continue
+		}
 		if !containsFold(s, r.trigger, r.unicodeFold) {
+			continue
+		}
+		if observer := e.observePatterns.Load(); observer != nil {
+			(*observer)(r.id)
+		}
+		if r.find != nil {
+			s, mapped = replaceSpans(s, mapped, r.find(s), func(string) string { return "[REDACTED:" + r.id + "]" })
 			continue
 		}
 		if !r.capture {
@@ -140,16 +186,26 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		spans := make([][]int, 0, len(matches))
 		for _, m := range matches {
 			span := m[:2]
-			if len(m) > 2 {
+			// DHF-REQ: keel/requirement-206
+			if len(m) > 2 && m[2] >= 0 {
 				span = m[2:4]
 			}
 			if span[0] >= 0 {
+				if r.boundary && span[0] > 0 && tokenWord(s[span[0]-1]) {
+					continue
+				}
+				if r.exactClass != "" && span[1] < len(s) && strings.ContainsRune(r.exactClass, rune(s[span[1]])) {
+					continue
+				}
 				spans = append(spans, span)
 			}
 		}
 		s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:" + r.id + "]" })
 	}
-	return s, mapped
+	if userOffsets == 0 {
+		return s, nil
+	}
+	return s, mapped[:userOffsets]
 }
 
 func containsFold[T ~string | ~[]byte](s T, trigger string, unicodeFold bool) bool {

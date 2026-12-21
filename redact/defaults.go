@@ -2,30 +2,69 @@ package redact
 
 import "regexp"
 
-// Preserve the v0.19.0 expressions, rule order and replacements. The trigger
-// belongs to each rule; it is necessary, not sufficient, for a match.
+// The first six rules preserve the v0.19.0 markers. Each rule's literal
+// trigger is necessary, not sufficient, for a match.
 const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
+
+// A backslash escapes the next byte without crossing a physical line. Quoted
+// values may end at the line boundary without a closing quote (fail closed).
+// DHF-REQ: keel/requirement-195
+const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s&\\])+\\?)`
 
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
-	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
-	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
+	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
+	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 )
 
-// DHF-REQ: keel/requirement-206
+// DHF-REQ: keel/requirement-206, keel/requirement-213
 var defaultRules = []compiledRule{
-	{id: "dsn-password", trigger: "://", re: dsnRegex, replacement: func(match string) string {
+	{id: "url_password", trigger: "://", re: dsnRegex, replacement: func(match string) string {
 		user := dsnRegex.FindStringSubmatch(match)[1]
-		if tokenUserRegex.MatchString(user) {
-			user = "***"
-		}
 		return "://" + user + ":***@"
 	}},
-	{id: "token-userinfo", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
-	{id: "password", trigger: "password=", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "=***" }},
-	{id: "token", trigger: "token=", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "url_token_user", trigger: "://", re: dsnRegex, replacement: func(match string) string {
+		parts := dsnRegex.FindStringSubmatch(match)
+		if tokenUserRegex.MatchString(parts[1]) {
+			return "://***:" + parts[2] + "@"
+		}
+		return match
+	}},
+	{id: "url_token", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
+	{id: "password_param", trigger: "password", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "token_param", trigger: "token", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "bearer", trigger: "bearer", re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
+	tokenShape("github_token", "gh", `gh[pousr]_[A-Za-z0-9]{36,}`, ""),
+	tokenShape("github_pat", "github_pat_", `github_pat_[A-Za-z0-9_]{20,}`, ""),
+	tokenShape("gitlab_token", "glpat-", `glpat-[A-Za-z0-9_-]{20,}`, ""),
+	tokenShape("anthropic_key", "sk-ant-", `sk-ant-[A-Za-z0-9_-]{20,}`, ""),
+	tokenShape("openai_key", "sk-proj-", `sk-proj-[A-Za-z0-9_-]{20,}`, ""),
+	tokenShape("aws_access_key_id", "ia", `(?:AKIA|ASIA)[A-Z0-9]{16}`, upperDigits),
+	tokenShape("google_api_key", "AIza", `AIza[A-Za-z0-9_-]{35}`, tokenAlphabet),
+	tokenShape("slack_token", "xox", `xox[abeoprs]-[A-Za-z0-9-]{10,}`, ""),
+	tokenShape("stripe_key", "k_", `(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{24,}`, ""),
+	tokenShape("npm_token", "npm_", `npm_[A-Za-z0-9]{36}`, alphaDigits),
+	tokenShape("pypi_token", "pypi-AgEIcHlwaS5vcmc", `pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{50,}`, ""),
+	tokenShape("huggingface_token", "hf_", `hf_[A-Za-z0-9]{34}`, alphaDigits),
+	tokenShape("jwt", "eyJ", `eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}`, ""),
+	tokenShape("bcrypt", "$2", `\$2[abxy]\$[0-9]{2}\$[./A-Za-z0-9]{53}`, ""),
+	{id: "authorization", trigger: "authorization:", find: authorizationSpans},
+	{id: "cookie", trigger: "cookie:", find: cookieSpans},
+	{id: "json_member", trigger: `"`, find: jsonMemberSpans},
+	{id: "private_key", trigger: "private key-----", find: privateKeySpans},
+}
+
+const upperDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+const alphaDigits = upperDigits + "abcdefghijklmnopqrstuvwxyz"
+const tokenAlphabet = alphaDigits + "_-"
+
+func tokenShape(id, trigger, pattern, exact string) compiledRule {
+	return compiledRule{id: id, trigger: asciiLower(trigger), re: regexp.MustCompile(pattern), capture: true, boundary: true, exactClass: exact}
+}
+
+func tokenWord(b byte) bool {
+	return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
 }

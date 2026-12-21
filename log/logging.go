@@ -15,8 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/david-aggeler/keel/internal/credentialkey"
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/log/retention"
 	redaction "github.com/david-aggeler/keel/redact"
@@ -239,55 +239,7 @@ func groupedKey(groups []string, key string) string {
 // (api_key, private_key, …); sort_key and cache_key survive.
 //
 // DHF-REQ: keel/requirement-177
-func isSensitiveAttrKey(key string) bool {
-	words := keyWords(key)
-	if len(words) == 0 {
-		return false
-	}
-	last := words[len(words)-1]
-	switch last {
-	case "token", "password", "passwd", "secret", "authorization", "pat", "apikey":
-		return true
-	case "key":
-		if len(words) < 2 {
-			return false
-		}
-		switch words[len(words)-2] {
-		case "api", "private", "secret", "access", "signing", "encryption":
-			return true
-		}
-	}
-	return false
-}
-
-// keyWords lowercases key and splits it into words on '_', '-', '.', ' ' and
-// lower→upper camelCase boundaries: "X-Auth-Token" → [x auth token],
-// "apiToken" → [api token].
-func keyWords(key string) []string {
-	var words []string
-	var cur []rune
-	flush := func() {
-		if len(cur) > 0 {
-			words = append(words, strings.ToLower(string(cur)))
-			cur = cur[:0]
-		}
-	}
-	var prev rune
-	for _, r := range key {
-		switch {
-		case r == '_' || r == '-' || r == '.' || r == ' ':
-			flush()
-		case unicode.IsUpper(r) && (unicode.IsLower(prev) || unicode.IsDigit(prev)):
-			flush()
-			cur = append(cur, r)
-		default:
-			cur = append(cur, r)
-		}
-		prev = r
-	}
-	flush()
-	return words
-}
+func isSensitiveAttrKey(key string) bool { return credentialkey.Sensitive(key) }
 
 // New creates a production logger from the four-sink Config model.
 //

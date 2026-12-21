@@ -15,9 +15,13 @@ useDefault = true
 
 [allowlist]
 description = "keel test fixtures with deliberate fake secrets (redaction tests)"
+# This public PyPI format prefix is a rule trigger, not a token: a token has
+# at least 50 more characters. Anchor the exception to the prefix alone.
+regexes = ['''^pypi-AgEIcHlwaS5vcmc$''']
 paths = [
   '''log/redactstring_test\.go''',
   '''log/logging_test\.go''',
+  '''redact/[^/]+_test\.go''',
   '''exec/.*_test\.go''',
   '''exec/[^/]+/.*_test\.go''',
 ]
