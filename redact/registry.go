@@ -118,6 +118,8 @@ func (e *Engine) Extend() *Builder {
 	e = e.effective()
 	b := NewBuilder()
 	b.state().registry = &registryBuilder{inherited: e.state().registry}
+	b.state().aliases = append([]alias(nil), e.state().aliases...)
+	b.state().counts = e.state().counts
 	for _, r := range e.state().rules[len(defaultRules):] {
 		b.state().rules = append(b.state().rules, Rule{ID: r.id, Pattern: r.re.String(), Trigger: r.trigger})
 	}
@@ -237,21 +239,31 @@ type registrySpan struct {
 	start, end   int
 	marker, name string
 	priority     int
+	isAlias      bool
+	// Legacy rules invalidate offsets throughout the whole regex match,
+	// even when the replacement preserves its prefix and suffix.
+	mapStart, mapEnd int
 }
 
-func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
+func (e *Engine) collectSpans(s string) []registrySpan {
+	if observer := e.state().observe.Load(); observer != nil {
+		(*observer)(s)
+	}
 	var spans []registrySpan
 	for index, r := range e.state().rules {
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
+		}
+		if observer := e.state().observePatterns.Load(); observer != nil {
+			(*observer)(r.id)
 		}
 		priority := len(defaultRules)
 		if index < len(defaultRules) {
 			priority = index
 		}
 		add := func(start, end int, marker string) {
-			if start < end && !insideMarker(s, start, end) {
-				spans = append(spans, registrySpan{start, end, marker, r.id, priority})
+			if (start < end || start == end && r.id == "private_key") && !insideMarker(s, start, end) {
+				spans = append(spans, registrySpan{start: start, end: end, marker: marker, name: r.id, priority: priority, mapStart: start, mapEnd: end})
 			}
 		}
 		for _, m := range ruleMatchSpans(s, r) {
@@ -270,10 +282,19 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			for suffix < len(original)-prefix && suffix < len(replacement)-prefix && original[len(original)-1-suffix] == replacement[len(replacement)-1-suffix] {
 				suffix++
 			}
+			previous := len(spans)
 			add(start+prefix, end-suffix, replacement[prefix:len(replacement)-suffix])
+			if len(spans) > previous {
+				spans[len(spans)-1].mapStart = start
+				spans[len(spans)-1].mapEnd = end
+			}
 		}
 	}
-	for _, v := range e.state().registry.values {
+	var values []valuePattern
+	if e.state().registry != nil {
+		values = e.state().registry.values
+	}
+	for _, v := range values {
 		if !strings.Contains(s, v.trigger) {
 			continue
 		}
@@ -295,7 +316,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			if insideMarker(s, m[0], m[1]) {
 				continue
 			}
-			spans = append(spans, registrySpan{m[0], m[1], "[REDACTED:" + v.label + "]", v.label, len(defaultRules)})
+			spans = append(spans, registrySpan{start: m[0], end: m[1], marker: "[REDACTED:" + v.label + "]", name: "value:" + v.label, priority: len(defaultRules), mapStart: m[0], mapEnd: m[1]})
 		}
 	}
 	sort.Slice(spans, func(i, j int) bool {
@@ -312,16 +333,36 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 		return a.name < b.name
 	})
 	var merged []registrySpan
-	for _, s := range spans {
-		if len(merged) > 0 && s.start < merged[len(merged)-1].end {
-			if s.end > merged[len(merged)-1].end {
-				merged[len(merged)-1].end = s.end
+	for _, span := range spans {
+		if len(merged) > 0 && span.start < merged[len(merged)-1].end {
+			if span.name == "private_key" && !strings.Contains(s[span.start:span.end], "-----BEGIN ") {
+				merged[len(merged)-1].marker = span.marker
+				merged[len(merged)-1].name = span.name
+			}
+			if span.end > merged[len(merged)-1].end {
+				merged[len(merged)-1].end = span.end
+				merged[len(merged)-1].mapEnd = span.mapEnd
 			}
 		} else {
-			merged = append(merged, s)
+			merged = append(merged, span)
 		}
 	}
+	merged = append(merged, aliasSpans(s, e.state().aliases, merged)...)
+	sort.Slice(merged, func(i, j int) bool { return merged[i].start < merged[j].start })
+	return merged
+}
+
+func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
+	merged := e.collectSpans(s)
 	mapped := append([]int(nil), offsets...)
+	for i, offset := range mapped {
+		for _, span := range merged {
+			if offset > span.mapStart && offset < span.mapEnd {
+				mapped[i] = -1
+				break
+			}
+		}
+	}
 	// Replace all disjoint unions together to copy the input only once.
 	matches := make([][]int, len(merged))
 	for i, span := range merged {
@@ -329,6 +370,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 	}
 	next := 0
 	s, mapped = replaceSpans(s, mapped, matches, func(string) string {
+		e.count(merged[next].name)
 		marker := merged[next].marker
 		next++
 		return marker
@@ -338,7 +380,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 
 // Existing redaction markers are terminal output.
 func insideMarker(s string, start, end int) bool {
-	left := strings.LastIndexByte(s[:start+1], '[')
+	left := strings.LastIndexByte(s[:min(start+1, len(s))], '[')
 	if left < 0 {
 		return false
 	}

@@ -107,6 +107,7 @@ func (w *Writer) flush(newline bool) error {
 	if w.state().overlong {
 		w.state().discarded.Finish()
 		out = []byte("[REDACTED:overlong]")
+		w.state().engine.count("overlong")
 	} else {
 		line := string(w.state().pending)
 		masked := w.state().key.RedactLine(line)
@@ -114,6 +115,9 @@ func (w *Writer) flush(newline bool) error {
 		// Only continuation lines need state from previous writes.
 		if bytes.Contains(w.state().pending, []byte("-----BEGIN ")) {
 			masked = line
+		} else if masked != line {
+			// Continuation markers are already terminal when passed to the engine.
+			w.state().engine.count("private_key")
 		}
 		out = []byte(w.state().engine.RedactString(masked))
 	}

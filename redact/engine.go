@@ -27,6 +27,8 @@ type Rule struct {
 // is ready for use. Builders are not safe for concurrent modification.
 type Builder struct{ storage func() *builderState }
 type builderState struct {
+	counts       *counterFamily
+	aliases      []alias
 	configErrors []error
 	rules        []Rule
 	registry     *registryBuilder
@@ -71,7 +73,7 @@ func (b *Builder) Build() (*Engine, error) {
 		}
 		re, err := regexp.Compile(r.Pattern)
 		if err != nil {
-			return nil, fmt.Errorf("keel/redact: rule %q pattern: %w", r.ID, err)
+			return nil, fmt.Errorf("keel/redact: rule %q invalid pattern", r.ID)
 		}
 		rules = append(rules, compiledRule{id: r.ID, trigger: asciiLower(r.Trigger), re: re, capture: true})
 		ids[r.ID] = true
@@ -80,7 +82,21 @@ func (b *Builder) Build() (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	state := &engineState{rules: rules, registry: registry}
+	seenAliases := map[string]bool{}
+	for _, a := range b.state().aliases {
+		if len(a.value) < 3 || seenAliases[a.value] {
+			return nil, fmt.Errorf("keel/redact: short or duplicate alias")
+		}
+		seenAliases[a.value] = true
+	}
+	if len(b.state().aliases) > 0 && registry == nil {
+		registry = &registryEngine{}
+	}
+	counts := b.state().counts
+	if counts == nil {
+		counts = &counterFamily{values: map[string]uint64{}}
+	}
+	state := &engineState{counts: counts, rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...)}
 	if registry != nil {
 		state.triggers = compileTriggers(rules, registry.values)
 	}
@@ -96,6 +112,8 @@ func (e *Engine) state() *engineState  { return e.storage() }
 func newEngine(s *engineState) *Engine { return &Engine{storage: func() *engineState { return s }} }
 
 type engineState struct {
+	counts   *counterFamily
+	aliases  []alias
 	rules    []compiledRule
 	registry *registryEngine
 	triggers *triggerMachine
@@ -117,7 +135,7 @@ type compiledRule struct {
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-var defaultEngine = newEngine(&engineState{rules: defaultRules})
+var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}})
 
 // Default returns the shared engine containing only the default rules.
 func Default() *Engine { return defaultEngine }
@@ -137,7 +155,7 @@ func (e *Engine) effective() *Engine {
 func (e *Engine) Append(dst, src []byte) []byte {
 	e = e.effective()
 	if e.state().triggers != nil {
-		if !triggerMatch(e.state().triggers, src) {
+		if len(e.state().aliases) == 0 && !triggerMatch(e.state().triggers, src) {
 			return append(dst, src...)
 		}
 		return append(dst, e.RedactString(string(src))...)
@@ -166,72 +184,7 @@ func (e *Engine) RedactString(s string) string {
 // DHF-REQ: keel/requirement-206
 func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int) {
 	e = e.effective()
-	if e.state().registry != nil {
-		if !triggerMatch(e.state().triggers, s) {
-			return s, append([]int(nil), offsets...)
-		}
-		return e.redactRegistry(s, offsets)
-	}
-	if observer := e.state().observe.Load(); observer != nil {
-		(*observer)(s)
-	}
-	mapped := append([]int(nil), offsets...)
-	// Track PEM line boundaries through earlier substitutions. Detecting the
-	// block after token replacement could mistake a masked base64 line for a
-	// foreign line and expose the rest of the block.
-	// DHF-REQ: keel/requirement-213
-	userOffsets := len(mapped)
-	var privateSpans [][]int
-	var framing []bool
-	if containsFold(s, "private key-----", false) {
-		privateSpans = privateKeySpans(s)
-		for _, span := range privateSpans {
-			mapped = append(mapped, span...)
-			framing = append(framing, strings.Contains(s[span[0]:span[1]], "-----BEGIN "))
-		}
-	}
-	for _, r := range e.state().rules {
-		if r.id == "private_key" && r.find != nil && len(privateSpans) > 0 {
-			var spans [][]int
-			for i := range privateSpans {
-				start, end := mapped[userOffsets+2*i], mapped[userOffsets+2*i+1]
-				if start < 0 || end < start {
-					continue
-				}
-				// An earlier enclosing header or JSON rule owns framing it has
-				// already replaced. Body lines still get the private-key marker.
-				if framing[i] && !strings.Contains(s[start:end], "-----BEGIN ") {
-					continue
-				}
-				spans = append(spans, []int{start, end})
-			}
-			if observer := e.state().observePatterns.Load(); observer != nil {
-				(*observer)(r.id)
-			}
-			s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:private_key]" })
-			continue
-		}
-		if !containsFold(s, r.trigger, r.unicodeFold) {
-			continue
-		}
-		if observer := e.state().observePatterns.Load(); observer != nil {
-			(*observer)(r.id)
-		}
-		if r.find != nil {
-			s, mapped = replaceSpans(s, mapped, r.find(s), func(string) string { return "[REDACTED:" + r.id + "]" })
-			continue
-		}
-		if !r.capture {
-			s, mapped = replace(s, mapped, r.re, r.replacement)
-			continue
-		}
-		spans := ruleMatchSpans(s, r)
-		s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:" + r.id + "]" })
-	}
-	if userOffsets == 0 {
-		return s, nil
-	}
-	return s, mapped[:userOffsets]
+	return e.redactRegistry(s, offsets)
 }
 
 func containsFold[T ~string | ~[]byte](s T, trigger string, unicodeFold bool) bool {

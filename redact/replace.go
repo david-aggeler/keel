@@ -1,13 +1,8 @@
 package redact
 
 import (
-	"regexp"
 	"strings"
 )
-
-func replace(s string, offsets []int, re *regexp.Regexp, replacement func(string) string) (string, []int) {
-	return replaceSpans(s, offsets, re.FindAllStringIndex(s, -1), replacement)
-}
 
 func replaceSpans(s string, offsets []int, matches [][]int, replacement func(string) string) (string, []int) {
 	if len(matches) == 0 {
