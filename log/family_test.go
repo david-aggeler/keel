@@ -124,6 +124,7 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
+	// cspell:disable-next-line -- encoded URL credential fixtures
 	l.Info("pw-canary-7f3a9c cHctY2FuYXJ5LTdmM2E5Yw== YXBwOnB3LWNhbmFyeS03ZjNhOWM=")
 	if strings.Contains(out.String(), "pw-canary") || !strings.Contains(out.String(), "[REDACTED:db]") {
 		t.Fatal("URL registration missing")

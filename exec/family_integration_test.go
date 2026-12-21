@@ -169,3 +169,25 @@ func TestFamilyOverlongChild(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-210, keel/ac-966
+func TestFamilyChildBlankAfterCRLF(t *testing.T) {
+	var out bytes.Buffer
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "printf 'first\\r\\n\\nlast\\n'"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"first", "last"} {
+		if !strings.Contains(out.String(), `"data":"`+value+`"`) {
+			t.Fatalf("missing line %s", value)
+		}
+	}
+}

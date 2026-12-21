@@ -657,6 +657,7 @@ func (w *captureWriter) emitPendingLine() {
 	}
 	w.pending.Reset()
 	w.pendingDropped = 0
+	w.pendingLast = 0
 	w.pendingVisible = false
 	w.pendingUTF8Len = 0
 	if total > maxLogLineBytes {
