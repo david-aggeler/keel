@@ -632,14 +632,14 @@ func (w *captureWriter) emitPendingLine() {
 	// DHF-REQ: keel/requirement-213
 	var maskedLine string
 	if w.pendingDropped > 0 {
-		maskedLine = line
+		maskedLine = strings.TrimRight(line, "\r")
 		if w.discardedKey.Finish() {
 			maskedLine = pemstate.Marker
 		}
 	} else {
 		maskedLine = w.privateKey.RedactLine(strings.TrimRight(line, "\r"))
 		if strings.Contains(line, "-----BEGIN ") {
-			maskedLine = line
+			maskedLine = strings.TrimRight(line, "\r")
 		}
 	}
 	w.pending.Reset()
