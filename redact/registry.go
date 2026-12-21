@@ -261,7 +261,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			priority = index
 		}
 		add := func(start, end int, marker string) {
-			if start <= end && !insideMarker(s, start, end) {
+			if (start < end || start == end && r.id == "private_key") && !insideMarker(s, start, end) {
 				spans = append(spans, registrySpan{start: start, end: end, marker: marker, name: r.id, priority: priority, mapStart: start, mapEnd: end})
 			}
 		}
@@ -379,7 +379,7 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 
 // Existing redaction markers are terminal output.
 func insideMarker(s string, start, end int) bool {
-	left := strings.LastIndexByte(s[:start+1], '[')
+	left := strings.LastIndexByte(s[:min(start+1, len(s))], '[')
 	if left < 0 {
 		return false
 	}
