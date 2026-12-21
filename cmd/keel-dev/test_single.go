@@ -45,7 +45,8 @@ func handleTestSingle(ctx context.Context, args []string) error {
 		}
 	})
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
-		Program: "go", Args: []string{"test", "-count=1", "-v", args[1], "-run", strings.Join(parts, "/")},
+		// Keep the observed output format stable even with GOFLAGS=-json.
+		Program: "go", Args: []string{"test", "-json=false", "-count=1", "-v", args[1], "-run", strings.Join(parts, "/")},
 		Dir: state.root, Logger: state.logger, Stdout: io.MultiWriter(stdout, observe), Stderr: stderr,
 	})
 	if err != nil {

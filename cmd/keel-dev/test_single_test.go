@@ -101,3 +101,9 @@ func TestSingleInvalidName(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-220 (keel/ac-1033, keel/ac-1034)
+func TestSingleJSONEnvironment(t *testing.T) {
+	t.Setenv("GOFLAGS", "-json")
+	TestSingleContract(t)
+}
