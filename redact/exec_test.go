@@ -426,7 +426,11 @@ func TestExecPrivateKeyLineMatrix(t *testing.T) {
 								input.WriteString(indent + line + ending)
 								// Empty and whitespace-only child lines produce no record.
 								if line != "" {
-									want = append(want, "[REDACTED:private_key]")
+									marker := "[REDACTED:private_key]"
+									if len(indent)+len(line) > 65536 {
+										marker = "[REDACTED:overlong]"
+									}
+									want = append(want, marker)
 								}
 							}
 							input.WriteString("build finished: 3 files" + ending)

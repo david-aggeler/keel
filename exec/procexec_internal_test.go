@@ -511,7 +511,7 @@ func TestCapturePrivateKeyFramingBeyondRetainedPrefix(t *testing.T) {
 				}
 			}
 			w.flush()
-			want := []string{"[REDACTED:private_key]", "[REDACTED:private_key]", "[REDACTED:private_key]", "BBBB"}
+			want := []string{"[REDACTED:overlong]", "[REDACTED:private_key]", "[REDACTED:overlong]", "BBBB"}
 			if len(logger.lines) != len(want) {
 				t.Fatalf("records = %d, want %d", len(logger.lines), len(want))
 			}

@@ -653,7 +653,14 @@ func (p *redactionPass) scan(s string) string {
 	return redactString(s)
 }
 
+type boundCache struct {
+	mu     sync.Mutex
+	engine *redaction.Engine
+	attrs  []slog.Attr
+}
+
 type boundStep struct {
+	cache *boundCache
 	attrs []slog.Attr
 	group string
 }
@@ -701,7 +708,14 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 				if step.group != "" {
 					handler = handler.WithGroup(step.group)
 				} else {
-					values := h.pass.attrs(step.attrs)
+					step.cache.mu.Lock()
+					engine := h.Redactor()
+					if step.cache.engine != engine {
+						step.cache.attrs = h.pass.attrs(step.attrs)
+						step.cache.engine = engine
+					}
+					values := slicesClone(step.cache.attrs)
+					step.cache.mu.Unlock()
 					if i >= h.mandatoryHandlers {
 						for j := range values {
 							values[j] = unsealAttr(values[j])
@@ -717,7 +731,7 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 }
 
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	h.bound = append(slicesClone(h.bound), boundStep{attrs: slicesClone(attrs)})
+	h.bound = append(slicesClone(h.bound), boundStep{attrs: slicesClone(attrs), cache: &boundCache{engine: h.Redactor(), attrs: h.pass.attrs(attrs)}})
 	return h
 }
 func (h multiHandler) WithGroup(name string) slog.Handler {
