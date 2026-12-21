@@ -30,6 +30,9 @@ func handleTestSingle(ctx context.Context, args []string) error {
 	state := stateFrom(ctx)
 	parts := strings.Split(args[2], "/")
 	for i, part := range parts {
+		if part == "" {
+			return cli.NewUsageError("test name %q contains an empty path segment", args[2])
+		}
 		parts[i] = "^" + regexp.QuoteMeta(part) + "$"
 	}
 	stdout := newLineLogWriter(state.logger, "test single", "stdout")
