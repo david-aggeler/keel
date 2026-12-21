@@ -25,13 +25,25 @@ type Rule struct {
 
 // Builder collects consumer rules in addition to the defaults. Its zero value
 // is ready for use. Builders are not safe for concurrent modification.
-type Builder struct{ rules []Rule }
+type Builder struct{ storage func() *builderState }
+type builderState struct {
+	rules    []Rule
+	registry *registryBuilder
+}
+
+func (b *Builder) state() *builderState {
+	if b.storage == nil {
+		state := &builderState{}
+		b.storage = func() *builderState { return state }
+	}
+	return b.storage()
+}
 
 // NewBuilder starts a builder containing the default rules.
 func NewBuilder() *Builder { return &Builder{} }
 
 // AddRule collects a rule. Validation is deferred until Build.
-func (b *Builder) AddRule(r Rule) *Builder { b.rules = append(b.rules, r); return b }
+func (b *Builder) AddRule(r Rule) *Builder { b.state().rules = append(b.state().rules, r); return b }
 
 // Build validates all collected rules and returns an independent engine.
 // Further changes to the builder do not affect the returned engine.
@@ -39,11 +51,11 @@ func (b *Builder) AddRule(r Rule) *Builder { b.rules = append(b.rules, r); retur
 // DHF-REQ: keel/requirement-206
 func (b *Builder) Build() (*Engine, error) {
 	rules := append([]compiledRule(nil), defaultRules...)
-	ids := make(map[string]bool, len(rules)+len(b.rules))
+	ids := make(map[string]bool, len(rules)+len(b.state().rules))
 	for _, r := range rules {
 		ids[r.id] = true
 	}
-	for _, r := range b.rules {
+	for _, r := range b.state().rules {
 		if !labelPattern.MatchString(r.ID) {
 			return nil, fmt.Errorf("keel/redact: invalid rule ID %q", r.ID)
 		}
@@ -60,14 +72,29 @@ func (b *Builder) Build() (*Engine, error) {
 		rules = append(rules, compiledRule{id: r.ID, trigger: asciiLower(r.Trigger), re: re, capture: true})
 		ids[r.ID] = true
 	}
-	return &Engine{rules: rules}, nil
+	registry, err := b.buildRegistry()
+	if err != nil {
+		return nil, err
+	}
+	state := &engineState{rules: rules, registry: registry}
+	if registry != nil {
+		state.triggers = compileTriggers(rules, registry.values)
+	}
+	return newEngine(state), nil
 }
 
 // Engine is an immutable redactor. A nil *Engine uses Default.
 //
 // DHF-REQ: keel/requirement-206
-type Engine struct {
-	rules []compiledRule
+type Engine struct{ storage func() *engineState }
+
+func (e *Engine) state() *engineState  { return e.storage() }
+func newEngine(s *engineState) *Engine { return &Engine{storage: func() *engineState { return s }} }
+
+type engineState struct {
+	rules    []compiledRule
+	registry *registryEngine
+	triggers *triggerMachine
 	// The observer is set only by test helpers, never by the public API.
 	observe         atomic.Pointer[func(string)]
 	observePatterns atomic.Pointer[func(string)]
@@ -86,13 +113,13 @@ type compiledRule struct {
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-var defaultEngine = &Engine{rules: defaultRules}
+var defaultEngine = newEngine(&engineState{rules: defaultRules})
 
 // Default returns the shared engine containing only the default rules.
 func Default() *Engine { return defaultEngine }
 
 func (e *Engine) effective() *Engine {
-	if e == nil {
+	if e == nil || e.storage == nil {
 		return defaultEngine
 	}
 	return e
@@ -105,7 +132,13 @@ func (e *Engine) effective() *Engine {
 // DHF-REQ: keel/requirement-206
 func (e *Engine) Append(dst, src []byte) []byte {
 	e = e.effective()
-	for _, r := range e.rules {
+	if e.state().triggers != nil {
+		if !triggerMatch(e.state().triggers, src) {
+			return append(dst, src...)
+		}
+		return append(dst, e.RedactString(string(src))...)
+	}
+	for _, r := range e.state().rules {
 		if containsFold(src, r.trigger, r.unicodeFold) {
 			return append(dst, e.RedactString(string(src))...)
 		}
@@ -129,7 +162,13 @@ func (e *Engine) RedactString(s string) string {
 // DHF-REQ: keel/requirement-206
 func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int) {
 	e = e.effective()
-	if observer := e.observe.Load(); observer != nil {
+	if e.state().registry != nil {
+		if !triggerMatch(e.state().triggers, s) {
+			return s, append([]int(nil), offsets...)
+		}
+		return e.redactRegistry(s, offsets)
+	}
+	if observer := e.state().observe.Load(); observer != nil {
 		(*observer)(s)
 	}
 	mapped := append([]int(nil), offsets...)
@@ -147,7 +186,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 			framing = append(framing, strings.Contains(s[span[0]:span[1]], "-----BEGIN "))
 		}
 	}
-	for _, r := range e.rules {
+	for _, r := range e.state().rules {
 		if r.id == "private_key" && r.find != nil && len(privateSpans) > 0 {
 			var spans [][]int
 			for i := range privateSpans {
@@ -162,7 +201,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 				}
 				spans = append(spans, []int{start, end})
 			}
-			if observer := e.observePatterns.Load(); observer != nil {
+			if observer := e.state().observePatterns.Load(); observer != nil {
 				(*observer)(r.id)
 			}
 			s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:private_key]" })
@@ -171,7 +210,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
 		}
-		if observer := e.observePatterns.Load(); observer != nil {
+		if observer := e.state().observePatterns.Load(); observer != nil {
 			(*observer)(r.id)
 		}
 		if r.find != nil {
