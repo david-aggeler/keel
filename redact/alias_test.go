@@ -31,6 +31,24 @@ func TestAliasesAndPseudonym(t *testing.T) {
 			t.Fatalf("pseudonym %q %v want %q", p, err, want)
 		}
 	}
+	for _, row := range []struct{ key, kind, value string }{
+		{"fedcba9876543210", "user", "alice"},
+		{"0123456789abcdef", "host", "alice"},
+		{"0123456789abcdef", "user", "bobby"},
+	} {
+		got, err := redact.Pseudonym(redact.NewSecret(row.key), row.kind, row.value)
+		if err != nil || got == want {
+			t.Fatalf("variation: %q %v", got, err)
+		}
+	}
+	pengine, err := redact.NewBuilder().AddAlias("alice", want).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pengine.RedactString("by alice, ok"); got != "by "+want+", ok" {
+		t.Fatal(got)
+	}
+
 	for _, v := range []struct {
 		k    redact.Secret
 		kind string

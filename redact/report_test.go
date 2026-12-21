@@ -1,11 +1,15 @@
 package redact_test
 
 import (
+	"bytes"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/david-aggeler/keel/redact"
 	"io"
+	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
@@ -88,6 +92,15 @@ func TestReports(t *testing.T) {
 	if len(c.Stats()) != 0 {
 		t.Fatal("check counted")
 	}
+
+	multi := "ghp_" + strings.Repeat("a", 36) + " canary-7f3a9c"
+	err = c.Check([]byte(multi))
+	if err == nil || err.Error() != "keel/redact: found 2 secrets (first: github_token at offset 0)" {
+		t.Fatal(err)
+	}
+	if !errors.As(err, &found) || !reflect.DeepEqual(found.Findings(), c.Find([]byte(multi))) {
+		t.Fatal("check findings")
+	}
 	r, _ := redact.NewBuilder().AddRule(redact.Rule{ID: "acme_key", Pattern: "acme_key=([A-Za-z0-9]{12})", Trigger: "acme_key="}).Build()
 	if got := r.Find([]byte("k acme_key=AbC123dEf456 end")); !reflect.DeepEqual(got, []redact.Finding{{Rule: "acme_key", Offset: 11, Length: 12}}) {
 		t.Fatal(got)
@@ -102,7 +115,7 @@ func TestReports(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209 keel/ac-988 keel/ac-1028
 func TestAliasExtensionAndOpacity(t *testing.T) {
-	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1")
+	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1").AddRule(redact.Rule{ID: "consumer", Pattern: "custom=([a-z]+)", Trigger: "custom="})
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +133,16 @@ func TestAliasExtensionAndOpacity(t *testing.T) {
 	if !reflect.DeepEqual(e.Stats(), f.Stats()) || e.Stats()["value:c"] != 2 || e.Stats()["value:d"] != 1 {
 		t.Fatal(e.Stats(), f.Stats())
 	}
+	g, err := e.Extend().ExcludePublicDefaults("canary-7f3a9c").Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := g.RedactString("canary-7f3a9c custom=secret alice-example"); got != "[REDACTED:c] custom=[REDACTED:consumer] u1" || len(g.Skipped()) != 0 {
+		t.Fatal(got, g.Skipped())
+	}
+	if got := f.RedactString("custom=secret alice-example"); got != "custom=[REDACTED:consumer] u1" {
+		t.Fatal(got)
+	}
 	w := e.NewWriter(io.Discard)
 	if _, err := w.Write([]byte("pending canary-7f3a9c")); err != nil {
 		t.Fatal(err)
@@ -131,7 +154,7 @@ func TestAliasExtensionAndOpacity(t *testing.T) {
 	}{b, e, w}} {
 		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x"} {
 			s := fmt.Sprintf(verb, v)
-			if strings.Contains(s, "canary") || strings.Contains(s, "alice-example") || strings.Contains(s, "pending") {
+			if strings.Contains(s, "canary") || strings.Contains(s, "alice-example") || strings.Contains(s, "pending") || strings.Contains(s, hex.EncodeToString([]byte("canary-7f3a9c"))) || strings.Contains(s, base64.StdEncoding.EncodeToString([]byte("canary-7f3a9c"))) {
 				t.Fatal(s)
 			}
 		}
@@ -141,6 +164,68 @@ func TestAliasExtensionAndOpacity(t *testing.T) {
 		}
 		if strings.Contains(string(data), "canary") || strings.Contains(string(data), "alice-example") {
 			t.Fatal(string(data))
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-215 keel/ac-981
+func TestInvalidBuildRows(t *testing.T) {
+	for _, rule := range []redact.Rule{
+		{ID: "valid", Pattern: "abc", Trigger: ""},
+		{ID: "valid", Pattern: "abc", Trigger: "ab"},
+		{ID: "a b", Pattern: "abc", Trigger: "abc"},
+		{ID: "", Pattern: "abc", Trigger: "abc"},
+		{ID: strings.Repeat("a", 65), Pattern: "abc", Trigger: "abc"},
+		{ID: "jwt", Pattern: "abc", Trigger: "abc"},
+	} {
+		e, err := redact.NewBuilder().AddRule(rule).Build()
+		if e != nil || err == nil || !strings.HasPrefix(err.Error(), "keel/redact: ") {
+			t.Fatalf("invalid build: %v %v", e, err)
+		}
+		if rule.ID == "valid" && !strings.Contains(err.Error(), "valid") {
+			t.Fatal(err)
+		}
+	}
+	r := redact.Rule{ID: "repeated", Pattern: "abc", Trigger: "abc"}
+	for _, b := range []*redact.Builder{redact.NewBuilder().AddRule(r).AddRule(r), redact.NewBuilder().AddSecret("bad label", redact.NewSecret("canary-7f3a9c"))} {
+		if e, err := b.Build(); e != nil || err == nil || strings.Contains(err.Error(), "canary-7f3a9c") {
+			t.Fatalf("invalid build: %v %v", e, err)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-209 keel/ac-1028
+func TestAliasSlogOpacity(t *testing.T) {
+	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1")
+	e, err := b.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := e.NewWriter(io.Discard)
+	if _, err := w.Write([]byte("pending canary-7f3a9c")); err != nil {
+		t.Fatal(err)
+	}
+	needles := []string{"canary-7f3a9c", "alice-example", "pending", hex.EncodeToString([]byte("canary-7f3a9c")), base64.StdEncoding.EncodeToString([]byte("canary-7f3a9c"))}
+	control := strings.Join(needles, " ")
+	for _, needle := range needles {
+		if !strings.Contains(control, needle) {
+			t.Fatal("positive control")
+		}
+	}
+	for _, v := range []any{b, *b, e, *e, w, *w, struct {
+		b *redact.Builder
+		e *redact.Engine
+		w *redact.Writer
+	}{b, e, w}} {
+		var buf bytes.Buffer
+		for _, handler := range []slog.Handler{slog.NewJSONHandler(&buf, nil), slog.NewTextHandler(&buf, nil)} {
+			buf.Reset()
+			slog.New(handler).Info("opaque", "value", v)
+			for _, needle := range needles {
+				if strings.Contains(buf.String(), needle) {
+					t.Fatal(buf.String())
+				}
+			}
 		}
 	}
 }
