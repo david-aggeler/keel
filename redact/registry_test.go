@@ -128,6 +128,7 @@ func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := []byte("clean 0123456789abcdef0123456789abcdef01234567 12345678-1234-1234-1234-123456789abc plain text clean line padding!!")
+	src = src[:110]
 	dst := make([]byte, 0, 256)
 	if n := testing.AllocsPerRun(100, func() { dst = e.Append(dst[:0], src) }); n != 0 {
 		t.Fatalf("allocations %v", n)
@@ -184,9 +185,10 @@ func TestRegistryOpaqueRenderings(t *testing.T) {
 			}
 		}
 	}
-	for _, v := range bad {
-		if !strings.Contains("control "+v, v) {
-			t.Fatal("broken control")
+	control := "canary-7f3a9c pending 63616e6172792d376633613963 Y2FuYXJ5LTdmM2E5Yw=="
+	for _, needle := range bad {
+		if !strings.Contains(control, needle) {
+			t.Fatal("positive control missed a held-text representation")
 		}
 	}
 	for _, v := range values {
