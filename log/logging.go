@@ -634,13 +634,17 @@ func (l *Logger) Close() error {
 }
 
 type redactionPass struct {
-	family *loggerFamily
-	engine *redaction.Engine
-	scans  atomic.Uint64
-	after  func()
+	snapshot bool
+	family   *loggerFamily
+	engine   *redaction.Engine
+	scans    atomic.Uint64
+	after    func()
 }
 
 func (p *redactionPass) scan(s string) string {
+	if p != nil && p.snapshot {
+		return s
+	}
 	if p != nil {
 		p.scans.Add(1)
 	}
@@ -673,7 +677,8 @@ type multiHandler struct {
 }
 
 func (h multiHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	for _, handler := range h.handlers {
+	for i, handler := range h.handlers {
+		handler = h.derivedHandler(handler, i)
 		if handler.Enabled(ctx, level) {
 			return true
 		}
@@ -699,35 +704,41 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 	}
 	var err error
 	for i, handler := range h.handlers {
+		handler = h.derivedHandler(handler, i)
 		if all && i < h.mandatoryHandlers || handler.Enabled(ctx, r.Level) {
 			record := r
 			if i >= h.mandatoryHandlers {
 				record = unsealRecord(r)
 			}
-			for _, step := range h.bound {
-				if step.group != "" {
-					handler = handler.WithGroup(step.group)
-				} else {
-					step.cache.mu.Lock()
-					engine := h.Redactor()
-					if step.cache.engine != engine {
-						step.cache.attrs = h.pass.attrs(step.attrs)
-						step.cache.engine = engine
-					}
-					values := slicesClone(step.cache.attrs)
-					step.cache.mu.Unlock()
-					if i >= h.mandatoryHandlers {
-						for j := range values {
-							values[j] = unsealAttr(values[j])
-						}
-					}
-					handler = handler.WithAttrs(values)
-				}
-			}
+
 			err = errors.Join(err, handler.Handle(ctx, record))
 		}
 	}
 	return err
+}
+
+func (h multiHandler) derivedHandler(handler slog.Handler, i int) slog.Handler {
+	for _, step := range h.bound {
+		if step.group != "" {
+			handler = handler.WithGroup(step.group)
+		} else {
+			step.cache.mu.Lock()
+			engine := h.Redactor()
+			if step.cache.engine != engine {
+				step.cache.attrs = h.pass.attrs(step.attrs)
+				step.cache.engine = engine
+			}
+			values := slicesClone(step.cache.attrs)
+			step.cache.mu.Unlock()
+			if i >= h.mandatoryHandlers {
+				for j := range values {
+					values[j] = unsealAttr(values[j])
+				}
+			}
+			handler = handler.WithAttrs(values)
+		}
+	}
+	return handler
 }
 
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -736,7 +747,7 @@ func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return h
 }
 
-// snapshotBoundAttrs resolves application LogValuers at binding time, including
+// snapshotBoundAttrs captures application renderings at binding time, including
 // those nested in groups. Keep the unredacted snapshot so later registrations
 // can mask it without evaluating the bound values again.
 // DHF-REQ: keel/requirement-210
@@ -746,6 +757,8 @@ func snapshotBoundAttrs(attrs []slog.Attr) []slog.Attr {
 		attr.Value = attr.Value.Resolve()
 		if attr.Value.Kind() == slog.KindGroup {
 			attr.Value = slog.GroupValue(snapshotBoundAttrs(attr.Value.Group())...)
+		} else if attr.Value.Kind() == slog.KindAny {
+			attr = (&redactionPass{snapshot: true}).attr(attr)
 		}
 		snapshot[i] = attr
 	}

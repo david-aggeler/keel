@@ -234,3 +234,86 @@ func TestFamilyBoundValueSnapshot(t *testing.T) {
 		t.Fatalf("bound snapshot was not preserved and masked: %s", out.String())
 	}
 }
+
+type familyStringFunc func() string
+
+func (f familyStringFunc) String() string { return f() }
+
+// DHF-TEST: keel/requirement-210, keel/ac-989
+func TestFamilyBoundAnySnapshot(t *testing.T) {
+	var out bytes.Buffer
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	value := "snapshot-canary"
+	var child *slog.Logger
+	calls := 0
+	child = l.Slog().With("bound", familyStringFunc(func() string {
+		calls++
+		if child != nil {
+			child.Info("callback")
+		}
+		return value
+	}))
+	boundCalls := calls
+	value = "changed-value"
+	if err := l.RegisterSecret("late", redact.NewSecret("snapshot-canary")); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { child.Info("after registration"); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Any callback reentry deadlocked")
+	}
+	if calls != boundCalls {
+		t.Fatalf("bound rendering repeated: %d -> %d", boundCalls, calls)
+	}
+	if strings.Contains(out.String(), "changed-value") || strings.Contains(out.String(), "snapshot-canary") || !strings.Contains(out.String(), "[REDACTED:late]") {
+		t.Fatalf("snapshot lost: %s", out.String())
+	}
+}
+
+type familyEnabledHandler struct {
+	bound   bool
+	inverse bool
+	count   *int
+}
+
+func (h familyEnabledHandler) Enabled(context.Context, slog.Level) bool  { return h.bound != h.inverse }
+func (h familyEnabledHandler) Handle(context.Context, slog.Record) error { *h.count++; return nil }
+func (h familyEnabledHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	for _, a := range attrs {
+		if a.Key == "tenant" {
+			h.bound = true
+		}
+	}
+	return h
+}
+func (h familyEnabledHandler) WithGroup(string) slog.Handler { return h }
+
+// DHF-TEST: keel/requirement-210, keel/ac-964
+func TestFamilyDerivedEnabled(t *testing.T) {
+	for _, inverse := range []bool{false, true} {
+		t.Run(fmt.Sprint(inverse), func(t *testing.T) {
+			var out bytes.Buffer
+			count := 0
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, Handlers: []slog.Handler{familyEnabledHandler{inverse: inverse, count: &count}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			l.Slog().WithGroup("g").With("tenant", "a").Info("bound")
+			want := 1
+			if inverse {
+				want = 0
+			}
+			if count != want {
+				t.Fatalf("handled %d records, want %d", count, want)
+			}
+		})
+	}
+}
