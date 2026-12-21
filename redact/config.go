@@ -16,19 +16,79 @@ var secretURLType = reflect.TypeFor[SecretURL]()
 // accumulated and reported by Build without exposing configuration values.
 // DHF-REQ: keel/requirement-208
 func (b *Builder) AddConfig(root any) *Builder {
-	w := configWalk{builder: b, active: make(map[configVisit]bool), seen: make(map[string]bool)}
+	w := configWalk{builder: b, active: make(map[configVisit]bool), seen: make(map[string]configRegistration)}
 	w.walk(reflect.ValueOf(root), "", "")
 	return b
 }
 
 type configVisit struct {
-	typ reflect.Type
-	ptr uintptr
+	typ    reflect.Type
+	ptr    uintptr
+	length int
 }
 type configWalk struct {
 	builder *Builder
 	active  map[configVisit]bool
-	seen    map[string]bool
+	seen    map[string]configRegistration
+}
+
+type configRegistration struct {
+	label       string
+	secret, url bool
+}
+
+func configIdentity(v reflect.Value) configVisit {
+	visit := configVisit{typ: v.Type(), ptr: v.Pointer()}
+	if v.Kind() == reflect.Slice {
+		visit.length = v.Len()
+	}
+	return visit
+}
+
+// Inspect dynamic contents without Interface: private fields cannot be exposed.
+func configValueHasSecret(v reflect.Value, active map[configVisit]bool) bool {
+	if !v.IsValid() {
+		return false
+	}
+	if configHasSecret(v.Type(), make(map[reflect.Type]bool)) {
+		return true
+	}
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Map, reflect.Slice:
+		if v.IsNil() {
+			return false
+		}
+		visit := configIdentity(v)
+		if active[visit] {
+			return false
+		}
+		active[visit] = true
+		defer delete(active, visit)
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		return configValueHasSecret(v.Elem(), active)
+	case reflect.Struct:
+		for i := 0; i < v.NumField(); i++ {
+			if configValueHasSecret(v.Field(i), active) {
+				return true
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := 0; i < v.Len(); i++ {
+			if configValueHasSecret(v.Index(i), active) {
+				return true
+			}
+		}
+	case reflect.Map:
+		it := v.MapRange()
+		for it.Next() {
+			if configValueHasSecret(it.Key(), active) || configValueHasSecret(it.Value(), active) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (w *configWalk) fail(message, path string) {
@@ -63,23 +123,40 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 		return
 	}
 	if v.Type() == secretType || v.Type() == secretURLType {
-		if !labelPattern.MatchString(path) {
-			w.fail("invalid secret label under", parent)
+		var raw string
+		isURL := v.Type() == secretURLType
+		if isURL {
+			value := v.Interface().(SecretURL)
+			if !value.IsSet() {
+				return
+			}
+			raw = value.Expose()
+		} else {
+			value := v.Interface().(Secret)
+			if !value.IsSet() {
+				return
+			}
+			raw = value.Expose()
+		}
+		entry, exists := w.seen[raw]
+		if exists && ((isURL && entry.url) || (!isURL && entry.secret)) {
 			return
 		}
-		if v.Type() == secretType {
-			s := v.Interface().(Secret)
-			if s.IsSet() && !w.seen[s.Expose()] {
-				w.seen[s.Expose()] = true
-				w.builder.AddSecret(path, s)
+		if !exists {
+			if !labelPattern.MatchString(path) {
+				w.fail("invalid secret label under", parent)
+				return
 			}
-		} else {
-			s := v.Interface().(SecretURL)
-			if s.IsSet() && !w.seen[s.Expose()] {
-				w.seen[s.Expose()] = true
-				w.builder.AddURL(path, s)
-			}
+			entry.label = path
 		}
+		if isURL {
+			w.builder.AddURL(entry.label, v.Interface().(SecretURL))
+			entry.url = true
+		} else {
+			w.builder.AddSecret(entry.label, v.Interface().(Secret))
+			entry.secret = true
+		}
+		w.seen[raw] = entry
 		return
 	}
 	switch v.Kind() {
@@ -87,7 +164,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 		if v.IsNil() {
 			return
 		}
-		visit := configVisit{v.Type(), v.Pointer()}
+		visit := configIdentity(v)
 		if w.active[visit] {
 			return
 		}
@@ -112,7 +189,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 		for i := 0; i < v.NumField(); i++ {
 			f := v.Type().Field(i)
 			if !f.IsExported() {
-				if configHasSecret(f.Type, make(map[reflect.Type]bool)) {
+				if configValueHasSecret(v.Field(i), make(map[configVisit]bool)) {
 					w.fail("unexported secret field", child(f.Name))
 				}
 				continue

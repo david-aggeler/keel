@@ -91,3 +91,99 @@ func TestAddConfig(t *testing.T) {
 		}
 	})
 }
+
+// DHF-TEST: keel/requirement-208 keel/ac-958 keel/ac-959
+func TestAddConfigBoundaries(t *testing.T) {
+	t.Run("overlapping slices", func(t *testing.T) {
+		s := make([]any, 2)
+		s[0] = s
+		s[1] = redact.NewSecret("privatevalue987")
+		e, err := redact.NewBuilder().AddConfig(s[:1]).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.RedactString("privatevalue987"); got != "[REDACTED:0.1]" {
+			t.Fatal(got)
+		}
+	})
+	t.Run("private contents", func(t *testing.T) {
+		secret := redact.NewSecret("privatevalue987")
+		u, err := redact.ParseSecretURL("https://user:privatevalue987@example.org")
+		if err != nil {
+			t.Fatal(err)
+		}
+		cycle := make([]any, 2)
+		cycle[0], cycle[1] = cycle, secret
+		for _, hidden := range []any{secret, u, &secret, []any{secret}, map[string]any{"a b": u}, cycle, nil} {
+			cfg := struct{ hidden any }{hidden: hidden}
+			e, err := redact.NewBuilder().AddConfig(cfg).Build()
+			if hidden == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if e != nil || err == nil || err.Error() != "keel/redact: unexported secret field hidden" {
+				t.Fatalf("err=%v", err)
+			}
+		}
+	})
+	t.Run("set private and pointer key", func(t *testing.T) {
+		s := redact.NewSecret("privatevalue987")
+		cfg := struct {
+			token redact.Secret
+			Peers map[*redact.Secret]string
+		}{s, map[*redact.Secret]string{&s: "a b"}}
+		e, err := redact.NewBuilder().AddConfig(cfg).Build()
+		if e != nil || err == nil {
+			t.Fatal("expected error")
+		}
+		for _, want := range []string{"unexported secret field token", "secret as map key under Peers"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Fatal(err)
+			}
+		}
+		if strings.Contains(err.Error(), "privatevalue987") || strings.Contains(err.Error(), "a b") {
+			t.Fatal("leaked error")
+		}
+	})
+	t.Run("ignored invalid paths", func(t *testing.T) {
+		s := redact.NewSecret("privatevalue987")
+		cfg := struct {
+			First redact.Secret
+			Long  map[string]any
+		}{s, map[string]any{
+			strings.Repeat("x", 64): redact.Secret{},
+			strings.Repeat("y", 64): s,
+			strings.Repeat("z", 64): redact.SecretURL{},
+		}}
+		e, err := redact.NewBuilder().AddConfig(cfg).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.RedactString("privatevalue987"); got != "[REDACTED:First]" {
+			t.Fatal(got)
+		}
+		if len(e.Skipped()) != 0 {
+			t.Fatal(e.Skipped())
+		}
+	})
+	t.Run("mixed types", func(t *testing.T) {
+		raw := "https://user:privatevalue987@example.org"
+		u, err := redact.ParseSecretURL(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := struct {
+			A redact.Secret
+			B redact.SecretURL
+		}{redact.NewSecret(raw), u}
+		e, err := redact.NewBuilder().AddConfig(cfg).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.RedactString("privatevalue987"); got != "[REDACTED:A]" {
+			t.Fatal(got)
+		}
+	})
+}
