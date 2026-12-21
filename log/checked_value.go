@@ -31,7 +31,8 @@ func (p *redactionPass) checkAny(v slog.Value) slog.Value {
 		if text != clean {
 			return slog.StringValue(clean)
 		}
-		return v
+		raw, _ := json.Marshal(b)
+		return slog.AnyValue(checkedValue{original: v, json: raw, text: text})
 	}
 	raw, err := json.Marshal(value)
 	if err != nil && strings.Contains(err.Error(), "encountered a cycle") {

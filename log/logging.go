@@ -200,7 +200,7 @@ func replaceForOpenBrainFile(groups []string, a slog.Attr) slog.Attr {
 	}
 	// Drop the proof only at JSON rendering, so slog uses its ordinary string
 	// encoder rather than the proof's HTML-escaping JSON marshaler.
-	return unsealAttr(replaceForOpenBrain(groups, a))
+	return unsealProofAttr(replaceForOpenBrain(groups, a))
 }
 
 // DHF-REQ: keel/requirement-206, keel/ac-1031
@@ -209,7 +209,7 @@ func replaceForConsole(groups []string, a slog.Attr) slog.Attr {
 	if isContextKey(a.Key) {
 		return slog.Attr{}
 	}
-	return unsealAttr(a)
+	return unsealProofAttr(a)
 }
 
 func isContextKey(key string) bool {
@@ -711,6 +711,21 @@ func unsealRecord(r slog.Record) slog.Record {
 		return true
 	})
 	return next
+}
+
+// unsealProofAttr removes string proofs while retaining checked sink renderings.
+func unsealProofAttr(a slog.Attr) slog.Attr {
+	if text, ok := a.Value.Any().(redacted.Value); ok {
+		a.Value = slog.StringValue(text.String())
+	} else if a.Value.Kind() == slog.KindGroup {
+		attrs := a.Value.Group()
+		values := make([]slog.Attr, len(attrs))
+		for i, attr := range attrs {
+			values[i] = unsealProofAttr(attr)
+		}
+		a.Value = slog.GroupValue(values...)
+	}
+	return a
 }
 
 func unsealAttr(a slog.Attr) slog.Attr {
