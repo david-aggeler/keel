@@ -78,6 +78,9 @@ type compiledRule struct {
 	replacement func(string) string
 	capture     bool
 	unicodeFold bool
+	find        func(string) [][]int
+	boundary    bool
+	exactClass  string
 }
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -132,6 +135,10 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
 		}
+		if r.find != nil {
+			s, mapped = replaceSpans(s, mapped, r.find(s), func(string) string { return "[REDACTED:" + r.id + "]" })
+			continue
+		}
 		if !r.capture {
 			s, mapped = replace(s, mapped, r.re, r.replacement)
 			continue
@@ -144,6 +151,12 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 				span = m[2:4]
 			}
 			if span[0] >= 0 {
+				if r.boundary && span[0] > 0 && tokenWord(s[span[0]-1]) {
+					continue
+				}
+				if r.exactClass != "" && span[1] < len(s) && strings.ContainsRune(r.exactClass, rune(s[span[1]])) {
+					continue
+				}
 				spans = append(spans, span)
 			}
 		}

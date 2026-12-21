@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/internal/pemstate"
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
 	redaction "github.com/david-aggeler/keel/redact"
@@ -459,6 +460,7 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 }
 
 type captureWriter struct {
+	privateKey     pemstate.State
 	mu             sync.Mutex
 	pending        bytes.Buffer
 	pendingDropped uint64
@@ -647,6 +649,9 @@ func (w *captureWriter) flush() {
 func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	lineBytes := saturatingAddUint64(uint64(len(line)), truncated)
 	line = strings.TrimRight(line, "\r")
+	// Framing sees every line, including blank and disabled-level lines.
+	// DHF-REQ: keel/requirement-213
+	maskedLine := w.privateKey.RedactLine(line)
 	if !visible {
 		return
 	}
@@ -654,7 +659,7 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	if w.classify != nil {
 		class = w.classify(w.streamName, line)
 	}
-	data := redactedString(line, truncated > 0)
+	data := redactedString(maskedLine, truncated > 0)
 	if truncated > 0 {
 		dataLimit := uint64(maxLogLineBytes)
 		if lineBytes < dataLimit {

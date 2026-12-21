@@ -342,3 +342,58 @@ func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
 		t.Fatalf("unsafe tail %q", capture.tail)
 	}
 }
+
+// DHF-TEST: keel/requirement-213, keel/ac-977
+func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
+	for _, enabled := range []bool{true, false} {
+		t.Run(map[bool]string{true: "enabled", false: "disabled"}[enabled], func(t *testing.T) {
+			capture := logtest.NewCapture()
+			level := slog.LevelDebug
+			if !enabled {
+				level = slog.LevelInfo
+			}
+			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{capture}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := logger.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
+			block := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 64) + "\n\n" + strings.Repeat("B", 80) + "\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n"
+			for _, input := range []string{block, "-----BEGIN PRIVATE KEY-----\nAAAA\n", "next run text\n"} {
+				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; printf 'other stream text\\n' >&2; exit 3"}, Stdin: strings.NewReader(input)})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if result, err := p.Wait(); err == nil || result.ExitCode != 3 {
+					t.Fatalf("child result: %+v, %v", result, err)
+				}
+			}
+			var markers, finished, other, next int
+			for _, rec := range capture.AllJSON() {
+				if rec["event_type"] != "process_output" && rec["event_type"] != "process_output_tail" {
+					continue
+				}
+				data, _ := rec["data"].(string)
+				if strings.Contains(data, "AAAA") || strings.Contains(data, "BBBB") || strings.Contains(data, "PRIVATE KEY-----") {
+					t.Errorf("leaked child line %q", data)
+				}
+				switch data {
+				case "[REDACTED:private_key]":
+					markers++
+				case "build finished: 3 files":
+					finished++
+				case "other stream text":
+					other++
+				case "next run text":
+					next++
+				}
+			}
+			if markers == 0 || finished == 0 || other == 0 || next == 0 {
+				t.Fatalf("missing output: markers=%d finished=%d other=%d next=%d", markers, finished, other, next)
+			}
+		})
+	}
+}

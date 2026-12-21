@@ -3,6 +3,8 @@ package redact
 import (
 	"bytes"
 	"io"
+
+	"github.com/david-aggeler/keel/internal/pemstate"
 )
 
 const maxLineBytes = 65536
@@ -20,6 +22,7 @@ type Writer struct {
 	overlong bool
 	closed   bool
 	err      error
+	key      pemstate.State
 }
 
 // NewWriter wraps w without taking ownership of it. Close flushes a partial
@@ -91,7 +94,7 @@ func (w *Writer) flush(newline bool) error {
 	if w.overlong {
 		out = []byte("[REDACTED:overlong]")
 	} else {
-		out = w.engine.Append(nil, w.pending)
+		out = []byte(w.engine.RedactString(w.key.RedactLine(string(w.pending))))
 	}
 	if newline {
 		out = append(out, '\n')
