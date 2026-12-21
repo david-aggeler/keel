@@ -262,11 +262,11 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 		credential := "***"
 		if colon := strings.IndexByte(userinfo, ':'); colon >= 0 {
 			user := userinfo[:colon]
-			credential = userinfo
+			if tokenUserRegex.MatchString(user) {
+				user = "***"
+			}
+			credential = user + ":"
 			if colon+1 < len(userinfo) {
-				if tokenUserRegex.MatchString(user) {
-					user = "***"
-				}
 				credential = user + ":***"
 			}
 		}
