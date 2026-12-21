@@ -6,12 +6,17 @@ import "regexp"
 // belongs to each rule; it is necessary, not sufficient, for a match.
 const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
 
+// A backslash escapes the next byte without crossing a physical line. Quoted
+// values may end at the line boundary without a closing quote (fail closed).
+// DHF-REQ: keel/requirement-195
+const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s&\\])+\\?)`
+
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
-	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
-	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
+	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
+	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 )
 
@@ -29,8 +34,8 @@ var defaultRules = []compiledRule{
 		return match
 	}},
 	{id: "url_token", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
-	{id: "password_param", trigger: "password=", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "=***" }},
-	{id: "token_param", trigger: "token=", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "password_param", trigger: "password", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "token_param", trigger: "token", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "bearer", trigger: "bearer", re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
 	tokenShape("github_token", "gh", `gh[pousr]_[A-Za-z0-9]{36,}`, ""),
 	tokenShape("github_pat", "github_pat_", `github_pat_[A-Za-z0-9_]{20,}`, ""),
