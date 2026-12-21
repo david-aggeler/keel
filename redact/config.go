@@ -207,7 +207,9 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 		}
 		if v.Type().Key().Kind() != reflect.String {
 			// No values or key renderers are invoked for unsupported key types.
-			w.fail("unsupported map key type under", safe)
+			if configValueHasSecret(v, make(map[configVisit]bool)) {
+				w.fail("unsupported map key type under", safe)
+			}
 			return
 		}
 		keys := v.MapKeys()
