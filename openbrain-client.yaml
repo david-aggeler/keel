@@ -59,6 +59,7 @@ transition_gates:
       - [go, run, ./cmd/keel-dev, vsix, ci]
     runner_owned: []
   unit:
+    single_test_command: [go, run, ./cmd/keel-dev, test, single, unit]
     in_session:
       - [go, run, ./cmd/keel-dev, ci]
       - [go, run, ./cmd/keel-dev, vsix, ci]
@@ -66,6 +67,7 @@ transition_gates:
       - [go, run, ./cmd/keel-dev, ci]
       - [go, run, ./cmd/keel-dev, vsix, ci]
   integration:
+    single_test_command: [go, run, ./cmd/keel-dev, test, single, integration]
     in_session:
       - [go, run, ./cmd/keel-dev, ci]
       - [go, run, ./cmd/keel-dev, vsix, ci]

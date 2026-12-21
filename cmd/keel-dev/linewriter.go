@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"strings"
 	"sync"
@@ -27,11 +28,12 @@ type lineLogWriter struct {
 	stream  string // "stdout" or "stderr"
 	step    string
 	buf     bytes.Buffer
+	level   slog.Level
 	dropped int64
 }
 
 func newLineLogWriter(logger *slog.Logger, step, stream string) *lineLogWriter {
-	return &lineLogWriter{logger: logger, stream: stream, step: step}
+	return &lineLogWriter{logger: logger, stream: stream, step: step, level: slog.LevelDebug}
 }
 
 // Write buffers until newline and emits one log record per complete line.
@@ -88,7 +90,7 @@ func (w *lineLogWriter) emit(line string) {
 		// then remove the synthetic terminator, as keel/exec does for its lines.
 		line = strings.TrimSuffix(logging.RedactString(line+"@"), "@")
 	}
-	w.logger.Debug(line, attrs...)
+	w.logger.Log(context.Background(), w.level, line, attrs...)
 }
 
 // lineFuncWriter splits a child process's output stream into complete lines and
