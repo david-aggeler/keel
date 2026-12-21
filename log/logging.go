@@ -45,6 +45,9 @@ const (
 //
 // DHF-REQ: keel/requirement-30, keel/requirement-33, keel/requirement-56, keel/requirement-200
 type Config struct {
+	// Redactor selects the shared family engine; nil uses redact.Default().
+	// DHF-REQ: keel/requirement-210
+	Redactor *redaction.Engine
 	// Service is the value stamped into the "service" field of every record.
 	Service string
 	// ConsoleVerbosity is the minimum severity emitted to the console sink.
@@ -117,6 +120,7 @@ type Config struct {
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-33
 type Logger struct {
+	family        *loggerFamily
 	base          *slog.Logger
 	closers       []io.Closer
 	textLogPath   string
@@ -334,9 +338,21 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 		}))
 	}
 
-	h := multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers, pass: &redactionPass{}}
+	engine := cfg.Redactor
+	if engine == nil {
+		engine = redaction.Default()
+	}
+	family := &loggerFamily{}
+	family.engine.Store(engine)
+	h := multiHandler{handlers: handlers, mandatoryHandlers: mandatoryHandlers, pass: &redactionPass{family: family}}
 
-	logger := &Logger{base: slog.New(redacted.Handler{Handler: h}).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
+	logger := &Logger{family: family, base: slog.New(redacted.Handler{Handler: h}).With("service", cfg.Service), closers: closers, textLogPath: textLogPath, jsonlLogPath: runLogPath, runLogPath: runLogPath, runLog: runLog, sourceInFiles: cfg.SourceInFiles, childLevel: cfg.ChildOutputLevel, failureTail: cfg.FailureTailLines}
+	family.owner = logger
+	for _, skipped := range engine.Skipped() {
+		if skipped.Reason != "public_default" {
+			logger.warnAllHandlers("redaction value not registered", "label", skipped.Label, "reason", skipped.Reason)
+		}
+	}
 	if cfg.FileRetention > 0 {
 		report := applyFileRetention(cfg, textLogPath, runLogPath, now(), apply)
 		failed := 0
@@ -540,12 +556,12 @@ func (l *Logger) ErrorContext(ctx context.Context, msg string, args ...any) {
 
 // With returns a logger carrying the supplied attrs.
 func (l *Logger) With(args ...any) *Logger {
-	return &Logger{base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
+	return &Logger{family: l.family, base: l.slog().With(args...), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // WithGroup returns a logger that groups subsequent attrs under name.
 func (l *Logger) WithGroup(name string) *Logger {
-	return &Logger{base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
+	return &Logger{family: l.family, base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
 // Event emits an INFO record with event_type set to verb.
@@ -618,29 +634,51 @@ func (l *Logger) Close() error {
 }
 
 type redactionPass struct {
-	engine *redaction.Engine
-	scans  atomic.Uint64
-	after  func()
+	snapshot bool
+	family   *loggerFamily
+	engine   *redaction.Engine
+	scans    atomic.Uint64
+	after    func()
 }
 
 func (p *redactionPass) scan(s string) string {
+	if p != nil && p.snapshot {
+		return s
+	}
 	if p != nil {
 		p.scans.Add(1)
 	}
 	if p != nil && p.engine != nil {
 		return p.engine.RedactString(s)
 	}
+	if p != nil && p.family != nil {
+		return p.family.engine.Load().RedactString(s)
+	}
 	return redactString(s)
 }
 
+type boundCache struct {
+	mu     sync.Mutex
+	engine *redaction.Engine
+	attrs  []slog.Attr
+}
+
+type boundStep struct {
+	cache *boundCache
+	attrs []slog.Attr
+	group string
+}
+
 type multiHandler struct {
+	bound             []boundStep
 	pass              *redactionPass
 	handlers          []slog.Handler
 	mandatoryHandlers int
 }
 
 func (h multiHandler) Enabled(ctx context.Context, level slog.Level) bool {
-	for _, handler := range h.handlers {
+	for i, handler := range h.handlers {
+		handler = h.derivedHandler(handler, i)
 		if handler.Enabled(ctx, level) {
 			return true
 		}
@@ -666,39 +704,84 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 	}
 	var err error
 	for i, handler := range h.handlers {
+		handler = h.derivedHandler(handler, i)
 		if all && i < h.mandatoryHandlers || handler.Enabled(ctx, r.Level) {
 			record := r
 			if i >= h.mandatoryHandlers {
 				record = unsealRecord(r)
 			}
+
 			err = errors.Join(err, handler.Handle(ctx, record))
 		}
 	}
 	return err
 }
 
-func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	attrs = h.pass.attrs(attrs)
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers, pass: h.pass}
-	for i, handler := range h.handlers {
-		values := attrs
-		if i >= h.mandatoryHandlers {
-			values = make([]slog.Attr, len(attrs))
-			for j, attr := range attrs {
-				values[j] = unsealAttr(attr)
+func (h multiHandler) derivedHandler(handler slog.Handler, i int) slog.Handler {
+	for _, step := range h.bound {
+		if step.group != "" {
+			handler = handler.WithGroup(step.group)
+		} else {
+			step.cache.mu.Lock()
+			engine := h.Redactor()
+			if step.cache.engine != engine {
+				step.cache.attrs = h.pass.attrs(step.attrs)
+				step.cache.engine = engine
 			}
+			values := slicesClone(step.cache.attrs)
+			step.cache.mu.Unlock()
+			if i >= h.mandatoryHandlers {
+				for j := range values {
+					values[j] = unsealAttr(values[j])
+				}
+			}
+			handler = handler.WithAttrs(values)
 		}
-		next.handlers = append(next.handlers, handler.WithAttrs(values))
 	}
-	return next
+	return handler
+}
+
+func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	attrs = snapshotBoundAttrs(attrs)
+	h.bound = append(slicesClone(h.bound), boundStep{attrs: attrs, cache: &boundCache{engine: h.Redactor(), attrs: h.pass.attrs(attrs)}})
+	return h
+}
+
+// snapshotBoundAttrs captures application renderings at binding time, including
+// those nested in groups. Keep the unredacted snapshot so later registrations
+// can mask it without evaluating the bound values again.
+// DHF-REQ: keel/requirement-210
+func snapshotBoundAttrs(attrs []slog.Attr) []slog.Attr {
+	snapshot := make([]slog.Attr, len(attrs))
+	for i, attr := range attrs {
+		attr.Value = attr.Value.Resolve()
+		if attr.Value.Kind() == slog.KindGroup {
+			attr.Value = slog.GroupValue(snapshotBoundAttrs(attr.Value.Group())...)
+		} else if attr.Value.Kind() == slog.KindAny {
+			attr = (&redactionPass{snapshot: true}).attr(attr)
+		}
+		snapshot[i] = attr
+	}
+	return snapshot
 }
 
 func (h multiHandler) WithGroup(name string) slog.Handler {
-	next := multiHandler{handlers: make([]slog.Handler, 0, len(h.handlers)), mandatoryHandlers: h.mandatoryHandlers, pass: h.pass}
-	for _, handler := range h.handlers {
-		next.handlers = append(next.handlers, handler.WithGroup(name))
+	if name != "" {
+		h.bound = append(slicesClone(h.bound), boundStep{group: name})
 	}
-	return next
+	return h
+}
+func (h multiHandler) Redactor() *redaction.Engine {
+	if h.pass != nil && h.pass.family != nil {
+		return h.pass.family.engine.Load()
+	}
+	return redaction.Default()
+}
+func (h multiHandler) FamilyLogger() *Logger {
+	if h.pass != nil && h.pass.family != nil {
+		return h.pass.family.owner
+	}
+	return nil
 }
 
 // Remove the internal proof at the external handler boundary without another

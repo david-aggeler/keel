@@ -2,6 +2,7 @@ package redact
 
 import (
 	"encoding/json"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 )
 
@@ -34,4 +35,12 @@ func (h Handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h Handler) WithGroup(name string) slog.Handler {
 	return Handler{Handler: h.Handler.WithGroup(name)}
+}
+
+// Redactor forwards the optional family-engine capability.
+func (h Handler) Redactor() *redact.Engine {
+	if r, ok := h.Handler.(interface{ Redactor() *redact.Engine }); ok {
+		return r.Redactor()
+	}
+	return redact.Default()
 }

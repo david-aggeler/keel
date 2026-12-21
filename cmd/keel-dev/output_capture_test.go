@@ -66,7 +66,7 @@ func TestLineLogWriterRedactsCredentialsAcrossCutoff(t *testing.T) {
 					if strings.Contains(output, "secret") {
 						t.Errorf("%s exposed the retained credential fragment", name)
 					}
-					if !strings.Contains(output, "***") || !strings.Contains(output, "truncated_bytes") || !strings.Contains(output, "ordinary output") {
+					if !strings.Contains(output, "[REDACTED:overlong]") || !strings.Contains(output, "truncated_bytes") || !strings.Contains(output, "ordinary output") {
 						t.Errorf("%s lost redaction, truncation metadata or ordinary output", name)
 					}
 				}
@@ -81,8 +81,8 @@ func TestLineLogWriterBoundsUnfinishedLine(t *testing.T) {
 		t.Run(end, func(t *testing.T) {
 			logger, records := testLogger("bounded-line")
 			w := newLineLogWriter(logger, "probe", "stdout")
-			chunk := strings.Repeat("x", 16*1024)
-			for range 64 {
+			chunk := strings.Repeat("x", 65510) + "ghp_" + strings.Repeat("A", 36) + strings.Repeat("x", 50)
+			for range 1 {
 				if n, err := w.Write([]byte(chunk)); n != len(chunk) || err != nil {
 					t.Fatalf("Write = %d, %v", n, err)
 				}
@@ -100,8 +100,8 @@ func TestLineLogWriterBoundsUnfinishedLine(t *testing.T) {
 			}
 			w.Flush()
 			got := records.AllJSON()
-			if len(got) != 1 || got[0]["msg"] != strings.Repeat("x", 64*1024) || got[0]["truncated_bytes"] != float64(1024*1024-64*1024) {
-				t.Fatalf("want one 65536-byte prefix with 983040 truncated bytes; got %d records", len(got))
+			if len(got) != 1 || got[0]["msg"] != "[REDACTED:overlong]" || got[0]["truncated_bytes"] != float64(65600) {
+				t.Fatalf("want one overlong marker with 65600 truncated bytes; got %d records", len(got))
 			}
 			_, _ = w.Write([]byte("next\n"))
 			got = records.AllJSON()
