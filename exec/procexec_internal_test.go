@@ -249,6 +249,10 @@ func TestCaptureWriterCountsPast32BitMaxInt(t *testing.T) {
 		pendingVisible: true,
 	}
 	w.pending.WriteByte('x')
+	// This synthetic discarded line bypasses appendPending; initialize its
+	// framing classifier as appendPending does when it first drops bytes.
+	w.discardedKey = w.privateKey.DiscardLine()
+	w.discardedKey.Write([]byte("x"))
 
 	w.flush()
 
