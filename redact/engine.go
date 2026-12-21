@@ -27,8 +27,9 @@ type Rule struct {
 // is ready for use. Builders are not safe for concurrent modification.
 type Builder struct{ storage func() *builderState }
 type builderState struct {
-	rules    []Rule
-	registry *registryBuilder
+	configErrors []error
+	rules        []Rule
+	registry     *registryBuilder
 }
 
 func (b *Builder) state() *builderState {
@@ -50,6 +51,9 @@ func (b *Builder) AddRule(r Rule) *Builder { b.state().rules = append(b.state().
 //
 // DHF-REQ: keel/requirement-206
 func (b *Builder) Build() (*Engine, error) {
+	if err := b.configError(); err != nil {
+		return nil, err
+	}
 	rules := append([]compiledRule(nil), defaultRules...)
 	ids := make(map[string]bool, len(rules)+len(b.state().rules))
 	for _, r := range rules {
