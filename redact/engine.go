@@ -12,7 +12,8 @@ import (
 
 // Rule adds a consumer-specific mask. ID is a 1–64 byte ASCII label containing
 // letters, digits, dots, underscores or hyphens. Pattern is an RE2 expression;
-// capture group 1 is masked when present, otherwise the whole match is masked.
+// capture group 1 is masked when it participates, otherwise the whole match is
+// masked.
 // Trigger is a literal of at least three bytes, matched without ASCII case.
 // Every input matched by Pattern must contain Trigger. The marker is
 // [REDACTED:<ID>]. Build validates all fields.
@@ -68,7 +69,8 @@ func (b *Builder) Build() (*Engine, error) {
 type Engine struct {
 	rules []compiledRule
 	// The observer is set only by test helpers, never by the public API.
-	observe atomic.Pointer[func(string)]
+	observe         atomic.Pointer[func(string)]
+	observePatterns atomic.Pointer[func(string)]
 }
 
 type compiledRule struct {
@@ -135,6 +137,9 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
 		}
+		if observer := e.observePatterns.Load(); observer != nil {
+			(*observer)(r.id)
+		}
 		if r.find != nil {
 			s, mapped = replaceSpans(s, mapped, r.find(s), func(string) string { return "[REDACTED:" + r.id + "]" })
 			continue
@@ -147,7 +152,8 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 		spans := make([][]int, 0, len(matches))
 		for _, m := range matches {
 			span := m[:2]
-			if len(m) > 2 {
+			// DHF-REQ: keel/requirement-206
+			if len(m) > 2 && m[2] >= 0 {
 				span = m[2:4]
 			}
 			if span[0] >= 0 {

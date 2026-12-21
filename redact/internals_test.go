@@ -13,6 +13,12 @@ func ObserveForTest(e *Engine, f func(string)) func() {
 	return func() { e.observe.Store(old) }
 }
 
+// ObservePatternsForTest counts pattern dispatches on one engine only.
+func ObservePatternsForTest(e *Engine, f func(string)) func() {
+	old := e.observePatterns.Swap(&f)
+	return func() { e.observePatterns.Store(old) }
+}
+
 // DHF-TEST: keel/requirement-206, keel/ac-944
 func TestDefaultRuleTriggerCoverage(t *testing.T) {
 	b, err := os.ReadFile("testdata/corpus.txt")
