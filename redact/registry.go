@@ -250,28 +250,13 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 			priority = index
 		}
 		add := func(start, end int, marker string) {
-			if start < end {
+			if start < end && !insideMarker(s, start, end) {
 				spans = append(spans, registrySpan{start, end, marker, r.id, priority})
 			}
 		}
-		if r.find != nil {
-			for _, m := range r.find(s) {
-				add(m[0], m[1], "[REDACTED:"+r.id+"]")
-			}
-			continue
-		}
-		for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
+		for _, m := range ruleMatchSpans(s, r) {
 			start, end := m[0], m[1]
-			if r.capture {
-				if len(m) > 2 && m[2] >= 0 {
-					start, end = m[2], m[3]
-				}
-				if r.boundary && start > 0 && tokenWord(s[start-1]) {
-					continue
-				}
-				if r.exactClass != "" && end < len(s) && strings.ContainsRune(r.exactClass, rune(s[end])) {
-					continue
-				}
+			if r.capture || r.find != nil {
 				add(start, end, "[REDACTED:"+r.id+"]")
 				continue
 			}
@@ -337,11 +322,17 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 		}
 	}
 	mapped := append([]int(nil), offsets...)
-	// Apply from the end so original byte coordinates remain valid.
-	for i := len(merged) - 1; i >= 0; i-- {
-		span := merged[i]
-		s, mapped = replaceSpans(s, mapped, [][]int{{span.start, span.end}}, func(string) string { return span.marker })
+	// Replace all disjoint unions together to copy the input only once.
+	matches := make([][]int, len(merged))
+	for i, span := range merged {
+		matches[i] = []int{span.start, span.end}
 	}
+	next := 0
+	s, mapped = replaceSpans(s, mapped, matches, func(string) string {
+		marker := merged[next].marker
+		next++
+		return marker
+	})
 	return s, mapped
 }
 

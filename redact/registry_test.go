@@ -307,3 +307,54 @@ func TestRegistryURLOriginalSpelling(t *testing.T) {
 		t.Fatal("original credential spelling unregistered")
 	}
 }
+
+// DHF-TEST: keel/requirement-209, keel/ac-962
+func TestRegistryRuleMarkerIdempotence(t *testing.T) {
+	for _, label := range []string{"ghp_" + strings.Repeat("A", 36), "consumer-canary"} {
+		e, err := redact.NewBuilder().AddSecret(label, redact.NewSecret("hunter2secret")).AddRule(redact.Rule{ID: "consumer", Trigger: "consumer", Pattern: "consumer-canary"}).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := e.RedactString("hunter2secret")
+		if want := "[REDACTED:" + label + "]"; first != want || e.RedactString(first) != want {
+			t.Fatal("rule rematches generated marker")
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-962, keel/ac-988
+func TestRegistryReviewProof(t *testing.T) {
+	e, err := redact.NewBuilder().AddSecret("db", redact.NewSecret("p&s/\"<w> 9Zq")).AddRule(redact.Rule{ID: "consumer", Trigger: "custom", Pattern: "custom-value"}).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ prefix, want string }{
+		{"", "before [REDACTED:db]Wlo= after"},
+		{"X", "before W[REDACTED:db]pa after"},
+		{"XY", "before WF[REDACTED:db]aWg== after"},
+	} {
+		input := "before " + base64.StdEncoding.EncodeToString([]byte(tc.prefix+"p&s/\"<w> 9Zq"+"ZZ")) + " after"
+		if got := e.RedactString(input); got != tc.want {
+			t.Fatalf("alignment %d: %q want %q", len(tc.prefix), got, tc.want)
+		}
+	}
+	token := "ghp_" + strings.Repeat("A", 36)
+	jwt := "eyJ" + strings.Repeat("a", 8) + ".eyJ" + strings.Repeat("a", 8) + "." + strings.Repeat("a", 16)
+	for input, want := range map[string]string{
+		"Authorization: Bearer " + jwt: "Authorization: Bearer [REDACTED]",
+		"https://h/p?token=" + token:   "https://h/p?token=***",
+		"https://" + token + "@h/r":    "https://***@h/r",
+	} {
+		if got := e.RedactString(input); got != want {
+			t.Fatalf("%q want %q", got, want)
+		}
+	}
+	f, err := e.Extend().AddSecret("d", redact.NewSecret("second-1b2c3d")).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := "custom-value second-1b2c3d"
+	if e.RedactString(input) != "[REDACTED:consumer] second-1b2c3d" || f.RedactString(input) != "[REDACTED:consumer] [REDACTED:d]" {
+		t.Fatal("extension lost rule or changed original")
+	}
+}

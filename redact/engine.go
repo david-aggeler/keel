@@ -221,24 +221,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 			s, mapped = replace(s, mapped, r.re, r.replacement)
 			continue
 		}
-		matches := r.re.FindAllStringSubmatchIndex(s, -1)
-		spans := make([][]int, 0, len(matches))
-		for _, m := range matches {
-			span := m[:2]
-			// DHF-REQ: keel/requirement-206
-			if len(m) > 2 && m[2] >= 0 {
-				span = m[2:4]
-			}
-			if span[0] >= 0 {
-				if r.boundary && span[0] > 0 && tokenWord(s[span[0]-1]) {
-					continue
-				}
-				if r.exactClass != "" && span[1] < len(s) && strings.ContainsRune(r.exactClass, rune(s[span[1]])) {
-					continue
-				}
-				spans = append(spans, span)
-			}
-		}
+		spans := ruleMatchSpans(s, r)
 		s, mapped = replaceSpans(s, mapped, spans, func(string) string { return "[REDACTED:" + r.id + "]" })
 	}
 	if userOffsets == 0 {
@@ -290,4 +273,30 @@ func asciiLower(s string) string {
 		}
 		return r
 	}, s)
+}
+
+// ruleMatchSpans selects captures and enforces token boundaries for both engines.
+func ruleMatchSpans(s string, r compiledRule) [][]int {
+	if r.find != nil {
+		return r.find(s)
+	}
+	matches := r.re.FindAllStringSubmatchIndex(s, -1)
+	spans := make([][]int, 0, len(matches))
+	for _, m := range matches {
+		span := m[:2]
+		// DHF-REQ: keel/requirement-206
+		if r.capture && len(m) > 2 && m[2] >= 0 {
+			span = m[2:4]
+		}
+		if span[0] >= 0 {
+			if r.boundary && span[0] > 0 && tokenWord(s[span[0]-1]) {
+				continue
+			}
+			if r.exactClass != "" && span[1] < len(s) && strings.ContainsRune(r.exactClass, rune(s[span[1]])) {
+				continue
+			}
+			spans = append(spans, span)
+		}
+	}
+	return spans
 }
