@@ -731,9 +731,27 @@ func (h multiHandler) handle(ctx context.Context, r slog.Record, all bool) error
 }
 
 func (h multiHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
-	h.bound = append(slicesClone(h.bound), boundStep{attrs: slicesClone(attrs), cache: &boundCache{engine: h.Redactor(), attrs: h.pass.attrs(attrs)}})
+	attrs = snapshotBoundAttrs(attrs)
+	h.bound = append(slicesClone(h.bound), boundStep{attrs: attrs, cache: &boundCache{engine: h.Redactor(), attrs: h.pass.attrs(attrs)}})
 	return h
 }
+
+// snapshotBoundAttrs resolves application LogValuers at binding time, including
+// those nested in groups. Keep the unredacted snapshot so later registrations
+// can mask it without evaluating the bound values again.
+// DHF-REQ: keel/requirement-210
+func snapshotBoundAttrs(attrs []slog.Attr) []slog.Attr {
+	snapshot := make([]slog.Attr, len(attrs))
+	for i, attr := range attrs {
+		attr.Value = attr.Value.Resolve()
+		if attr.Value.Kind() == slog.KindGroup {
+			attr.Value = slog.GroupValue(snapshotBoundAttrs(attr.Value.Group())...)
+		}
+		snapshot[i] = attr
+	}
+	return snapshot
+}
+
 func (h multiHandler) WithGroup(name string) slog.Handler {
 	if name != "" {
 		h.bound = append(slicesClone(h.bound), boundStep{group: name})

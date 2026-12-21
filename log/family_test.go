@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // DHF-TEST: keel/requirement-210, keel/ac-964, keel/ac-989, keel/ac-990, keel/ac-991, keel/ac-1024
@@ -190,5 +191,46 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 		if strings.TrimRight(record["msg"].(string), "=") != "[REDACTED:db]" {
 			t.Fatalf("URL form not masked: %v", record)
 		}
+	}
+}
+
+type familyValueFunc func() slog.Value
+
+func (f familyValueFunc) LogValue() slog.Value { return f() }
+
+// DHF-TEST: keel/requirement-210, keel/ac-989
+func TestFamilyBoundValueSnapshot(t *testing.T) {
+	var out bytes.Buffer
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	value := "snapshot-canary"
+	var child *slog.Logger
+	calls := 0
+	child = l.Slog().With(slog.Group("nested", slog.Any("bound", familyValueFunc(func() slog.Value {
+		calls++
+		if child != nil {
+			child.Info("callback")
+		}
+		return slog.StringValue(value)
+	}))))
+	value = "changed-value"
+	if err := l.RegisterSecret("late", redact.NewSecret("snapshot-canary")); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() { child.Info("after registration"); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("bound callback reentry deadlocked")
+	}
+	if calls != 1 {
+		t.Fatalf("bound value resolved %d times, want once", calls)
+	}
+	if !strings.Contains(out.String(), `"bound":"[REDACTED:late]"`) || strings.Contains(out.String(), "changed-value") || strings.Contains(out.String(), "snapshot-canary") {
+		t.Fatalf("bound snapshot was not preserved and masked: %s", out.String())
 	}
 }
