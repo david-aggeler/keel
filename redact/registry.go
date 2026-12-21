@@ -350,5 +350,5 @@ func insideMarker(s string, start, end int) bool {
 	if marker == "[REDACTED]" {
 		return true
 	}
-	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:") : len(marker)-1])
+	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
 }
