@@ -41,11 +41,11 @@ func TestAliasesAndPseudonym(t *testing.T) {
 			t.Fatalf("variation: %q %v", got, err)
 		}
 	}
-	pengine, err := redact.NewBuilder().AddAlias("alice", want).Build()
+	pseudonymEngine, err := redact.NewBuilder().AddAlias("alice", want).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := pengine.RedactString("by alice, ok"); got != "by "+want+", ok" {
+	if got := pseudonymEngine.RedactString("by alice, ok"); got != "by "+want+", ok" {
 		t.Fatal(got)
 	}
 
