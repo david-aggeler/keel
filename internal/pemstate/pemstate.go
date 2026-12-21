@@ -2,6 +2,7 @@
 package pemstate
 
 import (
+	"crypto/sha256"
 	"regexp"
 	"strings"
 )
@@ -15,8 +16,10 @@ var header = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*:.*$`)
 // State belongs to one stream. Its zero value starts outside a private key.
 // DHF-REQ: keel/requirement-213
 type State struct {
-	end  string
-	body bool
+	end       string
+	body      bool
+	endDigest [sha256.Size]byte
+	digestEnd bool
 }
 
 // Span returns the private-key span within one physical line, or (-1, -1).
@@ -28,14 +31,14 @@ func (s *State) Span(line string) (int, int) {
 		if n := strings.Index(line[m[1]:], end); n >= 0 {
 			return m[0], m[1] + n + len(end)
 		}
-		s.end, s.body = end, false
+		s.end, s.body, s.digestEnd = end, false, false
 		return 0, len(strings.TrimSuffix(line, "\r"))
 	}
 	if s.end == "" {
 		return -1, -1
 	}
 	trimmed := strings.Trim(line, " \t\r")
-	if trimmed == s.end {
+	if !s.digestEnd && trimmed == s.end || s.digestEnd && sha256.Sum256([]byte(trimmed)) == s.endDigest {
 		s.end, s.body = "", false
 		return 0, len(strings.TrimSuffix(line, "\r"))
 	}

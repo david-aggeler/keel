@@ -16,13 +16,14 @@ const maxLineBytes = 65536
 //
 // DHF-REQ: keel/requirement-206
 type Writer struct {
-	engine   *Engine
-	dst      io.Writer
-	pending  []byte
-	overlong bool
-	closed   bool
-	err      error
-	key      pemstate.State
+	engine    *Engine
+	dst       io.Writer
+	pending   []byte
+	overlong  bool
+	closed    bool
+	err       error
+	key       pemstate.State
+	discarded pemstate.DiscardedLine
 }
 
 // NewWriter wraps w without taking ownership of it. Close flushes a partial
@@ -46,8 +47,13 @@ func (w *Writer) Write(p []byte) (int, error) {
 		if n < 0 {
 			n = len(p)
 		}
-		if !w.overlong {
+		if w.overlong {
+			w.discarded.Write(p[:n])
+		} else {
 			if n > maxLineBytes-len(w.pending) {
+				w.discarded = w.key.DiscardLine()
+				w.discarded.Write(w.pending)
+				w.discarded.Write(p[:n])
 				w.overlong = true
 				w.pending = w.pending[:0]
 			} else {
@@ -92,6 +98,7 @@ func (w *Writer) Close() error {
 func (w *Writer) flush(newline bool) error {
 	var out []byte
 	if w.overlong {
+		w.discarded.Finish()
 		out = []byte("[REDACTED:overlong]")
 	} else {
 		line := string(w.pending)

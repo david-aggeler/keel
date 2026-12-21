@@ -3,8 +3,8 @@ package redact
 import (
 	"regexp"
 	"strings"
-	"unicode"
 
+	"github.com/david-aggeler/keel/internal/credentialkey"
 	"github.com/david-aggeler/keel/internal/pemstate"
 )
 
@@ -128,42 +128,7 @@ func jsonMemberSpans(s string) [][]int {
 }
 
 func credentialKey(key string) bool {
-	if strings.EqualFold(key, "cookie") || strings.EqualFold(key, "set-cookie") {
-		return true
-	}
-	var words []string
-	start := 0
-	var prev rune
-	for i, r := range key {
-		if strings.ContainsRune("_-. ", r) {
-			if start < i {
-				words = append(words, strings.ToLower(key[start:i]))
-			}
-			start = i + len(string(r))
-		} else if unicode.IsUpper(r) && (unicode.IsLower(prev) || unicode.IsDigit(prev)) {
-			words = append(words, strings.ToLower(key[start:i]))
-			start = i
-		}
-		prev = r
-	}
-	if start < len(key) {
-		words = append(words, strings.ToLower(key[start:]))
-	}
-	if len(words) == 0 {
-		return false
-	}
-	switch words[len(words)-1] {
-	case "token", "password", "passwd", "secret", "authorization", "pat", "apikey":
-		return true
-	case "key":
-		if len(words) > 1 {
-			switch words[len(words)-2] {
-			case "api", "private", "secret", "access", "signing", "encryption":
-				return true
-			}
-		}
-	}
-	return false
+	return strings.EqualFold(key, "cookie") || strings.EqualFold(key, "set-cookie") || credentialkey.Sensitive(key)
 }
 
 func privateKeySpans(s string) [][]int {

@@ -3,6 +3,7 @@ package redact_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -219,6 +220,44 @@ func TestConsumerTriggerKeepsASCIIFolding(t *testing.T) {
 		}
 		if got := e.Append(nil, []byte(tc.input)); string(got) != tc.want {
 			t.Fatalf("append %q = %q, want %q", tc.input, got, tc.want)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-977
+func TestWriterOverlongPrivateKeyFraming(t *testing.T) {
+	const marker = "[REDACTED:private_key]\n"
+	const overlong = "[REDACTED:overlong]\n"
+	padding := strings.Repeat(" ", 65536)
+	for _, tc := range []struct{ name, input, want string }{
+		{"begin", padding + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n", overlong + marker + marker + "build finished: 3 files\n"},
+		{"end", "-----BEGIN PRIVATE KEY-----\nAAAA\n" + padding + "-----END PRIVATE KEY-----\nnext\n", marker + marker + overlong + "next\n"},
+		{"foreign", "-----BEGIN PRIVATE KEY-----\nAAAA\n" + strings.Repeat("x", 65536) + "!\nnext\n", marker + marker + overlong + "next\n"},
+		{"body", "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 65537) + "\nBBBB\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
+		{"header", "-----BEGIN PRIVATE KEY-----\nComment: " + strings.Repeat("!", 65537) + "\nAAAA\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
+		{"inline", padding + "-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----\nnext\n", overlong + "next\n"},
+		{"wide_label", "-----BEGIN " + strings.Repeat("A", 70000) + " PRIVATE KEY-----\nAAAA\n-----END " + strings.Repeat("A", 70000) + " PRIVATE KEY-----\nnext\n", overlong + marker + overlong + "next\n"},
+		{"new_begin", "-----BEGIN RSA PRIVATE KEY-----\n" + padding + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
+		{"late_begin", strings.Repeat("x", 65537) + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nnext\n", overlong + marker + marker + "next\n"},
+		{"misplaced_end", "-----BEGIN PRIVATE KEY-----\n" + padding + "x-----END PRIVATE KEY-----\nnext\n", marker + overlong + "next\n"},
+		{"header_after_body", "-----BEGIN PRIVATE KEY-----\nAAAA\nComment: " + strings.Repeat("!", 65537) + "\nnext\n", marker + marker + overlong + "next\n"},
+	} {
+		for _, chunk := range []int{1, 17, 65536, len(tc.input)} {
+			t.Run(tc.name+"/"+fmt.Sprint(chunk), func(t *testing.T) {
+				var dst bytes.Buffer
+				w := redact.Default().NewWriter(&dst)
+				for pos := 0; pos < len(tc.input); pos += chunk {
+					if _, err := w.Write([]byte(tc.input[pos:min(pos+chunk, len(tc.input))])); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := w.Close(); err != nil {
+					t.Fatal(err)
+				}
+				if dst.String() != tc.want {
+					t.Fatalf("got %q, want %q", dst.String(), tc.want)
+				}
+			})
 		}
 	}
 }

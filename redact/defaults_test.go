@@ -60,7 +60,7 @@ func TestDefaultPrecision(t *testing.T) {
 	inputs := []string{
 		"0123456789abcdef0123456789abcdef01234567", "2ba6463c-02bd-4be9-a895-8d65310033c4",
 		"sk-learn", "sk-ant-short", "the eyJ prefix", "my_ghp_" + strings.Repeat("a", 36),
-		"cookie_count=3", "authorization_mode=x", `"input_tokens":12`, `"token_count":"3"`, `"key":"x"`,
+		"password_policy=strict", "cookie_count=3", "authorization_mode=x", `"input_tokens":12`, `"token_count":"3"`, `"key":"x"`,
 		"-----BEGIN CERTIFICATE-----", strings.Repeat("A", 16), "npm_config_registry", "xoxo-ok", "sk_test_short", "pypi-publish",
 	}
 	for _, tc := range []struct {
@@ -73,6 +73,44 @@ func TestDefaultPrecision(t *testing.T) {
 		if got := redact.Default().RedactString(input); got != input {
 			t.Errorf("clean %q became %q", input, got)
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-975
+func TestDefaultTokenNearMisses(t *testing.T) {
+	// Independent cases derived from the minimum lengths in requirement-213.
+	for _, tc := range []struct{ id, input string }{
+		{"github_token", "ghp_" + strings.Repeat("a", 35)},
+		{"github_pat", "github_pat_" + strings.Repeat("a", 19)},
+		{"gitlab_token", "glpat-" + strings.Repeat("a", 19)},
+		{"anthropic_key", "sk-ant-" + strings.Repeat("a", 19)},
+		{"openai_key", "sk-proj-" + strings.Repeat("a", 19)},
+		{"aws_access_key_id", "AKIA" + strings.Repeat("A", 15)},
+		{"google_api_key", "AIza" + strings.Repeat("a", 34)},
+		{"slack_token", "xoxb-" + strings.Repeat("a", 9)},
+		{"stripe_key", "sk_live_" + strings.Repeat("a", 23)},
+		{"npm_token", "npm_" + strings.Repeat("a", 35)},
+		{"pypi_token", "pypi-AgEIcHlwaS5vcmc" + strings.Repeat("a", 49)},
+		{"huggingface_token", "hf_" + strings.Repeat("a", 33)},
+		{"jwt", "eyJaaaaaaaa.eyJaaaaaaaa.aaaaaaaaaaaaaaa"},
+		{"bcrypt", "$2b$12$" + strings.Repeat("a", 52)},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			if got := redact.Default().RedactString(tc.input); got != tc.input {
+				t.Fatalf("got %q, want %q", got, tc.input)
+			}
+			var dst bytes.Buffer
+			w := redact.Default().NewWriter(&dst)
+			if _, err := w.Write([]byte(tc.input)); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if dst.String() != tc.input {
+				t.Fatalf("writer got %q, want %q", dst.String(), tc.input)
+			}
+		})
 	}
 }
 
@@ -182,6 +220,12 @@ func TestDefaultRulesAgainstCommittedTemplates(t *testing.T) {
 	count := 0
 	for _, line := range data.ChildLines {
 		if line.Rule == "" {
+			if len(line.Spans) == 0 {
+				input := string(bytes.Join(line.Writes, nil))
+				if got := redact.Default().RedactString(input); got != input {
+					t.Errorf("clean fixture %s: got %q, want %q", line.Name, got, input)
+				}
+			}
 			continue
 		}
 		count++
