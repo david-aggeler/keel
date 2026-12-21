@@ -15,7 +15,11 @@ const maxLineBytes = 65536
 // is returned unchanged and remains sticky. Writer is not concurrency-safe.
 //
 // DHF-REQ: keel/requirement-206
-type Writer struct {
+type Writer struct{ storage func() *writerState }
+
+func (w *Writer) state() *writerState { return w.storage() }
+
+type writerState struct {
 	engine    *Engine
 	dst       io.Writer
 	pending   []byte
@@ -28,16 +32,19 @@ type Writer struct {
 
 // NewWriter wraps w without taking ownership of it. Close flushes a partial
 // final line but never closes w. A nil engine uses Default.
-func (e *Engine) NewWriter(w io.Writer) *Writer { return &Writer{engine: e.effective(), dst: w} }
+func (e *Engine) NewWriter(w io.Writer) *Writer {
+	state := &writerState{engine: e.effective(), dst: w}
+	return &Writer{storage: func() *writerState { return state }}
+}
 
 // Write accepts bytes for redaction. Complete lines are flushed immediately;
 // incomplete lines remain buffered until a newline or Close. Once closed,
 // Write returns io.ErrClosedPipe unless a destination error was latched first.
 func (w *Writer) Write(p []byte) (int, error) {
-	if w.err != nil {
-		return 0, w.err
+	if w.state().err != nil {
+		return 0, w.state().err
 	}
-	if w.closed {
+	if w.state().closed {
 		return 0, io.ErrClosedPipe
 	}
 	consumed := 0
@@ -47,22 +54,22 @@ func (w *Writer) Write(p []byte) (int, error) {
 		if n < 0 {
 			n = len(p)
 		}
-		if w.overlong {
-			w.discarded.Write(p[:n])
+		if w.state().overlong {
+			w.state().discarded.Write(p[:n])
 		} else {
-			if n > maxLineBytes-len(w.pending) {
-				w.discarded = w.key.DiscardLine()
-				w.discarded.Write(w.pending)
-				w.discarded.Write(p[:n])
-				w.overlong = true
-				w.pending = w.pending[:0]
+			if n > maxLineBytes-len(w.state().pending) {
+				w.state().discarded = w.state().key.DiscardLine()
+				w.state().discarded.Write(w.state().pending)
+				w.state().discarded.Write(p[:n])
+				w.state().overlong = true
+				w.state().pending = w.state().pending[:0]
 			} else {
-				if cap(w.pending) < len(w.pending)+n {
-					buf := make([]byte, len(w.pending), maxLineBytes)
-					copy(buf, w.pending)
-					w.pending = buf
+				if cap(w.state().pending) < len(w.state().pending)+n {
+					buf := make([]byte, len(w.state().pending), maxLineBytes)
+					copy(buf, w.state().pending)
+					w.state().pending = buf
 				}
-				w.pending = append(w.pending, p[:n]...)
+				w.state().pending = append(w.state().pending, p[:n]...)
 			}
 		}
 		consumed += n
@@ -82,14 +89,14 @@ func (w *Writer) Write(p []byte) (int, error) {
 // Close flushes an unfinished line without adding a newline. It is idempotent
 // and leaves the destination open.
 func (w *Writer) Close() error {
-	if w.err != nil {
-		return w.err
+	if w.state().err != nil {
+		return w.state().err
 	}
-	if w.closed {
+	if w.state().closed {
 		return nil
 	}
-	w.closed = true
-	if w.overlong || len(w.pending) > 0 {
+	w.state().closed = true
+	if w.state().overlong || len(w.state().pending) > 0 {
 		return w.flush(false)
 	}
 	return nil
@@ -97,28 +104,28 @@ func (w *Writer) Close() error {
 
 func (w *Writer) flush(newline bool) error {
 	var out []byte
-	if w.overlong {
-		w.discarded.Finish()
+	if w.state().overlong {
+		w.state().discarded.Finish()
 		out = []byte("[REDACTED:overlong]")
 	} else {
-		line := string(w.pending)
-		masked := w.key.RedactLine(line)
+		line := string(w.state().pending)
+		masked := w.state().key.RedactLine(line)
 		// Framing within this line goes through the engine's default order.
 		// Only continuation lines need state from previous writes.
-		if bytes.Contains(w.pending, []byte("-----BEGIN ")) {
+		if bytes.Contains(w.state().pending, []byte("-----BEGIN ")) {
 			masked = line
 		}
-		out = []byte(w.engine.RedactString(masked))
+		out = []byte(w.state().engine.RedactString(masked))
 	}
 	if newline {
 		out = append(out, '\n')
 	}
-	n, err := w.dst.Write(out)
+	n, err := w.state().dst.Write(out)
 	if err == nil && n != len(out) {
 		err = io.ErrShortWrite
 	}
-	w.err = err
-	w.pending = w.pending[:0]
-	w.overlong = false
+	w.state().err = err
+	w.state().pending = w.state().pending[:0]
+	w.state().overlong = false
 	return err
 }

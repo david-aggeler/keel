@@ -1,0 +1,354 @@
+package redact
+
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// SkippedSecret describes a rejected registration without retaining its value.
+type SkippedSecret struct {
+	Label  string
+	Reason string
+}
+type registration struct {
+	label, value string
+	spelling     string
+	user         string
+	basic        bool
+}
+type registryBuilder struct {
+	added     []registration
+	excluded  map[string]bool
+	inherited *registryEngine
+}
+type valuePattern struct {
+	label, trigger string
+	re             *regexp.Regexp
+}
+type registryEngine struct {
+	values  []valuePattern
+	skipped []SkippedSecret
+}
+
+func (b *Builder) registryState() *registryBuilder {
+	if b.state().registry == nil {
+		b.state().registry = &registryBuilder{}
+	}
+	return b.state().registry
+}
+
+// AddSecret registers a value. Validation and exclusion occur at Build.
+// DHF-REQ: keel/requirement-209
+func (b *Builder) AddSecret(label string, s Secret) *Builder {
+	r := b.registryState()
+	r.added = append(r.added, registration{label: label, value: s.Expose()})
+	return b
+}
+
+// AddBasic registers the standard base64 spelling of user and secret.
+func (b *Builder) AddBasic(label, user string, s Secret) *Builder {
+	r := b.registryState()
+	r.added = append(r.added, registration{label: label, value: s.Expose(), user: user, basic: true})
+
+	return b
+}
+
+// AddURL registers URL credentials, including token usernames and Basic auth.
+func (b *Builder) AddURL(label string, u SecretURL) *Builder {
+	parsed, err := url.Parse(u.Expose())
+	if err != nil || parsed.User == nil {
+		return b
+	}
+	user := parsed.User.Username()
+	password, hasPassword := parsed.User.Password()
+	raw := u.Expose()
+	start := 2
+	if parsed.Scheme != "" {
+		start += len(parsed.Scheme) + 1
+	}
+	end := len(raw)
+	if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
+		end = start + i
+	}
+	end = start + strings.LastIndexByte(raw[start:end], '@')
+	rawUser, rawPassword, _ := strings.Cut(raw[start:end], ":")
+	add := func(value, spelling string) {
+		r := b.registryState()
+		r.added = append(r.added, registration{label: label, value: value, spelling: spelling})
+	}
+	if hasPassword {
+		add(password, rawPassword)
+		b.AddBasic(label, user, NewSecret(password))
+	}
+	if !hasPassword || tokenUserRegex.MatchString(user) {
+		add(user, rawUser)
+	}
+	return b
+}
+
+// ExcludePublicDefaults excludes newly added values regardless of call order.
+func (b *Builder) ExcludePublicDefaults(values ...string) *Builder {
+	r := b.registryState()
+	if r.excluded == nil {
+		r.excluded = map[string]bool{}
+	}
+	for _, v := range values {
+		r.excluded[v] = true
+	}
+	return b
+}
+
+// Skipped returns an independent copy of the skipped registrations.
+func (e *Engine) Skipped() []SkippedSecret {
+	e = e.effective()
+	if e.state().registry == nil {
+		return nil
+	}
+	return append([]SkippedSecret(nil), e.state().registry.skipped...)
+}
+
+// Extend starts an independent builder preserving the engine's registrations.
+func (e *Engine) Extend() *Builder {
+	e = e.effective()
+	b := NewBuilder()
+	b.state().registry = &registryBuilder{inherited: e.state().registry}
+	for _, r := range e.state().rules[len(defaultRules):] {
+		b.state().rules = append(b.state().rules, Rule{ID: r.id, Pattern: r.re.String(), Trigger: r.trigger})
+	}
+	return b
+}
+
+func (b *Builder) buildRegistry() (*registryEngine, error) {
+	if b.state().registry == nil {
+		return nil, nil
+	}
+	r := b.state().registry
+	result := &registryEngine{}
+	if r.inherited != nil {
+		result.values = append(result.values, r.inherited.values...)
+		result.skipped = append(result.skipped, r.inherited.skipped...)
+	}
+	seen := map[registration]bool{}
+	for _, a := range r.added {
+		if !labelPattern.MatchString(a.label) {
+			return nil, fmt.Errorf("keel/redact: invalid secret label")
+		}
+		if seen[a] {
+			continue
+		}
+		seen[a] = true
+		reason := ""
+		switch {
+		case r.excluded[a.value]:
+			reason = "public_default"
+		case len(a.value) < 8:
+			reason = "too_short"
+		case strings.ContainsAny(a.value, "\r\n"):
+			reason = "multiline"
+		case len(a.value) > 4096:
+			reason = "too_long"
+		}
+		if reason != "" {
+			result.skipped = append(result.skipped, SkippedSecret{a.label, reason})
+			continue
+		}
+		if a.basic {
+			v := base64.StdEncoding.EncodeToString([]byte(a.user + ":" + a.value))
+			result.values = append(result.values, valuePattern{a.label, v, nil})
+			continue
+		}
+		forms := []string{a.value, url.QueryEscape(a.value), url.PathEscape(a.value)}
+		if a.spelling != "" {
+			forms = append(forms, a.spelling)
+		}
+		js, _ := json.Marshal(a.value)
+		forms = append(forms, string(js[1:len(js)-1]))
+		var buf bytes.Buffer
+		encoder := json.NewEncoder(&buf)
+		encoder.SetEscapeHTML(false)
+		_ = encoder.Encode(a.value)
+		v := buf.String()
+		forms = append(forms, v[1:len(v)-2])
+		unique := map[string]bool{}
+		for _, v := range forms {
+			if !unique[v] {
+				result.values = append(result.values, valuePattern{a.label, v, nil})
+				unique[v] = true
+			}
+		}
+		for offset := 0; offset < 3; offset++ {
+			pattern, trigger := alignedBase64(a.value, offset)
+			result.values = append(result.values, valuePattern{a.label, trigger, regexp.MustCompile(pattern)})
+		}
+	}
+	return result, nil
+}
+
+// Each encoded character is constrained only by the secret bits it carries;
+// leading and trailing bits from neighboring bytes remain unconstrained.
+func alignedBase64(value string, offset int) (string, string) {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	first := offset * 8 / 6
+	last := (offset*8 + len(value)*8 + 5) / 6
+	var pattern, trigger strings.Builder
+	longest := ""
+	for c := first; c < last; c++ {
+		mask, bits := 0, 0
+		for j := 0; j < 6; j++ {
+			bit := c*6 + j - offset*8
+			if bit >= 0 && bit < len(value)*8 {
+				mask |= 1 << (5 - j)
+				if value[bit/8]&(1<<(7-bit%8)) != 0 {
+					bits |= 1 << (5 - j)
+				}
+			}
+		}
+		if mask == 63 {
+			ch := alphabet[bits]
+			pattern.WriteString(regexp.QuoteMeta(string(ch)))
+			trigger.WriteByte(ch)
+		} else {
+			if trigger.Len() > len(longest) {
+				longest = trigger.String()
+			}
+			trigger.Reset()
+			pattern.WriteByte('[')
+			for n := 0; n < 64; n++ {
+				if n&mask == bits {
+					pattern.WriteByte(alphabet[n])
+				}
+			}
+			pattern.WriteByte(']')
+		}
+	}
+	if trigger.Len() > len(longest) {
+		longest = trigger.String()
+	}
+	return pattern.String(), longest
+}
+
+type registrySpan struct {
+	start, end   int
+	marker, name string
+	priority     int
+}
+
+func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
+	var spans []registrySpan
+	for index, r := range e.state().rules {
+		if !containsFold(s, r.trigger, r.unicodeFold) {
+			continue
+		}
+		priority := len(defaultRules)
+		if index < len(defaultRules) {
+			priority = index
+		}
+		add := func(start, end int, marker string) {
+			if start < end && !insideMarker(s, start, end) {
+				spans = append(spans, registrySpan{start, end, marker, r.id, priority})
+			}
+		}
+		for _, m := range ruleMatchSpans(s, r) {
+			start, end := m[0], m[1]
+			if r.capture || r.find != nil {
+				add(start, end, "[REDACTED:"+r.id+"]")
+				continue
+			}
+			original := s[start:end]
+			replacement := r.replacement(original)
+			prefix := 0
+			for prefix < len(original) && prefix < len(replacement) && original[prefix] == replacement[prefix] {
+				prefix++
+			}
+			suffix := 0
+			for suffix < len(original)-prefix && suffix < len(replacement)-prefix && original[len(original)-1-suffix] == replacement[len(replacement)-1-suffix] {
+				suffix++
+			}
+			add(start+prefix, end-suffix, replacement[prefix:len(replacement)-suffix])
+		}
+	}
+	for _, v := range e.state().registry.values {
+		if !strings.Contains(s, v.trigger) {
+			continue
+		}
+		var matches [][]int
+		if v.re != nil {
+			matches = v.re.FindAllStringIndex(s, -1)
+		} else {
+			for from := 0; from < len(s); {
+				i := strings.Index(s[from:], v.trigger)
+				if i < 0 {
+					break
+				}
+				start := from + i
+				matches = append(matches, []int{start, start + len(v.trigger)})
+				from = start + 1
+			}
+		}
+		for _, m := range matches {
+			if insideMarker(s, m[0], m[1]) {
+				continue
+			}
+			spans = append(spans, registrySpan{m[0], m[1], "[REDACTED:" + v.label + "]", v.label, len(defaultRules)})
+		}
+	}
+	sort.Slice(spans, func(i, j int) bool {
+		a, b := spans[i], spans[j]
+		if a.start != b.start {
+			return a.start < b.start
+		}
+		if a.priority != b.priority {
+			return a.priority < b.priority
+		}
+		if a.end != b.end {
+			return a.end > b.end
+		}
+		return a.name < b.name
+	})
+	var merged []registrySpan
+	for _, s := range spans {
+		if len(merged) > 0 && s.start < merged[len(merged)-1].end {
+			if s.end > merged[len(merged)-1].end {
+				merged[len(merged)-1].end = s.end
+			}
+		} else {
+			merged = append(merged, s)
+		}
+	}
+	mapped := append([]int(nil), offsets...)
+	// Replace all disjoint unions together to copy the input only once.
+	matches := make([][]int, len(merged))
+	for i, span := range merged {
+		matches[i] = []int{span.start, span.end}
+	}
+	next := 0
+	s, mapped = replaceSpans(s, mapped, matches, func(string) string {
+		marker := merged[next].marker
+		next++
+		return marker
+	})
+	return s, mapped
+}
+
+// Existing redaction markers are terminal output.
+func insideMarker(s string, start, end int) bool {
+	left := strings.LastIndexByte(s[:start+1], '[')
+	if left < 0 {
+		return false
+	}
+	right := strings.IndexByte(s[left:], ']')
+	if right < 0 || left+right < end {
+		return false
+	}
+	marker := s[left : left+right+1]
+	if marker == "[REDACTED]" {
+		return true
+	}
+	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+}

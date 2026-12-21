@@ -1,6 +1,7 @@
 package redact_test
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -11,10 +12,18 @@ import (
 
 var benchResult string
 
-// DHF-TEST: keel/requirement-206, keel/ac-947
+// DHF-TEST: keel/requirement-206, keel/ac-947, keel/requirement-209, keel/ac-963
 func BenchmarkRedaction(b *testing.B) {
 	if os.Getenv("KEEL_REDACT_BENCH") != "1" {
 		b.Skip("on demand: KEEL_REDACT_BENCH=1")
+	}
+	builder := redact.NewBuilder()
+	for i := 0; i < 64; i++ {
+		builder.AddSecret("v", redact.NewSecret(fmt.Sprintf("registered-value-%04d", i)))
+	}
+	registered, err := builder.Build()
+	if err != nil {
+		b.Fatal(err)
 	}
 	for _, input := range []struct{ name, text string }{
 		{"clean110", cleanLine()},
@@ -25,7 +34,7 @@ func BenchmarkRedaction(b *testing.B) {
 			name string
 			run  func(string) string
 		}{
-			{"public", redact.Default().RedactString}, {"v0190", legacyString},
+			{"registered64", registered.RedactString}, {"public", redact.Default().RedactString}, {"v0190", legacyString},
 		} {
 			b.Run(input.name+"/"+engine.name, func(b *testing.B) {
 				b.SetBytes(int64(len(input.text)))

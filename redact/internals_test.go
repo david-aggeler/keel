@@ -9,14 +9,14 @@ import (
 // ObserveForTest installs a per-engine invocation observer for external tests.
 // It is compiled only into test binaries and restores the previous observer.
 func ObserveForTest(e *Engine, f func(string)) func() {
-	old := e.observe.Swap(&f)
-	return func() { e.observe.Store(old) }
+	old := e.state().observe.Swap(&f)
+	return func() { e.state().observe.Store(old) }
 }
 
 // ObservePatternsForTest counts pattern dispatches on one engine only.
 func ObservePatternsForTest(e *Engine, f func(string)) func() {
-	old := e.observePatterns.Swap(&f)
-	return func() { e.observePatterns.Store(old) }
+	old := e.state().observePatterns.Swap(&f)
+	return func() { e.state().observePatterns.Store(old) }
 }
 
 // DHF-TEST: keel/requirement-206, keel/ac-944
@@ -51,7 +51,7 @@ func TestDefaultRuleTriggerCoverage(t *testing.T) {
 	for i := range rules {
 		rules[i].re = nil
 	}
-	e := &Engine{rules: rules}
+	e := newEngine(&engineState{rules: rules})
 	const clean = "ordinary build completed successfully"
 	if e.RedactString(clean) != clean {
 		t.Fatal("clean string changed")
@@ -68,8 +68,8 @@ func TestWriterBoundAtEveryChunk(t *testing.T) {
 		if _, err := w.Write(make([]byte, 1023)); err != nil {
 			t.Fatal(err)
 		}
-		if len(w.pending) > maxLineBytes || cap(w.pending) > maxLineBytes {
-			t.Fatalf("buffer len/cap %d/%d", len(w.pending), cap(w.pending))
+		if len(w.state().pending) > maxLineBytes || cap(w.state().pending) > maxLineBytes {
+			t.Fatalf("buffer len/cap %d/%d", len(w.state().pending), cap(w.state().pending))
 		}
 	}
 	if err := w.Close(); err != nil {
