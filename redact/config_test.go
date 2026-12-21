@@ -1,3 +1,4 @@
+// cspell:ignore dbpassword firstvalue secondvalue europevalue hostfirst hostsecond arrayvalue privatevalue
 package redact_test
 
 import (
