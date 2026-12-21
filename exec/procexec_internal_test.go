@@ -540,6 +540,7 @@ func TestExpandedRedactionRuneBoundary(t *testing.T) {
 	}
 	l := &engineRecordingLogger{engine: e}
 	w := &captureWriter{logger: l, streamName: "stdout"}
+	// cspell:disable-next-line -- secret followed by multibyte boundary fixture
 	mustWrite(t, w, "abcdefghééé\xc3\n")
 	if len(l.lines) != 1 || !utf8.ValidString(l.lines[0].data) {
 		t.Fatalf("invalid UTF-8 record: %+v", l.lines)
