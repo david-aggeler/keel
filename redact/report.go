@@ -54,9 +54,9 @@ func (e *Engine) Stats() map[string]uint64 {
 // DHF-REQ: keel/requirement-215
 func (e *Engine) Check(b []byte) error {
 	var findings []Finding
-	for _, f := range e.Find(b) {
-		if f.Rule != "alias" {
-			findings = append(findings, f)
+	for _, s := range e.effective().collectSpans(string(b)) {
+		if !s.isAlias {
+			findings = append(findings, Finding{s.name, s.start, s.end - s.start})
 		}
 	}
 	if len(findings) == 0 {

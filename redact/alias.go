@@ -73,7 +73,7 @@ func aliasSpans(s string, aliases []alias, secrets []registrySpan) []registrySpa
 		}
 		if best != nil {
 			end := start + len(best.value)
-			spans = append(spans, registrySpan{start: start, end: end, marker: best.replacement, name: "alias", priority: len(defaultRules) + 1, mapStart: start, mapEnd: end})
+			spans = append(spans, registrySpan{start: start, end: end, marker: best.replacement, name: "alias", isAlias: true, priority: len(defaultRules) + 1, mapStart: start, mapEnd: end})
 			start = end
 		} else {
 			_, n := utf8.DecodeRuneInString(s[start:])

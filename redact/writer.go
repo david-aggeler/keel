@@ -115,6 +115,9 @@ func (w *Writer) flush(newline bool) error {
 		// Only continuation lines need state from previous writes.
 		if bytes.Contains(w.state().pending, []byte("-----BEGIN ")) {
 			masked = line
+		} else if masked != line {
+			// Continuation markers are already terminal when passed to the engine.
+			w.state().engine.count("private_key")
 		}
 		out = []byte(w.state().engine.RedactString(masked))
 	}

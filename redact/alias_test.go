@@ -16,7 +16,18 @@ func TestAliasesAndPseudonym(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	plain, err := redact.NewBuilder().Build()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, row := range [][2]string{{"by alice, ok", "by u1, ok"}, {"malice alice2 alice_b", "malice alice2 alice_b"}, {"/home/x/a", "~/a"}, {"file:///home/x/a", "file://~/a"}, {"/home/x/work/b", "W/b"}, {"/home/xy /home/x-old /srv/home/x", "/home/xy /home/x-old /srv/home/x"}, {"postgres://alice:pw@h", "postgres://u1:***@h"}, {"éalice aliceé", "éalice aliceé"}} {
+		wantPlain := row[0]
+		if row[0] == "postgres://alice:pw@h" {
+			wantPlain = "postgres://alice:***@h"
+		}
+		if got := plain.RedactString(row[0]); got != wantPlain {
+			t.Fatalf("without aliases: %q want %q", got, wantPlain)
+		}
 		if got := e.RedactString(row[0]); got != row[1] {
 			t.Fatalf("%q: got %q want %q", row[0], got, row[1])
 		}
@@ -54,7 +65,7 @@ func TestAliasesAndPseudonym(t *testing.T) {
 		kind string
 	}{{redact.Secret{}, "user"}, {redact.NewSecret("0123456789abcde"), "user"}, {key, ""}, {key, "User"}, {key, "a b"}} {
 		p, err := redact.Pseudonym(v.k, v.kind, "alice")
-		if p != "" || err == nil || !strings.HasPrefix(err.Error(), "keel/redact: ") || strings.Contains(err.Error(), "alice") {
+		if p != "" || err == nil || !strings.HasPrefix(err.Error(), "keel/redact: ") || strings.Contains(err.Error(), "alice") || (v.k.Expose() != "" && strings.Contains(err.Error(), v.k.Expose())) {
 			t.Fatal("unsafe or missing validation", p, err)
 		}
 	}

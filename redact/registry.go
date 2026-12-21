@@ -239,6 +239,7 @@ type registrySpan struct {
 	start, end   int
 	marker, name string
 	priority     int
+	isAlias      bool
 	// Legacy rules invalidate offsets throughout the whole regex match,
 	// even when the replacement preserves its prefix and suffix.
 	mapStart, mapEnd int
