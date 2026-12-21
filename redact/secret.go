@@ -229,17 +229,6 @@ func (r secretReader) Read(p []byte) (int, error) { return r.read(p) }
 // DHF-REQ: keel/requirement-207
 type SecretURL struct{ value func() (raw, masked string) }
 
-// Reuse the engine's URL credential policy on an isolated authority.
-var secretURLEngine = func() *Engine {
-	var rules []compiledRule
-	for _, rule := range defaultRules {
-		if strings.HasPrefix(rule.id, "url_") {
-			rules = append(rules, rule)
-		}
-	}
-	return &Engine{rules: rules}
-}()
-
 // ParseSecretURL validates raw once, retaining its original bytes. Empty input
 // returns an unset URL. Parse errors never repeat input.
 func ParseSecretURL(raw string) (SecretURL, error) {
@@ -265,10 +254,23 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 		if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
 			end = start + i
 		}
-		// A synthetic scheme lets the shared rules handle network-path URLs.
-		const prefix = "secret://"
-		authority := secretURLEngine.RedactString(prefix + raw[start:end])
-		masked = raw[:start] + strings.TrimPrefix(authority, prefix) + raw[end:]
+		// net/url accepts literal @ bytes inside userinfo; only the last @
+		// terminates it. Apply the default credential policy to that entire
+		// span, retaining the original username and all noncredential bytes.
+		end = start + strings.LastIndexByte(raw[start:end], '@')
+		userinfo := raw[start:end]
+		credential := "***"
+		if colon := strings.IndexByte(userinfo, ':'); colon >= 0 {
+			user := userinfo[:colon]
+			credential = userinfo
+			if colon+1 < len(userinfo) {
+				if tokenUserRegex.MatchString(user) {
+					user = "***"
+				}
+				credential = user + ":***"
+			}
+		}
+		masked = raw[:start] + credential + raw[end:]
 	}
 	return SecretURL{value: func() (string, string) { return raw, masked }}, nil
 }
