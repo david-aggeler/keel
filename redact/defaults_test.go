@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/david-aggeler/keel/internal/redactdata"
 	"github.com/david-aggeler/keel/redact"
 )
 
@@ -134,5 +135,76 @@ func TestDefaultPrivateKeyStringsAndWriter(t *testing.T) {
 	want = `{"key":"[REDACTED:private_key]","ok":1}`
 	if got := redact.Default().RedactString(input); got != want {
 		t.Errorf("escaped: %q", got)
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-974, keel/ac-977
+func TestDefaultStructuredBoundaries(t *testing.T) {
+	for _, tc := range [][2]string{
+		{`curl -H "Authorization: Digest username=\"u\", response=\"r\"" https://h`, `curl -H "Authorization: [REDACTED:authorization]" https://h`},
+		{`X-Cookie: build-mode`, `X-Cookie: build-mode`},
+		{"-----BEGIN PRIVATE KEY-----\nAKIA" + strings.Repeat("A", 16) + "\nBBBB\n-----END PRIVATE KEY-----\nafter\n", "[REDACTED:private_key]\n[REDACTED:private_key]\n[REDACTED:private_key]\n[REDACTED:private_key]\nafter\n"},
+		{`"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----" "-----BEGIN PRIVATE KEY-----\nBBBB\n-----END PRIVATE KEY-----"`, `"[REDACTED:private_key]" "[REDACTED:private_key]"`},
+		{`{"password":"-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"}`, `{"password":"[REDACTED:json_member]"}`},
+	} {
+		if got := redact.Default().RedactString(tc[0]); got != tc[1] {
+			t.Errorf("string %q: got %q, want %q", tc[0], got, tc[1])
+		}
+		var dst bytes.Buffer
+		w := redact.Default().NewWriter(&dst)
+		if _, err := w.Write([]byte(tc[0])); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if dst.String() != tc[1] {
+			t.Errorf("writer %q: got %q, want %q", tc[0], dst.String(), tc[1])
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-213
+func TestDefaultIDsAreReserved(t *testing.T) {
+	for _, id := range strings.Fields("url_password url_token_user url_token password_param token_param bearer github_token github_pat gitlab_token anthropic_key openai_key aws_access_key_id google_api_key slack_token stripe_key npm_token pypi_token huggingface_token jwt bcrypt authorization cookie json_member private_key") {
+		if _, err := redact.NewBuilder().AddRule(redact.Rule{ID: id, Pattern: "custom", Trigger: "custom"}).Build(); err == nil {
+			t.Errorf("default ID %s accepted", id)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-213, keel/ac-974, keel/ac-975
+func TestDefaultRulesAgainstCommittedTemplates(t *testing.T) {
+	data, err := redactdata.Generate(347)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, line := range data.ChildLines {
+		if line.Rule == "" {
+			continue
+		}
+		count++
+		input := string(bytes.Join(line.Writes, nil))
+		var want strings.Builder
+		pos := 0
+		for _, span := range line.Spans {
+			want.WriteString(input[pos:span.Start])
+			want.WriteString(span.Marker)
+			pos = span.End
+		}
+		want.WriteString(input[pos:])
+		expected := want.String()
+		// The userinfo fixture also has a literal password; both secret spans
+		// have always been masked by the URL rules (requirement-177).
+		if line.Rule == "url_token_user" {
+			expected = strings.ReplaceAll(expected, ":pass@", ":***@")
+		}
+		if got := redact.Default().RedactString(input); got != expected {
+			t.Errorf("fixture %s: got %q, want %q", line.Name, got, expected)
+		}
+	}
+	if count != 24 {
+		t.Fatalf("fixture rules = %d, want 24", count)
 	}
 }

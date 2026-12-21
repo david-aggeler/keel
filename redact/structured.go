@@ -18,6 +18,9 @@ func cookieSpans(s string) [][]int        { return headerSpans(s, cookieHeader, 
 func headerSpans(s string, re *regexp.Regexp, authorization bool) [][]int {
 	var spans [][]int
 	for _, m := range re.FindAllStringIndex(s, -1) {
+		if m[0] > 0 && (tokenWord(s[m[0]-1]) || s[m[0]-1] == '-') {
+			continue
+		}
 		start, end := m[1], len(s)
 		if authorization && containsFold(s[start:min(len(s), start+7)], "bearer ", false) {
 			continue
@@ -36,8 +39,12 @@ func headerSpans(s string, re *regexp.Regexp, authorization bool) [][]int {
 			}
 		}
 		if quote != "" {
-			if n := strings.Index(s[start:end], quote); n >= 0 {
-				end = start + n
+			depth := 0
+			if len(quote) == 2 {
+				depth = 1
+			}
+			if n := jsonStringEnd(s[:end], start, depth); n >= 0 {
+				end = n
 			}
 		}
 		if start < end && (len(spans) == 0 || start >= spans[len(spans)-1][1]) {
@@ -167,9 +174,8 @@ func privateKeySpans(s string) [][]int {
 		if n := strings.IndexByte(s[pos:], '\n'); n >= 0 {
 			end = pos + n
 		}
-		start, stop := state.Span(s[pos:end])
-		if start >= 0 {
-			spans = append(spans, []int{pos + start, pos + stop})
+		for _, span := range state.Spans(s[pos:end]) {
+			spans = append(spans, []int{pos + span[0], pos + span[1]})
 		}
 		pos = end + 1
 	}

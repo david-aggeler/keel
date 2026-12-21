@@ -50,11 +50,36 @@ func (s *State) Span(line string) (int, int) {
 	return -1, -1
 }
 
+// Spans finds every private-key block in one line and advances framing state.
+func (s *State) Spans(line string) [][]int {
+	var spans [][]int
+	for pos := 0; pos < len(line) || pos == 0; {
+		start, end := s.Span(line[pos:])
+		if start < 0 {
+			break
+		}
+		spans = append(spans, []int{pos + start, pos + end})
+		if s.end != "" || end == 0 {
+			break
+		}
+		pos += end
+	}
+	return spans
+}
+
 // RedactLine masks a line while advancing this stream's framing state.
 func (s *State) RedactLine(line string) string {
-	start, end := s.Span(line)
-	if start < 0 {
+	spans := s.Spans(line)
+	if len(spans) == 0 {
 		return line
 	}
-	return line[:start] + Marker + line[end:]
+	var out strings.Builder
+	pos := 0
+	for _, span := range spans {
+		out.WriteString(line[pos:span[0]])
+		out.WriteString(Marker)
+		pos = span[1]
+	}
+	out.WriteString(line[pos:])
+	return out.String()
 }

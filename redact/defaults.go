@@ -2,8 +2,8 @@ package redact
 
 import "regexp"
 
-// Preserve the v0.19.0 expressions, rule order and replacements. The trigger
-// belongs to each rule; it is necessary, not sufficient, for a match.
+// The first six rules preserve the v0.19.0 markers. Each rule's literal
+// trigger is necessary, not sufficient, for a match.
 const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
 
 // A backslash escapes the next byte without crossing a physical line. Quoted

@@ -30,8 +30,17 @@ func TestDefaultRuleTriggerCoverage(t *testing.T) {
 			t.Fatalf("rule %s has no trigger", r.id)
 		}
 		for _, line := range strings.Split(string(b), "\n")[2:] {
-			engine := &Engine{rules: []compiledRule{r}}
-			if engine.RedactString(line) != line && !containsFold(line, r.trigger, r.unicodeFold) {
+			// Measure matching independently of the trigger prefilter.
+			changed := false
+			switch {
+			case r.find != nil:
+				changed = len(r.find(line)) > 0
+			case r.capture:
+				changed = r.re.MatchString(line)
+			default:
+				changed = r.re.ReplaceAllStringFunc(line, r.replacement) != line
+			}
+			if changed && !containsFold(line, r.trigger, r.unicodeFold) {
 				t.Errorf("rule %s skipped a corpus secret", r.id)
 			}
 		}

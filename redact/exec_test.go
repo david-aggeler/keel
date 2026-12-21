@@ -352,7 +352,7 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 			if !enabled {
 				level = slog.LevelInfo
 			}
-			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{capture}})
+			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -371,12 +371,15 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 					t.Fatalf("child result: %+v, %v", result, err)
 				}
 			}
-			var markers, finished, other, next int
+			var markers, finished, other, next, records int
 			for _, rec := range capture.AllJSON() {
 				if rec["event_type"] != "process_output" && rec["event_type"] != "process_output_tail" {
 					continue
 				}
 				data, _ := rec["data"].(string)
+				if rec["event_type"] == "process_output" {
+					records++
+				}
 				if strings.Contains(data, "AAAA") || strings.Contains(data, "BBBB") || strings.Contains(data, "PRIVATE KEY-----") {
 					t.Errorf("leaked child line %q", data)
 				}
@@ -394,6 +397,24 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 			if markers == 0 || finished == 0 || other == 0 || next == 0 {
 				t.Fatalf("missing output: markers=%d finished=%d other=%d next=%d", markers, finished, other, next)
 			}
+			if !enabled && records != 0 {
+				t.Fatalf("disabled output built %d line records", records)
+			}
 		})
 	}
+}
+
+type thresholdHandler struct {
+	slog.Handler
+	minimum slog.Level
+}
+
+func (h thresholdHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return level >= h.minimum && h.Handler.Enabled(ctx, level)
+}
+func (h thresholdHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return thresholdHandler{Handler: h.Handler.WithAttrs(attrs), minimum: h.minimum}
+}
+func (h thresholdHandler) WithGroup(group string) slog.Handler {
+	return thresholdHandler{Handler: h.Handler.WithGroup(group), minimum: h.minimum}
 }

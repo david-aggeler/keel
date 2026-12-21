@@ -94,7 +94,14 @@ func (w *Writer) flush(newline bool) error {
 	if w.overlong {
 		out = []byte("[REDACTED:overlong]")
 	} else {
-		out = []byte(w.engine.RedactString(w.key.RedactLine(string(w.pending))))
+		line := string(w.pending)
+		masked := w.key.RedactLine(line)
+		// Framing within this line goes through the engine's default order.
+		// Only continuation lines need state from previous writes.
+		if bytes.Contains(w.pending, []byte("-----BEGIN ")) {
+			masked = line
+		}
+		out = []byte(w.engine.RedactString(masked))
 	}
 	if newline {
 		out = append(out, '\n')

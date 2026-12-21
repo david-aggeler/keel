@@ -652,6 +652,9 @@ func (w *captureWriter) logLine(line string, truncated uint64, visible bool) {
 	// Framing sees every line, including blank and disabled-level lines.
 	// DHF-REQ: keel/requirement-213
 	maskedLine := w.privateKey.RedactLine(line)
+	if strings.Contains(line, "-----BEGIN ") {
+		maskedLine = line
+	}
 	if !visible {
 		return
 	}
