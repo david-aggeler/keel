@@ -35,6 +35,8 @@ type ChildLine struct {
 
 type Record struct {
 	Service, Message string
+	Kind             string
+	Expected         any
 	Attributes       []slog.Attr
 	Spans            []Span // message positions
 }
@@ -207,11 +209,31 @@ func Generate(seed int64) (Dataset, error) {
 	}
 	for _, attr := range attributes {
 		marker := "[REDACTED:fixture]"
-		if attr.kind == "credential" {
-			marker = "[REDACTED]"
-		}
+
 		line := add("kind/"+attr.kind, prefix, secret, "\n", marker)
 		line.Kind, line.Attribute = attr.kind, attr.value
+		key := "value"
+		expected := any("[REDACTED:fixture]")
+		switch attr.kind {
+		case "credential":
+			key = "password"
+			expected = "[REDACTED]"
+		case "number", "bool", "time", "duration":
+			expected = attr.value
+		case "group":
+			expected = map[string]any{"value": "[REDACTED:fixture]"}
+		case "struct", "map", "pointer":
+			expected = `{"Value":"[REDACTED:fixture]"}`
+			if attr.kind == "map" {
+				expected = `{"value":"[REDACTED:fixture]"}`
+			}
+		case "render_error":
+			expected = "[REDACTED:render_error]"
+		}
+		data.Records = append(data.Records, Record{Service: "keel-dev", Message: "synthetic", Kind: attr.kind, Attributes: []slog.Attr{slog.Any(key, attr.value)}, Expected: expected})
+		if attr.kind == "number" || attr.kind == "bool" || attr.kind == "time" || attr.kind == "duration" {
+			data.Records = append(data.Records, Record{Service: "keel-dev", Message: "synthetic", Kind: attr.kind + "/credential", Attributes: []slog.Attr{slog.Any("password", attr.value)}, Expected: expected})
+		}
 	}
 	for _, split := range []struct {
 		name  string
@@ -258,3 +280,5 @@ func (v fixtureValue) LogValue() slog.Value { return slog.StringValue(v.Value) }
 type panicValue struct{}
 
 func (panicValue) String() string { panic("fixture render failure") }
+
+func (panicValue) MarshalJSON() ([]byte, error) { panic("fixture render failure") }
