@@ -14,6 +14,9 @@ import (
 
 const retryInterval = 10 * time.Millisecond
 
+// DHF-REQ: keel/requirement-180
+var retryWait = time.After
+
 func checkPlatform() error {
 	return nil
 }
@@ -78,7 +81,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
 		case <-reports:
 			reporter.report()
-		case <-time.After(retryInterval):
+		case <-retryWait(retryInterval):
 		}
 	}
 }
