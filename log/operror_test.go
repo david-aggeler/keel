@@ -41,6 +41,12 @@ func TestOperationalErrorPublicEnvelope(t *testing.T) {
 			t.Fatalf("JSON: %s %v", b, err)
 		}
 	}
+	for _, v := range []interface{ MarshalText() ([]byte, error) }{e, *e} {
+		b, err := v.MarshalText()
+		if err != nil || string(b) != "db.unavailable (correlation_id=req-1)" {
+			t.Fatalf("text: %s %v", b, err)
+		}
+	}
 	b, _ := json.Marshal(e)
 	if string(b) != `{"code":"db.unavailable","correlation_id":"req-1","public":{"attempt":3}}` {
 		t.Fatal(string(b))
@@ -60,7 +66,22 @@ func TestOperationalErrorPublicEnvelope(t *testing.T) {
 	if strings.Count(string(b), "[REDACTED:not_public]") != 5 || strings.Contains(string(b), "pw123456") {
 		t.Fatal(string(b))
 	}
+	e.Code = ""
+	if e.Error() != "operational error (correlation_id=req-1)" {
+		t.Fatal(e.Error())
+	}
+	e.CorrelationID = ""
+	e.Public = nil
+	if e.Error() != "operational error" {
+		t.Fatal(e.Error())
+	}
+	if b, err := json.Marshal(e); err != nil || string(b) != `{"code":""}` {
+		t.Fatalf("empty: %s %v", b, err)
+	}
 	var nilError *logging.OperationalError
+	if b, err := json.Marshal(nilError); err != nil || string(b) != "null" {
+		t.Fatalf("nil JSON: %s %v", b, err)
+	}
 	if nilError.Error() != "<nil>" || nilError.Unwrap() != nil || len(nilError.LogValue().Group()) != 0 {
 		t.Fatal("nil receiver")
 	}
@@ -81,6 +102,28 @@ func TestOperationalErrorTokens(t *testing.T) {
 			if e.Error() != "invalid_code (correlation_id=invalid_id)" {
 				t.Fatal(e.Error())
 			}
+		}
+		wantCode, wantID := s, s
+		if !valid {
+			wantCode, wantID = "invalid_code", "invalid_id"
+		}
+		b, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var envelope map[string]any
+		if err := json.Unmarshal(b, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if envelope["code"] != wantCode || envelope["correlation_id"] != wantID {
+			t.Fatal(envelope)
+		}
+		attrs := map[string]string{}
+		for _, a := range e.LogValue().Group() {
+			attrs[a.Key] = a.Value.String()
+		}
+		if attrs["code"] != wantCode || attrs["correlation_id"] != wantID {
+			t.Fatal(attrs)
 		}
 	}
 	seen := map[string]bool{}
