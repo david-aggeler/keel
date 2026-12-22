@@ -108,8 +108,7 @@ func TestAdapterFactsCancellation(t *testing.T) {
 		select {
 		case <-deadline:
 			cancel()
-			_ = <-done
-			t.Fatal("child not ready")
+			t.Fatalf("child not ready; Run returned %v", <-done)
 		case <-ticker.C:
 		}
 	}
