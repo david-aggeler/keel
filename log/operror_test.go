@@ -66,6 +66,12 @@ func TestOperationalErrorPublicEnvelope(t *testing.T) {
 	if strings.Count(string(b), "[REDACTED:not_public]") != 5 || strings.Contains(string(b), "pw123456") {
 		t.Fatal(string(b))
 	}
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Public["url"] != "postgres://u:***@h" {
+		t.Fatalf("public URL = %v", decoded.Public["url"])
+	}
 	e.Code = ""
 	if e.Error() != "operational error (correlation_id=req-1)" {
 		t.Fatal(e.Error())

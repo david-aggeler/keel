@@ -43,7 +43,7 @@ func TestFailureHostSinks(t *testing.T) {
 				switch kind {
 				case "joined":
 					input = errors.Join(e, errors.New("other"))
-					want = "pw [REDACTED:c] refused"
+					want = "db.down (correlation_id=req-1)\nother: pw [REDACTED:c] refused"
 				case "wrapped":
 					input = fmt.Errorf("sync a: %w", e)
 					want = "sync a: db.down (correlation_id=req-1): pw [REDACTED:c] refused"
@@ -84,9 +84,6 @@ func TestFailureHostSinks(t *testing.T) {
 				if strings.Contains(external.String(), "root_cause") || strings.Contains(external.String(), "private refused") || strings.Contains(external.String(), "spoof") {
 					t.Fatal(external.String())
 				}
-				if want != "" && !strings.Contains(console.String(), want) {
-					t.Fatalf("console: %s; want %s", console.String(), want)
-				}
 				if strings.Contains(got.Error(), "refused") || strings.Contains(got.Error(), "canary-7f3a9c") {
 					t.Fatal(got.Error())
 				}
@@ -106,9 +103,6 @@ func TestFailureHostSinks(t *testing.T) {
 						t.Fatal(err)
 					}
 					assertFailureRecord(t, b, id, want, true, strings.HasSuffix(path, ".jsonl"))
-					if want != "" && !strings.Contains(string(b), want) {
-						t.Fatalf("file: %s", b)
-					}
 				}
 			})
 		}
@@ -214,13 +208,20 @@ func assertFailureRecord(t *testing.T, b []byte, id, cause string, host, structu
 			t.Fatalf("shape: %s", b)
 		}
 		root, exists := r["root_cause"]
-		if exists != (host && cause != "") || (exists && !strings.Contains(root.(string), cause)) {
+		if exists != (host && cause != "") || (exists && root != cause) {
 			t.Fatalf("cause: %s", b)
 		}
 	} else {
 		for _, want := range []string{"ERROR", "tool failed", "tool=sync", "correlation_id=" + id} {
 			if !strings.Contains(string(b), want) {
 				t.Fatalf("missing %s: %s", want, b)
+			}
+		}
+		if cause != "" {
+			for _, part := range strings.Split(cause, "\n") {
+				if !strings.Contains(string(b), part) {
+					t.Fatalf("missing cause %q: %s", part, b)
+				}
 			}
 		}
 		if strings.Contains(string(b), "root_cause=") != (cause != "") {

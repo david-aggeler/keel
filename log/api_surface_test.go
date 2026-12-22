@@ -215,3 +215,49 @@ func TestOperationalErrorAPISurface(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1014
+func TestOnlyOperationalErrorExported(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	for _, pkg := range []string{"log", "redact"} {
+		dir := filepath.Join(filepath.Dir(file), "..", pkg)
+		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("package files: %v %v", files, err)
+		}
+		errors, causes := map[string]bool{}, map[string]bool{}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, decl := range parsed.Decls {
+				method, ok := decl.(*ast.FuncDecl)
+				if !ok || method.Recv == nil || (method.Name.Name != "Error" && method.Name.Name != "Unwrap") {
+					continue
+				}
+				name := receiverName(method.Recv.List[0].Type)
+				if method.Name.Name == "Error" && method.Type.Params.NumFields() == 0 && method.Type.Results.NumFields() == 1 {
+					if result, ok := method.Type.Results.List[0].Type.(*ast.Ident); ok && result.Name == "string" {
+						errors[name] = true
+					}
+				}
+				if method.Name.Name == "Unwrap" {
+					causes[name] = true
+				}
+			}
+		}
+		for name := range errors {
+			if ast.IsExported(name) && causes[name] && !(pkg == "log" && name == "OperationalError") {
+				t.Errorf("second exported error with public text and private cause: %s.%s", pkg, name)
+			}
+		}
+	}
+}
