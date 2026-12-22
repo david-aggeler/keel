@@ -136,6 +136,15 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		if !strings.Contains(text, adapter+" progress") || !strings.Contains(text, "detail=") || !strings.Contains(text, "[REDACTED:DB_PW]") {
 			t.Fatalf("%s missing progress/marker", adapter)
 		}
+		progress := ""
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, adapter+" progress") {
+				progress += line
+			}
+		}
+		if !strings.Contains(progress, "[REDACTED:DB_PW]") {
+			t.Fatalf("%s progress missing marker", adapter)
+		}
 		for i := 0; i+4 <= len(canary); i++ {
 			if strings.Contains(text, canary[i:i+4]) || strings.Contains(err.Error(), canary[i:i+4]) {
 				t.Fatalf("%s leaked secret fragment", adapter)

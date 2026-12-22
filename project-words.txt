@@ -274,3 +274,4 @@ LOGNAME
 CTYPE
 
 ASKPASS
+adapterenv
