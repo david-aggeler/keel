@@ -45,9 +45,7 @@ func (l *Logger) FailureContext(ctx context.Context, msg string, err error, args
 		r := slog.NewRecord(time.Time{}, slog.LevelError, "", 0)
 		r.Add(args...)
 		r.Attrs(func(a slog.Attr) bool {
-			if !failureReserved(a.Key) {
-				attrs = append(attrs, a)
-			}
+			appendFailureArg(&attrs, a)
 			return true
 		})
 		l.slog().Log(context.WithValue(ctx, failureContextKey{}, true), slog.LevelError, msg, attrs...)
@@ -126,3 +124,19 @@ func failureReserved(k string) bool {
 }
 
 type failureContextKey struct{}
+
+// appendFailureArg applies reserved keys at the effective top-level slog scope.
+// Named groups retain their own namespace; anonymous groups inline their members.
+func appendFailureArg(attrs *[]any, a slog.Attr) {
+	if failureReserved(a.Key) {
+		return
+	}
+	a.Value = a.Value.Resolve()
+	if a.Key == "" && a.Value.Kind() == slog.KindGroup {
+		for _, child := range a.Value.Group() {
+			appendFailureArg(attrs, child)
+		}
+		return
+	}
+	*attrs = append(*attrs, a)
+}

@@ -300,3 +300,40 @@ func TestOrdinaryErrorAllSinks(t *testing.T) {
 		})
 	}
 }
+
+type inlineFailureValue struct{ value slog.Value }
+
+func (v inlineFailureValue) LogValue() slog.Value { return v.value }
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1013
+// DHF-TEST: keel/ac-1012
+func TestFailureInlineGroups(t *testing.T) {
+	for _, mode := range []string{"inline", "nested", "valuer"} {
+		t.Run(mode, func(t *testing.T) {
+			var host, injected bytes.Buffer
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &host, Handlers: []slog.Handler{slog.NewJSONHandler(&injected, nil)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer l.Close()
+			fields := []any{"code", "spoof", "correlation_id", "spoof", "public", "spoof", "err", "spoof", "root_cause", "spoof", "correlation_id_replaced", "spoof", "tool", "sync", slog.Group("named", "code", "allowed")}
+			a := slog.Group("", fields...)
+			if mode == "nested" {
+				a = slog.Group("", a)
+			}
+			if mode == "valuer" {
+				a = slog.Any("", inlineFailureValue{value: slog.GroupValue(a)})
+			}
+			got := l.Failure("tool failed", logging.NewOperationalError("db.down", errors.New("private cause")), a)
+			id := got.(*logging.OperationalError).CorrelationID
+			assertFailureRecord(t, host.Bytes(), id, "private cause", true, true)
+			assertFailureRecord(t, injected.Bytes(), id, "", false, true)
+			for _, b := range []*bytes.Buffer{&host, &injected} {
+				if strings.Contains(b.String(), "spoof") || !strings.Contains(b.String(), `"named":{"code":"allowed"}`) {
+					t.Fatal(b.String())
+				}
+			}
+		})
+	}
+}
