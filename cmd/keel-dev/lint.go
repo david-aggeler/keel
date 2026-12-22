@@ -618,16 +618,16 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 		fset *token.FileSet
 	}
 	var sources []source
-	packages := make(map[string]map[string]*ast.Object)
+	packages := make(map[string]map[string]*ast.Ident)
 	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
 		sources = append(sources, source{path, file, fset})
 		key := filepath.Dir(path) + "/" + file.Name.Name
 		if packages[key] == nil {
-			packages[key] = make(map[string]*ast.Object)
+			packages[key] = make(map[string]*ast.Ident)
 		}
 		for name, obj := range file.Scope.Objects {
 			if obj.Kind == ast.Typ {
-				packages[key][name] = obj
+				packages[key][name] = obj.Decl.(*ast.TypeSpec).Name
 			}
 		}
 	})
@@ -639,8 +639,8 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 		path, file := src.path, src.file
 		types := packages[filepath.Dir(path)+"/"+file.Name.Name]
 		for _, id := range file.Unresolved {
-			if id.Obj == nil {
-				id.Obj = types[id.Name]
+			if decl := types[id.Name]; id.Obj == nil && decl != nil {
+				id.Obj = decl.Obj
 			}
 		}
 	}
