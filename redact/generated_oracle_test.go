@@ -35,6 +35,26 @@ func TestGeneratedSpanOracles(t *testing.T) {
 		if got := e.RedactString(string(input)); got != want.String() {
 			t.Errorf("%s string differs from planted-span oracle", line.Name)
 		}
+		var output bytes.Buffer
+		writer := e.NewWriter(&output)
+		for _, part := range line.Writes {
+			if _, err := writer.Write(part); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		writerWant := want.Bytes()
+		if len(bytes.TrimSuffix(input, []byte{'\n'})) > 65536 && bytes.Count(input, []byte{'\n'}) <= 1 {
+			writerWant = []byte("[REDACTED:overlong]")
+			if bytes.HasSuffix(input, []byte{'\n'}) {
+				writerWant = append(writerWant, '\n')
+			}
+		}
+		if !bytes.Equal(output.Bytes(), writerWant) {
+			t.Errorf("%s writer differs from planted-span oracle", line.Name)
+		}
 		if got := e.Append(nil, input); !bytes.Equal(got, want.Bytes()) {
 			t.Errorf("%s append differs from planted-span oracle", line.Name)
 		}

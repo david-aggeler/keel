@@ -85,6 +85,8 @@ func TestEmitHostileWrites(t *testing.T) {
 func TestGeneratedVariantsMasked(t *testing.T) {
 	rng := rand.New(rand.NewSource(356))
 	alphabet := []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&/\"<> é日本")
+	var values []string
+	builder := redact.NewBuilder()
 	for i := 0; i < 100; i++ {
 		n := 8 + rng.Intn(57)
 		var value strings.Builder
@@ -94,49 +96,56 @@ func TestGeneratedVariantsMasked(t *testing.T) {
 				value.WriteRune(r)
 			}
 		}
-		v := value.String()
-		b := redact.NewBuilder().AddSecret("test", redact.NewSecret(v))
-		e, err := b.Build()
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, variant := range redacttest.Variants(v) {
-			dir := t.TempDir()
-			raw := filepath.Join(dir, "raw")
-			masked := filepath.Join(dir, "masked")
-			data := append(bytes.Clone(variant.Bytes), '\n')
-			offset := int64(0)
+		values = append(values, value.String())
+		builder.AddSecret("test", redact.NewSecret(value.String()))
+	}
+	engine, err := builder.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	raw := filepath.Join(dir, "raw")
+	masked := filepath.Join(dir, "masked")
+	var data bytes.Buffer
+	var want []redacttest.Hit
+	for index, value := range values {
+		for _, variant := range redacttest.Variants(value) {
+			line := string(variant.Bytes)
+			offset := int64(data.Len())
 			if strings.HasPrefix(variant.Encoding, "base64_") {
 				var k int
 				_, _ = fmt.Sscanf(variant.Encoding, "base64_%d", &k)
-				data = []byte(base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", k)+v+"suffix")) + "\n")
-				offset = int64((8*k + 5) / 6)
+				line = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", k) + value + "suffix"))
+				offset += int64((8*k + 5) / 6)
 			}
-			if err := os.WriteFile(raw, data, 0600); err != nil {
-				t.Fatal(err)
-			}
-			f, err := os.Create(masked)
-			if err != nil {
-				t.Fatal(err)
-			}
-			w := e.NewWriter(f)
-			_, err = w.Write(data)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := w.Close(); err != nil {
-				t.Fatal(err)
-			}
-			_ = f.Close()
-			hits, err := redacttest.Sweep([]string{raw}, []string{v})
-			if err != nil || len(hits) != 1 || hits[0].Offset != offset || hits[0].Encoding != variant.Encoding {
-				t.Fatalf("control %s: %+v %v", variant.Encoding, hits, err)
-			}
-			hits, err = redacttest.Sweep([]string{masked}, []string{v})
-			if err != nil || len(hits) != 0 {
-				t.Fatalf("masked %s: %+v %v", variant.Encoding, hits, err)
-			}
+			want = append(want, redacttest.Hit{Path: raw, Offset: offset, ValueIndex: index, Encoding: variant.Encoding})
+			data.WriteString(line + "\n")
 		}
+	}
+	if err := os.WriteFile(raw, data.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(masked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer := engine.NewWriter(file)
+	if _, err := writer.Write(data.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := redacttest.Sweep([]string{raw}, values)
+	if err != nil || !reflect.DeepEqual(hits, want) {
+		t.Fatalf("raw control differs: %d hits want %d: %v", len(hits), len(want), err)
+	}
+	hits, err = redacttest.Sweep([]string{masked}, values)
+	if err != nil || len(hits) != 0 {
+		t.Fatalf("masked file: %d hits: %v", len(hits), err)
 	}
 }
 

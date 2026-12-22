@@ -148,7 +148,7 @@ func Emit(w io.Writer, values []string) error {
 				return err
 			}
 		}
-		for _, s := range []string{value[:len(value)/2], value[len(value)/2:] + "\n", "\x1b[31m" + value + "\x1b[0m\n", strings.Repeat("x", 65536-len(value)/2) + value + "x\n"} {
+		for _, s := range []string{value[:len(value)/2], value[len(value)/2:] + "\n", "\x1b[31m" + value + "\x1b[0m\n", strings.Repeat("x", max(0, 65536-len(value)/2)) + value + "x\n"} {
 			if err := write(s); err != nil {
 				return err
 			}

@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,7 +33,27 @@ func TestGeneratedChild(t *testing.T) {
 	if err != nil {
 		os.Exit(2)
 	}
-	if mode == "emit" {
+	if mode == "dual" {
+		var wg sync.WaitGroup
+		for _, line := range d.ChildLines {
+			if line.Name == "boundary/stdout" || line.Name == "boundary/stderr" {
+				wg.Add(1)
+				go func(line redactdata.ChildLine) {
+					defer wg.Done()
+					var w io.Writer = os.Stdout
+					if line.Stream == "stderr" {
+						w = os.Stderr
+					}
+					for _, part := range line.Writes {
+						if _, err := w.Write(part); err != nil {
+							os.Exit(5)
+						}
+					}
+				}(line)
+			}
+		}
+		wg.Wait()
+	} else if mode == "emit" {
 		values := []string{d.Registered[0].Value, d.Registered[1].Value}
 		if redacttest.Emit(os.Stdout, values) != nil || redacttest.Emit(os.Stderr, values) != nil {
 			os.Exit(3)
@@ -99,13 +120,18 @@ func TestGeneratedRealSinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			modes := []string{"emit"}
+			modes := []string{"emit", "dual"}
 			for i := range d.ChildLines {
 				modes = append(modes, strconv.Itoa(i))
 			}
+			rawPath := filepath.Join(dir, "raw-child")
+			rawFile, err := os.Create(rawPath)
+			if err != nil {
+				t.Fatal(err)
+			}
 			for _, mode := range modes {
 				env := procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", mode)
-				req := procexec.Request{Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"}, Env: env, Logger: logger}
+				req := procexec.Request{Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"}, Env: env, Logger: logger, Stdout: rawFile, Stderr: rawFile}
 				if useSlog {
 					req.Logger = logger.Slog()
 				}
@@ -115,6 +141,19 @@ func TestGeneratedRealSinks(t *testing.T) {
 				}
 				if _, err := child.Wait(); err != nil {
 					t.Fatal(err)
+				}
+			}
+			if err := rawFile.Close(); err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range d.ChildLines {
+				for _, span := range line.Spans {
+					for _, value := range strings.Split(span.Value, "\n") {
+						hits, err := redacttest.Sweep([]string{rawPath}, []string{value})
+						if err != nil || len(hits) == 0 {
+							t.Errorf("raw child control missing %s: %v", line.Name, err)
+						}
+					}
 				}
 			}
 			if err := logger.Close(); err != nil {
@@ -135,67 +174,98 @@ func TestGeneratedRealSinks(t *testing.T) {
 					t.Errorf("%s leaked %d planted values: %v", filepath.Base(path), len(hits), err)
 				}
 			}
-			raw, err := os.ReadFile(logger.JSONLLogPath())
+			expectedChild := 2 // dual stream case
+			for _, line := range d.ChildLines {
+				data := bytes.Join(line.Writes, nil)
+				expectedChild += bytes.Count(data, []byte{'\n'})
+				if !bytes.HasSuffix(data, []byte{'\n'}) {
+					expectedChild++
+				}
+			}
+			var emitted bytes.Buffer
+			if err := redacttest.Emit(&emitted, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
+				t.Fatal(err)
+			}
+			expectedChild += 2 * bytes.Count(emitted.Bytes(), []byte{'\n'})
+			for _, jsonPath := range []string{consolePath, logger.JSONLLogPath()} {
+				raw, err := os.ReadFile(jsonPath)
+				if err != nil {
+					t.Fatal(err)
+				}
+				count := 0
+				events := map[string]int{}
+				for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte{'\n'}) {
+					if err := uniqueJSONKeys(json.NewDecoder(bytes.NewReader(line))); err != nil {
+						t.Fatal(err)
+					}
+					var record map[string]json.RawMessage
+					if err := json.Unmarshal(line, &record); err != nil {
+						t.Fatal(err)
+					}
+					var event string
+					_ = json.Unmarshal(record["event_type"], &event)
+					events[event]++
+					if _, ok := record["fixture_index"]; ok {
+						count++
+						var index int
+						if err := json.Unmarshal(record["fixture_index"], &index); err != nil {
+							t.Fatal(err)
+						}
+						if index < 0 || index >= len(d.Records) {
+							t.Fatal("unknown fixture index")
+						}
+						generated := d.Records[index]
+						wantMessage := generated.Message
+						for i := len(generated.Spans) - 1; i >= 0; i-- {
+							span := generated.Spans[i]
+							wantMessage = wantMessage[:span.Start] + span.Marker + wantMessage[span.End:]
+						}
+						var message string
+						if err := json.Unmarshal(record["msg"], &message); err != nil || message != wantMessage {
+							t.Errorf("record %d message differs", index)
+						}
+						for _, attr := range generated.Attributes {
+							var want any
+							if generated.Kind != "" {
+								want = generated.Expected
+							} else {
+								want = attr.Value.Any()
+							}
+							if value, ok := want.(time.Duration); ok {
+								want = int64(value)
+							}
+							encoded, err := json.Marshal(want)
+							if err != nil {
+								t.Fatal(err)
+							}
+							var expected, actual any
+							if err := json.Unmarshal(encoded, &expected); err != nil {
+								t.Fatal(err)
+							}
+							if err := json.Unmarshal(record[attr.Key], &actual); err != nil {
+								t.Fatal(err)
+							}
+							if !reflect.DeepEqual(actual, expected) {
+								t.Errorf("record %d kind %s field %s differs: got %v want %v", index, generated.Kind, attr.Key, actual, expected)
+							}
+						}
+					}
+				}
+				if count != len(d.Records) {
+					t.Errorf("log records %d want %d", count, len(d.Records))
+				}
+				if events["process_start"] != len(modes) || events["process_end"] != len(modes) || events["process_output"] != expectedChild {
+					t.Errorf("record type counts differ: %v, child want %d", events, expectedChild)
+				}
+			}
+			text, err := os.ReadFile(logger.TextLogPath())
 			if err != nil {
 				t.Fatal(err)
 			}
-			count := 0
-			for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte{'\n'}) {
-				if err := uniqueJSONKeys(json.NewDecoder(bytes.NewReader(line))); err != nil {
-					t.Fatal(err)
+			for event, want := range map[string]int{"process_start": len(modes), "process_end": len(modes), "process_output": expectedChild} {
+				if got := bytes.Count(text, []byte("event_type="+event+" ")) + bytes.Count(text, []byte("event_type="+event+"\n")); got != want {
+					t.Errorf("text %s records %d want %d", event, got, want)
 				}
-				var record map[string]json.RawMessage
-				if err := json.Unmarshal(line, &record); err != nil {
-					t.Fatal(err)
-				}
-				if _, ok := record["fixture_index"]; ok {
-					count++
-					var index int
-					if err := json.Unmarshal(record["fixture_index"], &index); err != nil {
-						t.Fatal(err)
-					}
-					if index < 0 || index >= len(d.Records) {
-						t.Fatal("unknown fixture index")
-					}
-					generated := d.Records[index]
-					wantMessage := generated.Message
-					for i := len(generated.Spans) - 1; i >= 0; i-- {
-						span := generated.Spans[i]
-						wantMessage = wantMessage[:span.Start] + span.Marker + wantMessage[span.End:]
-					}
-					var message string
-					if err := json.Unmarshal(record["msg"], &message); err != nil || message != wantMessage {
-						t.Errorf("record %d message differs", index)
-					}
-					for _, attr := range generated.Attributes {
-						var want any
-						if generated.Kind != "" {
-							want = generated.Expected
-						} else {
-							want = attr.Value.Any()
-						}
-						if value, ok := want.(time.Duration); ok {
-							want = int64(value)
-						}
-						encoded, err := json.Marshal(want)
-						if err != nil {
-							t.Fatal(err)
-						}
-						var expected, actual any
-						if err := json.Unmarshal(encoded, &expected); err != nil {
-							t.Fatal(err)
-						}
-						if err := json.Unmarshal(record[attr.Key], &actual); err != nil {
-							t.Fatal(err)
-						}
-						if !reflect.DeepEqual(actual, expected) {
-							t.Errorf("record %d kind %s field %s differs: got %v want %v", index, generated.Kind, attr.Key, actual, expected)
-						}
-					}
-				}
-			}
-			if count != len(d.Records) {
-				t.Errorf("log records %d want %d", count, len(d.Records))
 			}
 		})
 	}
