@@ -109,7 +109,7 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		} else {
 			_, _ = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
 		}
-		if strings.Contains(logs.String(), "canar") {
+		if strings.Contains(logs.String(), canary[:5]) {
 			t.Fatalf("%s progress leaked", adapter)
 		}
 	}
