@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"sort"
 	"testing"
 )
@@ -44,7 +46,16 @@ func RawAccess(t testing.TB, allowed ...string) {
 		t.Errorf("keel/redact/redactcheck: cannot check module: %v", err)
 		return
 	}
-	cmd = exec.Command("go", "list", "-e", "-deps", "-export", "-compiled", "-json", "./...")
+	args := []string{"list", "-e", "-deps", "-export", "-compiled", "-json"}
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range build.Settings {
+			if setting.Key == "-tags" {
+				args = append(args, "-tags="+setting.Value)
+			}
+		}
+	}
+	args = append(args, "./...")
+	cmd = exec.Command("go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -103,7 +114,7 @@ func RawAccess(t testing.TB, allowed ...string) {
 			continue
 		}
 		info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}, Defs: map[*ast.Ident]types.Object{}}
-		conf := types.Config{Importer: imp}
+		conf := types.Config{Importer: imp, Sizes: types.SizesFor(runtime.Compiler, runtime.GOARCH)}
 		if _, err := conf.Check(p.ImportPath, fset, files, info); err != nil {
 			t.Errorf("keel/redact/redactcheck: cannot check %s: %v", p.ImportPath, err)
 			continue

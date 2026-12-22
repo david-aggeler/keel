@@ -149,7 +149,7 @@ func TestAllowedMatrix(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("ALLOWED", tc.allowed)
-			t.Setenv("GOFLAGS", "-mod=mod -tags="+tc.tags)
+			t.Setenv("GOFLAGS", "-mod=mod")
 			args := []string{"test", "-count=1"}
 			if tc.tags != "" {
 				args = append(args, "-tags", tc.tags)
@@ -229,5 +229,41 @@ func TestCheck(t *testing.T) { if os.Getenv("ALLOW_CGO") == "1" { redactcheck.Ra
 		} else if err == nil || strings.Contains(string(out), "cannot check") || strings.Count(string(out), "cgo.test/m.Read reads a raw secret with Secret.Expose") != 1 || !strings.Contains(string(out), "use.go:6:") {
 			t.Fatalf("want original-source raw use: %v: %s", err, out)
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+func TestTargetSizes(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GOARCH", "386")
+	t.Setenv("CGO_ENABLED", "0")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module sizes.test/m\n\ngo 1.27.5\nrequire github.com/david-aggeler/keel v0.0.0\nreplace github.com/david-aggeler/keel => " + root + "\n",
+		"use.go": `package m
+import ("unsafe"; "github.com/david-aggeler/keel/redact")
+var _ [4-unsafe.Sizeof(uintptr(0))]byte
+func Read() string { return redact.NewSecret("fixture").Expose() }
+`,
+		"check_test.go": `package m
+import ("testing"; "github.com/david-aggeler/keel/redact/redactcheck")
+func TestCheck(t *testing.T) { redactcheck.RawAccess(t) }
+`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err == nil || strings.Contains(string(out), "cannot check") || strings.Count(string(out), "sizes.test/m.Read reads a raw secret with Secret.Expose") != 1 {
+		t.Fatalf("want raw-use finding on 386: %v: %s", err, out)
 	}
 }
