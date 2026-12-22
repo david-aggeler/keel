@@ -69,7 +69,7 @@ func TestEnvironmentInvalidEntries(t *testing.T) {
 	for i, tc := range cases {
 		p, err := ProcessStart(context.Background(), Request{Program: "/bin/true", Env: tc.env})
 		if p != nil {
-			p.Wait()
+			_, _ = p.Wait()
 			t.Fatalf("case %d started child", i)
 		}
 		if err == nil || !strings.HasPrefix(err.Error(), tc.want) || strings.Contains(err.Error(), "canary") {
