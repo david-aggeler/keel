@@ -245,6 +245,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
+	if hasLogger && (req.Env != nil || req.Stdin != nil) {
+		logger = environmentLogger(logger, req.Env, cmd.Env, req.Stdin)
+	}
 	workingDir := req.Dir
 	if workingDir == "" {
 		if cwd, err := os.Getwd(); err == nil {
@@ -252,6 +255,23 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		}
 	}
 	processID := newProcessID()
+	if hasLogger {
+		if req.Env != nil {
+			names := make([]string, 0, len(cmd.Env))
+			for _, v := range cmd.Env {
+				n, _, _ := strings.Cut(v, "=")
+				names = append(names, n)
+			}
+			logger.Debug("process environment", "names", names, "process_id", processID)
+		}
+		engine := loggerRedactor(logger)
+		base := loggerRedactor(req.Logger)
+		skipped := engine.Skipped()
+		for _, skip := range skipped[len(base.Skipped()):] {
+			logAt(logger, slog.LevelWarn, "process secret not masked", "label", skip.Label, "reason", skip.Reason, "process_id", processID)
+		}
+	}
+
 	// The start attribute set is canonical: built once here, logged on process
 	// start, and repeated on process end, so end is a superset by construction.
 	// DHF-REQ: keel/requirement-183

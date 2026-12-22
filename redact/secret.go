@@ -202,7 +202,7 @@ func ParseBearer(header string) (Secret, bool) {
 // concurrent consumers should each obtain their own reader.
 func (s Secret) Reader() io.Reader {
 	offset := 0
-	return secretReader{read: func(p []byte) (int, error) {
+	return secretReader{secret: s, read: func(p []byte) (int, error) {
 		if !s.IsSet() {
 			return 0, errSecretUnset
 		}
@@ -219,7 +219,13 @@ func (s Secret) Reader() io.Reader {
 	}}
 }
 
-type secretReader struct{ read func([]byte) (int, error) }
+type secretReader struct {
+	secret Secret
+	read   func([]byte) (int, error)
+}
+
+// RedactionSecret identifies the unwrapped reader for per-run protection.
+func (r secretReader) RedactionSecret() Secret { return r.secret }
 
 func (r secretReader) Read(p []byte) (int, error) { return r.read(p) }
 

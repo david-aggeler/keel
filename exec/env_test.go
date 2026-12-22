@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"reflect"
@@ -109,5 +110,25 @@ func TestEnvProfiles(t *testing.T) {
 	cmd.Env = []string{"KEEL_ENV_PROFILE_CHILD=1", "HOME=/h", "PATH=/bin", "GOCACHE=/cache", "GOFLAGS=-evil", "CANARY=hidden", "HTTPS_PROXY=http://u:canary-7f3a9c@proxy:3128"}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// DHF-TEST: keel/requirement-211, keel/ac-995, keel/ac-996
+func TestRunSecretMasking(t *testing.T) {
+	var records strings.Builder
+	logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	p, err := ProcessStart(context.Background(), Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$DB_PW\"; exit 3"}, Env: NewEnv().SetSecret("DB_PW", redact.NewSecret("canary-7f3a9c")), Logger: logger})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = p.Wait()
+	if err == nil {
+		t.Fatal("expected exit 3")
+	}
+	if strings.Contains(records.String(), "canary-7f3a9c") || !strings.Contains(records.String(), "[REDACTED:DB_PW]") {
+		t.Fatal("run secret was not masked")
+	}
+	if !strings.Contains(records.String(), "process environment") {
+		t.Fatal("missing environment names")
 	}
 }
