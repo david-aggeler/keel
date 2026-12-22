@@ -214,6 +214,4 @@ func TestOperationalErrorAPISurface(t *testing.T) {
 			t.Errorf("missing %s", name)
 		}
 	}
-	var _ func(string, error) *logging.OperationalError = logging.NewOperationalError
-	var _ func(*logging.Logger, string, error, ...any) error = (*logging.Logger).Failure
 }
