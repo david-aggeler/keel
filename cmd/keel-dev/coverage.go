@@ -254,3 +254,12 @@ func goTestCoverageArgs(packages []string, profile string) []string {
 	args := append([]string{"test"}, packages...)
 	return append(args, "-coverprofile="+profile, "-covermode=atomic", "-coverpkg="+strings.Join(packages, ","))
 }
+
+// goTestRaceArgs builds the race stage's argv: the race detector over exactly
+// the tracked packages, with no coverage flags. The coverage-floored test stage
+// keeps its own argv, so the two stages never couple.
+//
+// DHF-REQ: keel/requirement-223 (keel/ac-1057)
+func goTestRaceArgs(packages []string) []string {
+	return append([]string{"test", "-race"}, packages...)
+}
