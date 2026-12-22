@@ -237,6 +237,7 @@ type SecretURL struct{ value func() (raw, masked string) }
 
 // ParseSecretURL validates raw once, retaining its original bytes. Empty input
 // returns an unset URL. Parse errors never repeat input.
+// DHF-REQ: keel/requirement-207
 func ParseSecretURL(raw string) (SecretURL, error) {
 	if secretMarker(raw) {
 		return SecretURL{}, errSecretMarker
@@ -268,7 +269,7 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 		credential := "***"
 		if colon := strings.IndexByte(userinfo, ':'); colon >= 0 {
 			user := userinfo[:colon]
-			if tokenUserRegex.MatchString(user) {
+			if tokenUserRegex.MatchString(parsed.User.Username()) {
 				user = "***"
 			}
 			credential = user + ":"
