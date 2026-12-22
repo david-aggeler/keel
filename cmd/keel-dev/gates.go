@@ -183,7 +183,9 @@ func ciStepsFrom(in gateInputs) []step {
 	deadcodeStep := step{name: "deadcode", tool: "deadcode", program: "deadcode", args: append([]string{"-test"}, goPackages...), advisory: true, stderr: reinterpretChildStderr(emptyChildStderrFilter())}
 	// The race stage refuses an empty package set before it launches go: an
 	// empty argv would make `go test -race` test the current directory only and
-	// report green over nothing.
+	// report green over nothing. In production trackedGoPackages already reports
+	// an empty set as goPackagesErr (handled below); this branch is a guard for
+	// a caller that builds gateInputs with no packages and no error.
 	// DHF-REQ: keel/requirement-223 (keel/ac-1057, keel/ac-1060)
 	raceStep := step{name: "race", program: "go", args: goTestRaceArgs(goPackages)}
 	if len(goPackages) == 0 {
@@ -714,7 +716,12 @@ func runCIWithRunLog(ctx context.Context, logger *slog.Logger, runLog runLogLoca
 // records and the OperationalError carrier around the first failure are produced
 // here, so a stage's verdict and failure output cannot differ between the two.
 //
+// A failed stage logs `gate failed` with its elapsed_ms before the
+// OperationalError is returned, so a stage's cost is recorded on either outcome
+// (the passing path records it as `step complete` in runStep).
+//
 // DHF-REQ: keel/requirement-136 (keel/ac-542, keel/ac-543)
+// DHF-REQ: keel/requirement-223 (keel/ac-1058)
 func runGateSteps(ctx context.Context, logger *slog.Logger, runLog runLogLocator, dir string, steps []step) error {
 	for _, s := range steps {
 		startLine := 0
@@ -726,7 +733,9 @@ func runGateSteps(ctx context.Context, logger *slog.Logger, runLog runLogLocator
 			}
 		}
 		logger.Info("gate started", "gate", s.name)
+		started := time.Now()
 		if err := runStep(ctx, logger, dir, s); err != nil {
+			logger.Error("gate failed", "gate", s.name, "elapsed_ms", time.Since(started).Milliseconds())
 			return gateOperationalError(s.name, logFile, startLine, err)
 		}
 		logger.Info("gate passed", "gate", s.name)

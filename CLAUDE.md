@@ -97,7 +97,8 @@ The merge is the git operation ONLY. It runs no gate and tears nothing down.
 ## The gate
 
 - Run `go run ./cmd/keel-dev ci`. That is THE gate: gofmt, build, vet,
-  in-process lint policies, tests with a total-coverage floor.
+  in-process lint policies, tests with a total-coverage floor, and a
+  race-detector pass over the tracked packages.
 - The local gate and the release preflight run the same command. Do not
   re-list checks anywhere else. keel runs no GitHub Actions CI.
 - Gate tools are resolved per pinned version, not from PATH: each

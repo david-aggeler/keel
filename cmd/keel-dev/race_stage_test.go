@@ -52,13 +52,16 @@ func TestSharedWrite(t *testing.T) {
 
 // writeRaceFixture writes a one-package module to a temp dir and returns it.
 // The child go process inherits this test's environment; cgo is forced on so
-// the fixture never depends on the caller's CGO_ENABLED, and GOWORK is off so
-// no enclosing workspace file can claim the temp module.
+// the fixture never depends on the caller's CGO_ENABLED, GOWORK is off so
+// no enclosing workspace file can claim the temp module, and GOFLAGS and
+// GOTOOLCHAIN are pinned so a developer setting cannot change the outcome.
 func writeRaceFixture(t *testing.T, guarded bool) string {
 	t.Helper()
 	requireTool(t, "go")
 	t.Setenv("CGO_ENABLED", "1")
 	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "")
+	t.Setenv("GOTOOLCHAIN", "local")
 	dir := t.TempDir()
 	writeFile(t, dir, "go.mod", "module example.com/fixture\n\ngo 1.25\n")
 	writeFile(t, dir, "fixture_test.go", raceFixtureTest(guarded))
@@ -268,8 +271,10 @@ func TestRaceStageFailsLoudWithoutCgo(t *testing.T) {
 	if countRecords(records, "gate passed", "gate", "race") != 0 {
 		t.Fatal("race stage logged gate passed without cgo")
 	}
-	if strings.Contains(strings.ToLower(recordsText(records)), "skip") {
-		t.Fatal("race stage reported a skip without cgo; it must fail")
+	for _, rec := range records {
+		if msg, _ := rec["msg"].(string); strings.Contains(strings.ToLower(msg), "skip") && rec["step"] == nil {
+			t.Fatalf("race stage reported a skip without cgo; it must fail: %v", rec)
+		}
 	}
 }
 
@@ -280,8 +285,9 @@ func TestRaceStageRefusesAnUnlistableOrEmptyPackageSet(t *testing.T) {
 		name string
 		in   gateInputs
 		want string
+		is   error
 	}{
-		{name: "listing error", in: gateInputs{goPackagesErr: listErr}, want: listErr.Error()},
+		{name: "listing error", in: gateInputs{goPackagesErr: listErr}, want: listErr.Error(), is: listErr},
 		{name: "empty set", in: gateInputs{}, want: "no git-tracked Go package"},
 	}
 	for _, tc := range cases {
@@ -292,7 +298,14 @@ func TestRaceStageRefusesAnUnlistableOrEmptyPackageSet(t *testing.T) {
 			if err == nil {
 				t.Fatalf("race stage returned nil, want an error naming %q", tc.want)
 			}
-			if cause := errors.Unwrap(err); cause == nil || !strings.Contains(cause.Error(), tc.want) {
+			if tc.is != nil && !errors.Is(err, tc.is) {
+				t.Fatalf("race stage error = %v, want it to wrap the listing error", err)
+			}
+			var opErr *logging.OperationalError
+			if !errors.As(err, &opErr) {
+				t.Fatalf("race stage error = %T %v, want the gate's OperationalError", err, err)
+			}
+			if cause := opErr.Unwrap(); cause == nil || !strings.Contains(cause.Error(), tc.want) {
 				t.Fatalf("race stage error cause = %v, want it to name %q", cause, tc.want)
 			}
 			records := cap.AllJSON()
@@ -302,13 +315,18 @@ func TestRaceStageRefusesAnUnlistableOrEmptyPackageSet(t *testing.T) {
 			if countRecords(records, "gate passed", "gate", "race") != 0 {
 				t.Fatal("race stage logged gate passed without a package set")
 			}
+			if countDurationRecords(records, "gate failed", "gate", "race") != 1 {
+				t.Fatalf("want one gate failed record with gate=race and integer elapsed_ms:\n%s", recordsText(records))
+			}
 		})
 	}
 }
 
-// DHF-TEST: keel/requirement-223 (keel/ac-1058, keel/ac-1057)
-func TestRaceStageLogsLifecycleAndDurationToTheRunJSONL(t *testing.T) {
-	dir := writeRaceFixture(t, true)
+// runRaceStageToJSONL runs the race stage over the fixture in dir through the
+// real run logger and returns the run's .jsonl records, flattened so the
+// structured fields sit next to msg.
+func runRaceStageToJSONL(t *testing.T, dir string) ([]map[string]any, error) {
+	t.Helper()
 	logDir := t.TempDir()
 	var console strings.Builder
 	logger, closeSinks, err := openRunLogger(loggerConfigTo(parseRuntime(t), &console), logDir)
@@ -318,9 +336,6 @@ func TestRaceStageLogsLifecycleAndDurationToTheRunJSONL(t *testing.T) {
 	stage := raceStageFor(t, gateInputs{goPackages: []string{"."}})
 	runErr := runGateSteps(context.Background(), logger.Slog(), logger, dir, []step{stage})
 	closeSinks()
-	if runErr != nil {
-		t.Fatalf("race stage failed over the mutex-guarded fixture: %v", runErr)
-	}
 
 	matches, err := filepath.Glob(filepath.Join(logDir, "*.jsonl"))
 	if err != nil || len(matches) != 1 {
@@ -354,11 +369,34 @@ func TestRaceStageLogsLifecycleAndDurationToTheRunJSONL(t *testing.T) {
 		}
 		flat = append(flat, merged)
 	}
+	return flat, runErr
+}
 
-	isInt := func(v any) bool {
-		f, ok := v.(float64)
-		return ok && f == float64(int64(f))
+func isIntField(v any) bool {
+	f, ok := v.(float64)
+	return ok && f == float64(int64(f))
+}
+
+// countDurationRecords counts records with the given msg, key=value and an
+// integer elapsed_ms.
+func countDurationRecords(records []map[string]any, msg, key, value string) int {
+	n := 0
+	for _, rec := range records {
+		if rec["msg"] == msg && rec[key] == value && isIntField(rec["elapsed_ms"]) {
+			n++
+		}
 	}
+	return n
+}
+
+// DHF-TEST: keel/requirement-223 (keel/ac-1058, keel/ac-1057)
+func TestRaceStageLogsLifecycleAndDurationToTheRunJSONL(t *testing.T) {
+	dir := writeRaceFixture(t, true)
+	flat, runErr := runRaceStageToJSONL(t, dir)
+	if runErr != nil {
+		t.Fatalf("race stage failed over the mutex-guarded fixture: %v", runErr)
+	}
+	isInt := isIntField
 	if countRecords(flat, "gate started", "gate", "race") != 1 {
 		t.Errorf("want one gate started record with gate=race:\n%s", recordsText(flat))
 	}
@@ -391,5 +429,24 @@ func TestRaceStageLogsLifecycleAndDurationToTheRunJSONL(t *testing.T) {
 	}
 	if stepDurations != 1 {
 		t.Errorf("want one step complete record with step=race and integer elapsed_ms:\n%s", recordsText(flat))
+	}
+}
+
+// DHF-TEST: keel/requirement-223 (keel/ac-1058)
+func TestRaceStageLogsDurationToTheRunJSONLWhenItFails(t *testing.T) {
+	dir := writeRaceFixture(t, false)
+	flat, runErr := runRaceStageToJSONL(t, dir)
+	var opErr *logging.OperationalError
+	if !errors.As(runErr, &opErr) || opErr.Task != "ci:race" {
+		t.Fatalf("race stage error = %v, want the gate's OperationalError naming race", runErr)
+	}
+	if countRecords(flat, "gate started", "gate", "race") != 1 {
+		t.Errorf("want one gate started record with gate=race:\n%s", recordsText(flat))
+	}
+	if countRecords(flat, "gate passed", "gate", "race") != 0 {
+		t.Errorf("race stage logged gate passed over a data race:\n%s", recordsText(flat))
+	}
+	if countDurationRecords(flat, "gate failed", "gate", "race") != 1 {
+		t.Errorf("want one gate failed record with gate=race and integer elapsed_ms:\n%s", recordsText(flat))
 	}
 }
