@@ -33,7 +33,8 @@ func TestGeneratedChild(t *testing.T) {
 	if err != nil {
 		os.Exit(2)
 	}
-	if mode == "dual" {
+	switch mode {
+	case "dual":
 		var wg sync.WaitGroup
 		for _, line := range d.ChildLines {
 			if line.Name == "boundary/stdout" || line.Name == "boundary/stderr" {
@@ -53,12 +54,12 @@ func TestGeneratedChild(t *testing.T) {
 			}
 		}
 		wg.Wait()
-	} else if mode == "emit" {
+	case "emit":
 		values := []string{d.Registered[0].Value, d.Registered[1].Value}
 		if redacttest.Emit(os.Stdout, values) != nil || redacttest.Emit(os.Stderr, values) != nil {
 			os.Exit(3)
 		}
-	} else {
+	default:
 		i, err := strconv.Atoi(mode)
 		if err != nil || i < 0 || i >= len(d.ChildLines) {
 			os.Exit(4)
@@ -320,7 +321,8 @@ func uniqueJSONKeys(d *json.Decoder) error {
 	if !ok {
 		return nil
 	}
-	if delimiter == '{' {
+	switch delimiter {
+	case '{':
 		seen := map[string]bool{}
 		for d.More() {
 			key, err := d.Token()
@@ -336,7 +338,7 @@ func uniqueJSONKeys(d *json.Decoder) error {
 				return err
 			}
 		}
-	} else if delimiter == '[' {
+	case '[':
 		for d.More() {
 			if err := uniqueJSONKeys(d); err != nil {
 				return err
