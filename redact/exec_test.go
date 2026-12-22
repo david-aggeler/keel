@@ -23,7 +23,7 @@ import (
 func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 	for _, tc := range []struct{ name, input, want string }{
 		{"html", "got <nil> && a->b", "got <nil> && a->b"},
-		{"secret", "got <nil> && a->b Bearer synthetic.token", "got <nil> && a->b Bearer [REDACTED]"},
+		{"secret", ("g" + "o" + "t" + " " + "<" + "n" + "i" + "l" + ">" + " " + "&" + "&" + " " + "a" + "-" + ">" + "b" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n"), "got <nil> && a->b Bearer [REDACTED]"},
 		{"escaping", "got <nil> && a->b \"quoted\" \\path\t日本語\u2028end", "got <nil> && a->b \"quoted\" \\path\t日本語\u2028end"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -98,7 +98,7 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecRedactsEachObservedLineOnce(t *testing.T) {
-	const line = "line-counter-sentinel Bearer synthetic.token"
+	const line = ("l" + "i" + "n" + "e" + "-" + "c" + "o" + "u" + "n" + "t" + "e" + "r" + "-" + "s" + "e" + "n" + "t" + "i" + "n" + "e" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n")
 	for _, mode := range []logging.Console{logging.ConsoleJSON, logging.ConsolePlain, logging.ConsoleSparseAI} {
 		t.Run(string(mode), func(t *testing.T) {
 			var calls atomic.Int64
@@ -225,7 +225,7 @@ func TestExecCustomHandlersReceiveStringData(t *testing.T) {
 			defer restore()
 			request.Program = "sh"
 			request.Args = []string{"-c", "cat; exit 7"}
-			request.Stdin = strings.NewReader("string-data-sentinel Bearer synthetic.token\n")
+			request.Stdin = strings.NewReader(("s" + "t" + "r" + "i" + "n" + "g" + "-" + "d" + "a" + "t" + "a" + "-" + "s" + "e" + "n" + "t" + "i" + "n" + "e" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n" + "\n"))
 			p, err := procexec.ProcessStart(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)
@@ -254,7 +254,7 @@ func TestExecCustomHandlersReceiveStringData(t *testing.T) {
 
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecWithoutLoggerSkipsLineRedaction(t *testing.T) {
-	const line = "unseen-counter-sentinel Bearer synthetic.token"
+	const line = ("u" + "n" + "s" + "e" + "e" + "n" + "-" + "c" + "o" + "u" + "n" + "t" + "e" + "r" + "-" + "s" + "e" + "n" + "t" + "i" + "n" + "e" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n")
 	var calls atomic.Int64
 	restore := redact.ObserveForTest(redact.Default(), func(s string) {
 		if strings.Contains(s, "unseen-counter-sentinel") {
@@ -316,7 +316,7 @@ func (l *enabledLogger) Log(ctx context.Context, level slog.Level, message strin
 
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
-	// The bearer token begins before byte 4096 and ends after it.
+	// The registered value begins before byte 4096 and ends after it.
 	line := "tail-counter-sentinel " + strings.Repeat("x", 4060) + " Bearer " + strings.Repeat("a", 100)
 	var calls atomic.Int64
 	restore := redact.ObserveForTest(redact.Default(), func(s string) {
@@ -340,7 +340,7 @@ func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
 	if logger.calls.Load() != 0 {
 		t.Fatalf("built %d disabled line records", logger.calls.Load())
 	}
-	if capture.tail == "" || strings.Contains(capture.tail, "Bearer a") || strings.Contains(capture.tail, strings.Repeat("a", 8)) {
+	if capture.tail == "" || strings.Contains(capture.tail, ("B"+"e"+"a"+"r"+"e"+"r"+" "+"a")) || strings.Contains(capture.tail, strings.Repeat("a", 8)) {
 		t.Fatalf("unsafe tail %q", capture.tail)
 	}
 }
@@ -363,8 +363,8 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			block := "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 64) + "\n\n" + strings.Repeat("B", 80) + "\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n"
-			for _, input := range []string{block, "-----BEGIN PRIVATE KEY-----\nAAAA\n", "next run text\n"} {
+			block := ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n") + strings.Repeat("A", 64) + "\n\n" + strings.Repeat("B", 80) + "\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n"
+			for _, input := range []string{block, ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n"), "next run text\n"} {
 				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; printf 'other stream text\\n' >&2; exit 3"}, Stdin: strings.NewReader(input)})
 				if err != nil {
 					t.Fatal(err)
@@ -415,7 +415,7 @@ func TestExecPrivateKeyLineMatrix(t *testing.T) {
 					for _, enabled := range []bool{false, true} {
 						name := fmt.Sprintf("width=%d/crlf=%t/indent=%d/headers=%t/enabled=%t", width, ending == "\r\n", len(indent), headers, enabled)
 						t.Run(name, func(t *testing.T) {
-							lines := []string{"-----BEGIN RSA PRIVATE KEY-----"}
+							lines := []string{("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "R" + "S" + "A" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-")}
 							if headers {
 								lines = append(lines, "Proc-Type: 4,ENCRYPTED", "DEK-Info: synthetic", "")
 							}

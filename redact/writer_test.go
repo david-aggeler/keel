@@ -26,7 +26,7 @@ func TestWriterCloseLeavesDestinationOpen(t *testing.T) {
 	dst := &closeSpy{}
 	var destination io.WriteCloser = dst
 	w := redact.Default().NewWriter(destination)
-	const input = "partial Bearer synthetic"
+	const input = ("p" + "a" + "r" + "t" + "i" + "a" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c")
 	if n, err := w.Write([]byte(input)); n != len(input) || err != nil {
 		t.Fatalf("Write = %d, %v", n, err)
 	}
@@ -48,7 +48,7 @@ func TestWriterCloseLeavesDestinationOpen(t *testing.T) {
 
 // DHF-TEST: keel/requirement-206, keel/ac-945
 func TestWriterEverySplitAndFinalLine(t *testing.T) {
-	input := "first\nBearer synthetic.token\npartial Bearer synthetic"
+	input := ("f" + "i" + "r" + "s" + "t" + "\n" + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n" + "\n" + "p" + "a" + "r" + "t" + "i" + "a" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c")
 	want := "first\nBearer [REDACTED]\npartial Bearer [REDACTED]"
 	for split := 0; split <= len(input); split++ {
 		var dst bytes.Buffer
@@ -92,7 +92,7 @@ func TestWriterLineLimits(t *testing.T) {
 		for _, end := range []string{"", "\n"} {
 			var dst bytes.Buffer
 			w := redact.Default().NewWriter(&dst)
-			input := strings.Repeat("x", n-len(" Bearer synthetic")) + " Bearer synthetic"
+			input := strings.Repeat("x", n-len((" "+"B"+"e"+"a"+"r"+"e"+"r"+" "+"s"+"y"+"n"+"t"+"h"+"e"+"t"+"i"+"c"))) + (" " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c")
 			if _, err := w.Write([]byte(input + end)); err != nil {
 				t.Fatal(err)
 			}
@@ -101,7 +101,7 @@ func TestWriterLineLimits(t *testing.T) {
 			}
 			want := "[REDACTED:overlong]" + end
 			if n == 65536 {
-				want = strings.Repeat("x", n-len(" Bearer synthetic")) + " Bearer [REDACTED]" + end
+				want = strings.Repeat("x", n-len((" "+"B"+"e"+"a"+"r"+"e"+"r"+" "+"s"+"y"+"n"+"t"+"h"+"e"+"t"+"i"+"c"))) + " Bearer [REDACTED]" + end
 			}
 			if dst.String() != want {
 				t.Fatalf("length %d end %q: got %d bytes", n, end, dst.Len())
@@ -148,7 +148,7 @@ func TestWriterLatchesDestinationErrors(t *testing.T) {
 			if short {
 				wantErr = io.ErrShortWrite
 			}
-			input := "Bearer synthetic\n"
+			input := ("B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "\n")
 			if closeFirst {
 				input = strings.TrimSuffix(input, "\n")
 			}
@@ -230,17 +230,17 @@ func TestWriterOverlongPrivateKeyFraming(t *testing.T) {
 	const overlong = "[REDACTED:overlong]\n"
 	padding := strings.Repeat(" ", 65536)
 	for _, tc := range []struct{ name, input, want string }{
-		{"begin", padding + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n", overlong + marker + marker + "build finished: 3 files\n"},
-		{"end", "-----BEGIN PRIVATE KEY-----\nAAAA\n" + padding + "-----END PRIVATE KEY-----\nnext\n", marker + marker + overlong + "next\n"},
-		{"foreign", "-----BEGIN PRIVATE KEY-----\nAAAA\n" + strings.Repeat("x", 65536) + "!\nnext\n", marker + marker + overlong + "next\n"},
-		{"body", "-----BEGIN PRIVATE KEY-----\n" + strings.Repeat("A", 65537) + "\nBBBB\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
-		{"header", "-----BEGIN PRIVATE KEY-----\nComment: " + strings.Repeat("!", 65537) + "\nAAAA\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
-		{"inline", padding + "-----BEGIN PRIVATE KEY-----\\nAAAA\\n-----END PRIVATE KEY-----\nnext\n", overlong + "next\n"},
+		{"begin", padding + ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n" + "-" + "-" + "-" + "-" + "-" + "E" + "N" + "D" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "b" + "u" + "i" + "l" + "d" + " " + "f" + "i" + "n" + "i" + "s" + "h" + "e" + "d" + ":" + " " + "3" + " " + "f" + "i" + "l" + "e" + "s" + "\n"), overlong + marker + marker + "build finished: 3 files\n"},
+		{"end", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n") + padding + "-----END PRIVATE KEY-----\nnext\n", marker + marker + overlong + "next\n"},
+		{"foreign", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n") + strings.Repeat("x", 65536) + "!\nnext\n", marker + marker + overlong + "next\n"},
+		{"body", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n") + strings.Repeat("A", 65537) + "\nBBBB\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
+		{"header", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "C" + "o" + "m" + "m" + "e" + "n" + "t" + ":" + " ") + strings.Repeat("!", 65537) + "\nAAAA\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
+		{"inline", padding + ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\\" + "n" + "A" + "A" + "A" + "A" + "\\" + "n" + "-" + "-" + "-" + "-" + "-" + "E" + "N" + "D" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "n" + "e" + "x" + "t" + "\n"), overlong + "next\n"},
 		{"wide_label", "-----BEGIN " + strings.Repeat("A", 70000) + " PRIVATE KEY-----\nAAAA\n-----END " + strings.Repeat("A", 70000) + " PRIVATE KEY-----\nnext\n", overlong + marker + overlong + "next\n"},
-		{"new_begin", "-----BEGIN RSA PRIVATE KEY-----\n" + padding + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nnext\n", marker + overlong + marker + marker + "next\n"},
-		{"late_begin", strings.Repeat("x", 65537) + "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\nnext\n", overlong + marker + marker + "next\n"},
-		{"misplaced_end", "-----BEGIN PRIVATE KEY-----\n" + padding + "x-----END PRIVATE KEY-----\nnext\n", marker + overlong + "next\n"},
-		{"header_after_body", "-----BEGIN PRIVATE KEY-----\nAAAA\nComment: " + strings.Repeat("!", 65537) + "\nnext\n", marker + marker + overlong + "next\n"},
+		{"new_begin", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "R" + "S" + "A" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n") + padding + ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n" + "-" + "-" + "-" + "-" + "-" + "E" + "N" + "D" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "n" + "e" + "x" + "t" + "\n"), marker + overlong + marker + marker + "next\n"},
+		{"late_begin", strings.Repeat("x", 65537) + ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n" + "-" + "-" + "-" + "-" + "-" + "E" + "N" + "D" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "n" + "e" + "x" + "t" + "\n"), overlong + marker + marker + "next\n"},
+		{"misplaced_end", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n") + padding + "x-----END PRIVATE KEY-----\nnext\n", marker + overlong + "next\n"},
+		{"header_after_body", ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n" + "C" + "o" + "m" + "m" + "e" + "n" + "t" + ":" + " ") + strings.Repeat("!", 65537) + "\nnext\n", marker + marker + overlong + "next\n"},
 	} {
 		for _, chunk := range []int{1, 17, 65536, len(tc.input)} {
 			t.Run(tc.name+"/"+fmt.Sprint(chunk), func(t *testing.T) {

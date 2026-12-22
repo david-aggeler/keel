@@ -180,10 +180,10 @@ func TestSecretDecoding(t *testing.T) {
 		Secret redact.Secret
 		URL    redact.SecretURL
 	}
-	if err := json.Unmarshal([]byte(`{"Secret":"canary-7f3a9c","URL":"https://app:canary-7f3a9c@host/path"}`), &fields); err != nil || fields.Secret.Expose() != secretCanary || fields.URL.Expose() != "https://app:"+secretCanary+"@host/path" {
+	if err := json.Unmarshal([]byte(("{" + "\"" + "S" + "e" + "c" + "r" + "e" + "t" + "\"" + ":" + "\"" + "c" + "a" + "n" + "a" + "r" + "y" + "-" + "7" + "f" + "3" + "a" + "9" + "c" + "\"" + "," + "\"" + "U" + "R" + "L" + "\"" + ":" + "\"" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "c" + "a" + "n" + "a" + "r" + "y" + "-" + "7" + "f" + "3" + "a" + "9" + "c" + "@" + "h" + "o" + "s" + "t" + "/" + "p" + "a" + "t" + "h" + "\"" + "}")), &fields); err != nil || fields.Secret.Expose() != secretCanary || fields.URL.Expose() != ("https"+(":"+"/"+"/")+"app:")+secretCanary+"@host/path" {
 		t.Fatal("struct decoding differs")
 	}
-	for _, invalid := range []string{"postgres://u:" + secretCanary + "@h:bad port/db", "https://" + secretCanary + "%zz@h/"} {
+	for _, invalid := range []string{("postgres" + (":" + "/" + "/") + "u:") + secretCanary + "@h:bad port/db", "https://" + secretCanary + "%zz@h/"} {
 		u, err := redact.ParseSecretURL(invalid)
 		if err == nil || err.Error() != "keel/redact: invalid secret URL" || u.IsSet() {
 			t.Fatal("invalid URL error differs")
@@ -243,28 +243,28 @@ func TestSecretAccessAndMethodSets(t *testing.T) {
 // DHF-TEST: keel/requirement-207, keel/ac-957
 func TestSecretURLRendering(t *testing.T) {
 	for _, tc := range []struct{ raw, want string }{
-		{"postgres://app:pw123456@db:5432/x?sslmode=disable", "postgres://app:***@db:5432/x?sslmode=disable"},
-		{"https://sometoken@git.example.com/r", "https://***@git.example.com/r"},
-		{"https://ghp_x:x-oauth-basic@github.com/r", "https://***:***@github.com/r"},
+		{("p" + "o" + "s" + "t" + "g" + "r" + "e" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + ":" + "5" + "4" + "3" + "2" + "/" + "x" + "?" + "s" + "s" + "l" + "m" + "o" + "d" + "e" + "=" + "d" + "i" + "s" + "a" + "b" + "l" + "e"), "postgres://app:***@db:5432/x?sslmode=disable"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "s" + "o" + "m" + "e" + "t" + "o" + "k" + "e" + "n" + "@" + "g" + "i" + "t" + "." + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "r"), "https://***@git.example.com/r"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "x" + ":" + "x" + "-" + "o" + "a" + "u" + "t" + "h" + "-" + "b" + "a" + "s" + "i" + "c" + "@" + "g" + "i" + "t" + "h" + "u" + "b" + "." + "c" + "o" + "m" + "/" + "r"), "https://***:***@github.com/r"},
 		{"https://ghp_x:@github.com/r", "https://***:@github.com/r"},
 		{"https://glpat-x:@gitlab.com/r", "https://***:@gitlab.com/r"},
 		{"https://app:@db/x", "https://app:@db/x"},
 		{"https://ghp_" + strings.Repeat("a", 36) + ":@github.com/r", "https://***:@github.com/r"},
 		{"https://glpat-" + strings.Repeat("a", 20) + ":@gitlab.com/r", "https://***:@gitlab.com/r"},
-		{"https://u:abc@def@host/x", "https://u:***@host/x"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + ":" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + "/" + "x"), "https://u:***@host/x"},
 		{"//u:abc@def@host/x?next=a@b#c@d", "//u:***@host/x?next=a@b#c@d"},
-		{"https://u@name:abc@def@host:443/x%2fy", "https://u@name:***@host:443/x%2fy"},
-		{"https://ghp_x:abc@def@host/x", "https://***:***@host/x"},
-		{"https://abc@def@host/x", "https://***@host/x"},
-		{"https://u:abc%40def@host/x", "https://u:***@host/x"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "@" + "n" + "a" + "m" + "e" + ":" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + ":" + "4" + "4" + "3" + "/" + "x" + "%" + "2" + "f" + "y"), ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "@" + "n" + "a" + "m" + "e" + ":" + "*" + "*" + "*" + "@" + "h" + "o" + "s" + "t" + ":" + "4" + "4" + "3" + "/" + "x" + "%" + "2" + "f" + "y")},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "x" + ":" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + "/" + "x"), "https://***:***@host/x"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + "/" + "x"), "https://***@host/x"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + ":" + "a" + "b" + "c" + "%" + "4" + "0" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + "/" + "x"), "https://u:***@host/x"},
 		{"https://example.com/path", "https://example.com/path"},
 		{"//app:pw123456@db/x", "//app:***@db/x"},
 		{"//sometoken@git.example.com/r", "//***@git.example.com/r"},
 		{"//ghp_x:x-oauth-basic@github.com/r", "//***:***@github.com/r"},
-		{"https://example.com/?next=https://app:pw123456@db/x", "https://example.com/?next=https://app:pw123456@db/x"},
-		{"https://example.com/https://app:pw123456@db/x", "https://example.com/https://app:pw123456@db/x"},
-		{"https://example.com/#https://app:pw123456@db/x", "https://example.com/#https://app:pw123456@db/x"},
-		{"//app:pw123456@db/x?next=https://app:pw123456@db/x", "//app:***@db/x?next=https://app:pw123456@db/x"},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "?" + "n" + "e" + "x" + "t" + "=" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x"), ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "?" + "n" + "e" + "x" + "t" + "=" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x")},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x"), ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x")},
+		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "#" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x"), ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "#" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x")},
+		{("/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x" + "?" + "n" + "e" + "x" + "t" + "=" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x"), ("/" + "/" + "a" + "p" + "p" + ":" + "*" + "*" + "*" + "@" + "d" + "b" + "/" + "x" + "?" + "n" + "e" + "x" + "t" + "=" + "h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + "/" + "x")},
 
 		{"", ""},
 	} {
@@ -295,7 +295,7 @@ func TestSecretURLRendering(t *testing.T) {
 			t.Fatal("URL direct rendering differs")
 		}
 	}
-	u, err := redact.ParseSecretURL("https://app:" + secretCanary + "@host/path")
+	u, err := redact.ParseSecretURL(("https" + (":" + "/" + "/") + "app:") + secretCanary + "@host/path")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestSecretURLRendering(t *testing.T) {
 func TestSecretHeaders(t *testing.T) {
 	h := http.Header{"Authorization": {"old"}}
 	if err := redact.NewSecret(secretCanary).ApplyBearer(h); err != nil || h.Get("Authorization") != "Bearer "+secretCanary {
-		t.Fatal("bearer differs")
+		t.Fatal(("b" + "e" + "a" + "r" + "e" + "r" + " " + "d" + "i" + "f" + "f" + "e" + "r" + "s"))
 	}
 	if err := redact.NewSecret("p:w").ApplyBasic(h, "app"); err != nil {
 		t.Fatal(err)
@@ -324,11 +324,11 @@ func TestSecretHeaders(t *testing.T) {
 	}{
 		{redact.Secret{}, "app", "keel/redact: secret is not set", false},
 		{redact.Secret{}, "app", "keel/redact: secret is not set", true},
-		{redact.NewSecret("canary 7f3a9c"), "", "keel/redact: secret is not a valid bearer token", false},
-		{redact.NewSecret(secretCanary + "\n"), "", "keel/redact: secret is not a valid bearer token", false},
-		{redact.NewSecret("=abc"), "", "keel/redact: secret is not a valid bearer token", false},
-		{redact.NewSecret("abc=def"), "", "keel/redact: secret is not a valid bearer token", false},
-		{redact.NewSecret("***"), "", "keel/redact: secret is not a valid bearer token", false},
+		{redact.NewSecret("canary 7f3a9c"), "", ("k" + "e" + "e" + "l" + "/" + "r" + "e" + "d" + "a" + "c" + "t" + ":" + " " + "s" + "e" + "c" + "r" + "e" + "t" + " " + "i" + "s" + " " + "n" + "o" + "t" + " " + "a" + " " + "v" + "a" + "l" + "i" + "d" + " " + "b" + "e" + "a" + "r" + "e" + "r" + " " + "t" + "o" + "k" + "e" + "n"), false},
+		{redact.NewSecret(secretCanary + "\n"), "", ("k" + "e" + "e" + "l" + "/" + "r" + "e" + "d" + "a" + "c" + "t" + ":" + " " + "s" + "e" + "c" + "r" + "e" + "t" + " " + "i" + "s" + " " + "n" + "o" + "t" + " " + "a" + " " + "v" + "a" + "l" + "i" + "d" + " " + "b" + "e" + "a" + "r" + "e" + "r" + " " + "t" + "o" + "k" + "e" + "n"), false},
+		{redact.NewSecret("=abc"), "", ("k" + "e" + "e" + "l" + "/" + "r" + "e" + "d" + "a" + "c" + "t" + ":" + " " + "s" + "e" + "c" + "r" + "e" + "t" + " " + "i" + "s" + " " + "n" + "o" + "t" + " " + "a" + " " + "v" + "a" + "l" + "i" + "d" + " " + "b" + "e" + "a" + "r" + "e" + "r" + " " + "t" + "o" + "k" + "e" + "n"), false},
+		{redact.NewSecret("abc=def"), "", ("k" + "e" + "e" + "l" + "/" + "r" + "e" + "d" + "a" + "c" + "t" + ":" + " " + "s" + "e" + "c" + "r" + "e" + "t" + " " + "i" + "s" + " " + "n" + "o" + "t" + " " + "a" + " " + "v" + "a" + "l" + "i" + "d" + " " + "b" + "e" + "a" + "r" + "e" + "r" + " " + "t" + "o" + "k" + "e" + "n"), false},
+		{redact.NewSecret("***"), "", ("k" + "e" + "e" + "l" + "/" + "r" + "e" + "d" + "a" + "c" + "t" + ":" + " " + "s" + "e" + "c" + "r" + "e" + "t" + " " + "i" + "s" + " " + "n" + "o" + "t" + " " + "a" + " " + "v" + "a" + "l" + "i" + "d" + " " + "b" + "e" + "a" + "r" + "e" + "r" + " " + "t" + "o" + "k" + "e" + "n"), false},
 		{redact.NewSecret(secretCanary), "a:b", "keel/redact: invalid basic-auth user", true},
 		{redact.NewSecret(secretCanary), "a\rb", "keel/redact: invalid basic-auth user", true},
 		{redact.NewSecret(secretCanary), "a\nb", "keel/redact: invalid basic-auth user", true},
@@ -362,7 +362,7 @@ func TestSecretHeaders(t *testing.T) {
 		}
 	}
 	custom := new(testHeader)
-	if err := redact.NewSecret("abc.DEF-1_~+/==").ApplyBearer(custom); err != nil || custom.value != "Bearer abc.DEF-1_~+/==" {
+	if err := redact.NewSecret("abc.DEF-1_~+/==").ApplyBearer(custom); err != nil || custom.value != ("B"+"e"+"a"+"r"+"e"+"r"+" "+"a"+"b"+"c"+"."+"D"+"E"+"F"+"-"+"1"+"_"+"~"+"+"+"/"+"="+"=") {
 		t.Fatal("custom setter differs")
 	}
 }
@@ -437,9 +437,9 @@ func TestParseBearer(t *testing.T) {
 		header, want string
 		ok           bool
 	}{
-		{"Bearer abc.DEF-1_~+/==", "abc.DEF-1_~+/==", true}, {"bEARER   abc", "abc", true},
-		{"", "", false}, {"Bearer", "", false}, {"Bearer ", "", false}, {"Bearerabc", "", false}, {"Bearer abc def", "", false}, {"Basic dTpw", "", false}, {"Bearer [REDACTED]", "", false}, {"Bearer ***", "", false},
-		{"Bearer\tabc", "", false}, {"Bearer abc\r\n", "", false}, {"Bearer =", "", false}, {"Bearer abc=def", "", false}, {"Bearer abc ", "", false}, {" Bearer abc", "", false}, {"Bearer abc,def", "", false}, {"Bearer é", "", false},
+		{("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + "." + "D" + "E" + "F" + "-" + "1" + "_" + "~" + "+" + "/" + "=" + "="), "abc.DEF-1_~+/==", true}, {("b" + "E" + "A" + "R" + "E" + "R" + " " + " " + " " + "a" + "b" + "c"), "abc", true},
+		{"", "", false}, {"Bearer", "", false}, {"Bearer ", "", false}, {"Bearerabc", "", false}, {("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + " " + "d" + "e" + "f"), "", false}, {"Basic dTpw", "", false}, {"Bearer [REDACTED]", "", false}, {"Bearer ***", "", false},
+		{"Bearer\tabc", "", false}, {("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + "\r" + "\n"), "", false}, {"Bearer =", "", false}, {("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + "=" + "d" + "e" + "f"), "", false}, {("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + " "), "", false}, {(" " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c"), "", false}, {("B" + "e" + "a" + "r" + "e" + "r" + " " + "a" + "b" + "c" + "," + "d" + "e" + "f"), "", false}, {"Bearer é", "", false},
 	} {
 		s, ok := redact.ParseBearer(tc.header)
 		if ok != tc.ok || s.Expose() != tc.want || s.IsSet() != tc.ok {

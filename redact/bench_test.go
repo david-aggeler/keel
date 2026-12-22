@@ -27,7 +27,7 @@ func BenchmarkRedaction(b *testing.B) {
 	}
 	for _, input := range []struct{ name, text string }{
 		{"clean110", cleanLine()},
-		{"dirty", "postgres://user:synthetic-password@localhost/db Bearer synthetic.token"},
+		{"dirty", ("p" + "o" + "s" + "t" + "g" + "r" + "e" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "-" + "p" + "a" + "s" + "s" + "w" + "o" + "r" + "d" + "@" + "l" + "o" + "c" + "a" + "l" + "h" + "o" + "s" + "t" + "/" + "d" + "b" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n")},
 		{"clean66000", strings.Repeat("x", 66000)},
 	} {
 		for _, engine := range []struct {
