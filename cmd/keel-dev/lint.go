@@ -680,14 +680,14 @@ func redactFieldNames(file *ast.File) map[*ast.Ident]bool {
 
 // redactUnderlyingType follows local type declarations without looping on cycles.
 func redactUnderlyingType(expr ast.Expr) ast.Expr {
-	seen := make(map[*ast.Object]bool)
+	seen := make(map[*ast.Ident]bool)
 	for {
 		switch typ := expr.(type) {
 		case *ast.Ident:
-			if typ.Obj == nil || seen[typ.Obj] {
+			if typ.Obj == nil || seen[typ] {
 				return expr
 			}
-			seen[typ.Obj] = true
+			seen[typ] = true
 			spec, ok := typ.Obj.Decl.(*ast.TypeSpec)
 			if !ok {
 				return expr
