@@ -2,9 +2,17 @@
 # Install Go to $HOME/go (this host's GOROOT) and let ~/.profile own PATH.
 #
 # Idempotent: if $HOME/go already matches $GO_VERSION the script exits early.
-# If the installed version differs (older or newer), $HOME/go is wiped and the
-# pinned version is installed in its place — there is only ever one Go per user
-# at $HOME/go.
+# If the installed version differs (older or newer), the pinned version replaces
+# it — there is only ever one Go per user at $HOME/go.
+#
+# Staged swap: the archive is extracted into a staging directory under $HOME
+# (same filesystem as $HOME/go) and validated (VERSION and `go version` must
+# both report go$GO_VERSION). Only then is the prior $HOME/go renamed to a
+# backup and the staged tree renamed into place; if that rename fails, the
+# backup is renamed back. A failed extract, validate or swap step exits
+# non-zero, names the step, and leaves $HOME/go as it was before the run (or
+# absent, on a first install). The staging directory, and the backup on
+# success, are removed on every exit path.
 #
 # GOROOT is $HOME/go and GOPATH is separate at $HOME/.gopath (per the operator's
 # ~/.claude/CLAUDE.md convention), so no sudo is needed: everything written here
@@ -76,9 +84,8 @@ if ! command -v sha256sum >/dev/null 2>&1; then
 	exit 1
 fi
 
-# The archive must live outside $HOME/go: the replace below deletes that tree
-# before tar reads the archive. Compare physical paths so a symlinked TMPDIR
-# cannot hide the overlap.
+# The archive must live outside $HOME/go: the swap below moves that tree away.
+# Compare physical paths so a symlinked TMPDIR cannot hide the overlap.
 # DHF-REQ: keel/requirement-221 (keel/ac-1046)
 # The path check cannot see bind mounts; the fd-based extract below is what
 # keeps the verified archive readable. This guard turns the plain overlap into
@@ -100,7 +107,16 @@ if [[ -d "${GOROOT_DIR}" ]]; then
 fi
 
 ARCHIVE=""
-trap '[[ -z "${ARCHIVE}" ]] || rm -f -- "${ARCHIVE}"' EXIT
+STAGE=""
+KEEP_STAGE=""
+cleanup() {
+	[[ -z "${ARCHIVE}" ]] || rm -f -- "${ARCHIVE}"
+	if [[ -n "${STAGE}" && -z "${KEEP_STAGE}" ]]; then
+		chmod -R u+w "${STAGE}" 2>/dev/null || true
+		rm -rf -- "${STAGE}"
+	fi
+}
+trap cleanup EXIT
 ARCHIVE="$(mktemp "${TMP_REAL}/${TARBALL}.XXXXXX")"
 
 echo "Downloading ${TARBALL}..."
@@ -127,15 +143,66 @@ if [[ "$ACTUAL_SHA256" != "$GO_SHA256" ]]; then
 fi
 echo "SHA-256 verified for ${TARBALL}: ${ACTUAL_SHA256}"
 
-# Go's module cache writes files mode 0444 (read-only) by design. If a stray
-# GOPATH-default cache ever landed under $HOME/go, those bits make a plain
-# `rm -rf` fail — chmod the tree writable first so the replace is self-healing.
-if [[ -d "${GOROOT_DIR}" ]]; then
-	chmod -R u+w "${GOROOT_DIR}" 2>/dev/null || true
+# Stage on the same filesystem as $HOME/go so the swap is two renames.
+# DHF-REQ: keel/requirement-222
+if ! STAGE="$(mktemp -d "${INSTALL_DIR}/.go-install.XXXXXX")"; then
+	STAGE=""
+	echo "install_go.sh: stage step failed: cannot create a staging directory under ${INSTALL_DIR}; ${GOROOT_DIR} unchanged" >&2
+	exit 1
 fi
-rm -rf "${GOROOT_DIR}"
-tar -C "${INSTALL_DIR}" -xzf - <&4
+STAGED_ROOT="${STAGE}/go"
+BACKUP_DIR="${STAGE}/go.prior"
+
+if ! tar -C "${STAGE}" -xzf - <&4; then
+	echo "install_go.sh: extract step failed: ${TARBALL} did not extract into ${STAGE}; ${GOROOT_DIR} unchanged" >&2
+	exit 1
+fi
 exec 4<&-
+
+# Validate the staged tree against the pin before $HOME/go changes.
+STAGED_VERSION=""
+if [[ -r "${STAGED_ROOT}/VERSION" ]]; then
+	STAGED_VERSION="$(head -n1 "${STAGED_ROOT}/VERSION")"
+fi
+if [[ "${STAGED_VERSION}" != "go${GO_VERSION}" ]]; then
+	echo "install_go.sh: validate step failed: staged VERSION is \"${STAGED_VERSION}\", expected \"go${GO_VERSION}\"; ${GOROOT_DIR} unchanged" >&2
+	exit 1
+fi
+STAGED_RC=0
+STAGED_OUT="$(GOTOOLCHAIN=local "${STAGED_ROOT}/bin/go" version 2>&1)" || STAGED_RC=$?
+read -r _ _ STAGED_REPORTED _ <<<"${STAGED_OUT}" || true
+if [[ "${STAGED_RC}" -ne 0 || "${STAGED_REPORTED:-}" != "go${GO_VERSION}" ]]; then
+	echo "install_go.sh: validate step failed: staged \`go version\` exited ${STAGED_RC} and reported \"${STAGED_OUT}\", expected \"go${GO_VERSION}\"; ${GOROOT_DIR} unchanged" >&2
+	exit 1
+fi
+
+# Swap: prior GOROOT to the backup, staged tree into place, backup back on
+# failure. Go's module cache writes files mode 0444 (read-only) by design; if a
+# stray GOPATH-default cache ever landed under $HOME/go, chmod the tree
+# writable first so removing the backup is self-healing.
+# DHF-REQ: keel/requirement-222
+if [[ -e "${GOROOT_DIR}" || -L "${GOROOT_DIR}" ]]; then
+	if [[ -d "${GOROOT_DIR}" ]]; then
+		chmod -R u+w "${GOROOT_DIR}" 2>/dev/null || true
+	fi
+	if ! mv -T -- "${GOROOT_DIR}" "${BACKUP_DIR}"; then
+		echo "install_go.sh: swap step failed: cannot move ${GOROOT_DIR} to ${BACKUP_DIR}; ${GOROOT_DIR} unchanged" >&2
+		exit 1
+	fi
+fi
+if ! mv -T -- "${STAGED_ROOT}" "${GOROOT_DIR}"; then
+	if [[ -e "${BACKUP_DIR}" || -L "${BACKUP_DIR}" ]]; then
+		if ! mv -T -- "${BACKUP_DIR}" "${GOROOT_DIR}"; then
+			KEEP_STAGE=1
+			echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}, and cannot restore the prior GOROOT; it is kept at ${BACKUP_DIR}" >&2
+			exit 1
+		fi
+		echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}; prior GOROOT restored" >&2
+	else
+		echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}; no prior GOROOT existed" >&2
+	fi
+	exit 1
+fi
 
 # Prune any auto-downloaded toolchains from previous installs so GOTOOLCHAIN=auto
 # falls back to the newly installed binary first. GOPATH here is $HOME/.gopath

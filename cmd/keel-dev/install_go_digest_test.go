@@ -19,7 +19,7 @@ import (
 // installGoTools are the external commands scripts/install_go.sh runs. Tests
 // expose them on PATH as symlinks next to the stub curl, so no real curl and no
 // network is ever reachable.
-var installGoTools = []string{"chmod", "gzip", "head", "mktemp", "rm", "sed", "sha256sum", "tar"}
+var installGoTools = []string{"chmod", "gzip", "head", "mktemp", "mv", "rm", "sed", "sha256sum", "tar"}
 
 const installGoStubCurl = `#!/bin/bash
 set -eu
