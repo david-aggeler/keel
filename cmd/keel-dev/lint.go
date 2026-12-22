@@ -311,7 +311,7 @@ var rawFmtFuncs = map[string]bool{
 // it, so a binary added later is covered without joining a list (keel/ac-698).
 const binariesDir = "cmd"
 
-var rawFmtDirs = []string{binariesDir, "log", "exec", "redact"}
+var rawFmtDirs = []string{binariesDir, "log", "exec"}
 
 // rawFmtAllowlist names the only (module-relative file, function) pairs
 // permitted a fmt print: keel-dev's run, whose pre-logger usage refusal is
@@ -612,18 +612,33 @@ func hasAnyPathPrefix(file string, prefixes ...string) bool {
 func scanRedactNoLogging(root string, files []string) ([]string, error) {
 	var violations []string
 	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
+		bindings := redactImportBindings(file)
 		ast.Inspect(file, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
+			var expr ast.Expr
+			switch node := n.(type) {
+			case *ast.CallExpr:
+				expr = node.Fun
+			case *ast.SelectorExpr:
+				pkg, name := redactImportedName(node, bindings)
+				if pkg == "os" && (name == "Stdout" || name == "Stderr") {
+					expr = node
+				}
+			case *ast.Ident:
+				pkg, name := redactImportedName(node, bindings)
+				if pkg == "os" && (name == "Stdout" || name == "Stderr") {
+					expr = node
+				}
+			}
+			if expr == nil {
 				return true
 			}
-			pkg, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
+			pkg, name := redactImportedName(expr, bindings)
+			banned := pkg == "os" && (name == "Stdout" || name == "Stderr")
+			if pkg == "fmt" {
+				banned = rawFmtFuncs[name]
 			}
-			banned := pkg.Name == "os" && (sel.Sel.Name == "Stdout" || sel.Sel.Name == "Stderr")
-			if pkg.Name == "slog" {
-				switch sel.Sel.Name {
+			if pkg == "log/slog" {
+				switch name {
 				case "New", "NewTextHandler", "NewJSONHandler", "Default", "SetDefault",
 					"Info", "Warn", "Error", "Debug", "Log", "LogAttrs",
 					"InfoContext", "WarnContext", "ErrorContext", "DebugContext":
@@ -631,10 +646,65 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 				}
 			}
 			if banned {
-				violations = append(violations, fmt.Sprintf("  redact-no-logging: %s:%d references %s.%s — report through return values and errors", path, fset.Position(sel.Pos()).Line, pkg.Name, sel.Sel.Name))
+				violations = append(violations, fmt.Sprintf("  redact-no-logging: %s:%d references %s.%s — report through return values and errors", path, fset.Position(expr.Pos()).Line, pkg, name))
 			}
 			return true
 		})
 	})
 	return violations, err
+}
+
+// redactImportBindings maps file-local import names to their package paths.
+// Dot imports are recorded by exported name, limited to the policy's packages.
+func redactImportBindings(file *ast.File) map[string]string {
+	bindings := make(map[string]string)
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || (path != "fmt" && path != "os" && path != "log/slog") {
+			continue
+		}
+		name := filepath.Base(path)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "." {
+			var names []string
+			switch path {
+			case "fmt":
+				for name := range rawFmtFuncs {
+					names = append(names, name)
+				}
+			case "os":
+				names = []string{"Stdout", "Stderr"}
+			case "log/slog":
+				names = []string{"New", "NewTextHandler", "NewJSONHandler", "Default", "SetDefault",
+					"Info", "Warn", "Error", "Debug", "Log", "LogAttrs",
+					"InfoContext", "WarnContext", "ErrorContext", "DebugContext"}
+			}
+			for _, name := range names {
+				bindings["."+name] = path
+			}
+		} else if name != "_" {
+			bindings[name] = path
+		}
+	}
+	return bindings
+}
+
+// Parser object resolution distinguishes lexical declarations from imports:
+// local and package declarations have Obj set; imported identifiers do not.
+func redactImportedName(expr ast.Expr, bindings map[string]string) (string, string) {
+	switch expr := expr.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := expr.X.(*ast.Ident); ok && id.Obj == nil {
+			return bindings[id.Name], expr.Sel.Name
+		}
+	case *ast.Ident:
+		if expr.Obj == nil {
+			return bindings["."+expr.Name], expr.Name
+		}
+	case *ast.ParenExpr:
+		return redactImportedName(expr.X, bindings)
+	}
+	return "", ""
 }

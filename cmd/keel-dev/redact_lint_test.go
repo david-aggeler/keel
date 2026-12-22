@@ -29,7 +29,7 @@ func TestLintRedactNoLogging(t *testing.T) {
 				if strings.HasPrefix(form, "os.") {
 					expr = "_ = " + form
 				}
-				writeFile(t, pkg, "bad.go", "package fixture\nfunc x() {\n"+expr+"\n}\n")
+				writeFile(t, pkg, "bad.go", "package fixture; import (\"fmt\"; \"os\"; \"log/slog\")\nfunc x() {\n"+expr+"\n}\n")
 				err := runLint(dir, lintFixtureFiles(t, dir))
 				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%s/bad.go:3", sub)) {
 					t.Fatalf("%s must fail with file and line, got %v", form, err)
@@ -56,5 +56,46 @@ func TestLintRedactAllowsValuesAndTestFiles(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "other"), "output.go", "package fixture\nfunc x() { slog.New(); _ = os.Stdout }\n")
 	if err := runLint(dir, lintFixtureFiles(t, dir)); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// DHF-TEST: keel/requirement-15 keel/ac-1038
+func TestLintRedactImportBindings(t *testing.T) {
+	for _, tc := range []struct {
+		name, imports, body string
+		want                bool
+	}{
+		{"fmt alias", "output \"fmt\"", "output.Println()", true},
+		{"os alias", "operating \"os\"", "_ = operating.Stdout", true},
+		{"slog alias", "logging \"log/slog\"", "logging.Info(\"secret\")", true},
+		{"fmt dot", ". \"fmt\"", "Println()", true},
+		{"os dot", ". \"os\"", "_ = Stderr", true},
+		{"slog dot", ". \"log/slog\"", "Info(\"secret\")", true},
+		{"local slog", "", "slog := struct{ Error func() }{func(){}}; slog.Error()", false},
+		{"local os", "", "os := struct{ Stdout int }{}; _ = os.Stdout", false},
+		{"shadow alias", "logging \"log/slog\"", "logging := struct{ Info func() }{func(){}}; logging.Info()", false},
+		{"shadow dot", ". \"log/slog\"", "Info := func(){}; Info()", false},
+		{"value alias", "logging \"log/slog\"", "_ = logging.IntValue(1)", false},
+		{"value dot", ". \"log/slog\"", "_ = IntValue(1)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pkg := filepath.Join(dir, "redact", "nested")
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			imports := ""
+			if tc.imports != "" {
+				imports = "import " + tc.imports + "\n"
+			}
+			writeFile(t, pkg, "binding.go", "package fixture\n"+imports+"func x(){\n"+tc.body+"\n}\n")
+			err := runLint(dir, lintFixtureFiles(t, dir))
+			if (err != nil) != tc.want {
+				t.Fatalf("want violation %v, got %v", tc.want, err)
+			}
+			if tc.want && !strings.Contains(err.Error(), "binding.go:4") {
+				t.Fatalf("missing location: %v", err)
+			}
+		})
 	}
 }
