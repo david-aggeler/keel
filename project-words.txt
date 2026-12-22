@@ -131,6 +131,7 @@ pathspecs
 pathtool
 pipx
 pnpm
+PPID
 Prereq
 prereq
 presencetool
