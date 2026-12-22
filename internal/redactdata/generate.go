@@ -39,7 +39,10 @@ type Record struct {
 	Spans            []Span // message positions
 }
 
+type RegisteredValue struct{ Label, Value string }
+
 type Dataset struct {
+	Registered []RegisteredValue
 	Records    []Record
 	ChildLines []ChildLine
 }
@@ -71,6 +74,7 @@ func Generate(seed int64) (Dataset, error) {
 	}
 	secret := "canary" + random(24)
 	var data Dataset
+	data.Registered = append(data.Registered, RegisteredValue{"fixture", secret})
 	for _, shape := range report.Shapes {
 		message := strings.ReplaceAll(shape.Message, "<string>", "synthetic") + " " + secret
 		record := Record{Service: shape.Service, Message: message,
@@ -166,6 +170,7 @@ func Generate(seed int64) (Dataset, error) {
 	// which distinguish URL and JSON encodings. Base64 keeps only characters
 	// independent of bytes preceding or following the value.
 	encodedSecret := "p&s/\"<w> " + random(24)
+	data.Registered = append(data.Registered, RegisteredValue{"fixture", encodedSecret})
 	jsonBytes, _ := json.Marshal(encodedSecret)
 	var plainJSON bytes.Buffer
 	enc := json.NewEncoder(&plainJSON)
@@ -234,6 +239,7 @@ func Generate(seed int64) (Dataset, error) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		line := add("boundary/"+stream, prefix, "canary"+random(24), "\n", "[REDACTED:fixture]")
 		line.Stream = stream // Consumers schedule these two cases concurrently.
+		data.Registered = append(data.Registered, RegisteredValue{"fixture", line.Spans[0].Value})
 	}
 	add("boundary/existing_markers", "*** [REDACTED] [REDACTED:db] ", secret, "\n", "[REDACTED:fixture]")
 	return data, nil

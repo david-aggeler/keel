@@ -48,3 +48,19 @@ func TestGeneratedBase64HasCompleteEnvelope(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1007
+func TestGeneratedRegistrations(t *testing.T) {
+	d, err := Generate(356)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Registered) < 4 {
+		t.Fatal("missing labeled registrations for fixture, encoding, stdout and stderr")
+	}
+	for _, r := range d.Registered {
+		if r.Label == "" || r.Value == "" {
+			t.Fatal("empty registration")
+		}
+	}
+}
