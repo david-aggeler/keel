@@ -613,6 +613,7 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 	var violations []string
 	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
 		bindings := redactImportBindings(file)
+		fieldNames := redactFieldNames(file)
 		ast.Inspect(file, func(n ast.Node) bool {
 			var expr ast.Expr
 			switch node := n.(type) {
@@ -624,6 +625,9 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 					expr = node
 				}
 			case *ast.Ident:
+				if fieldNames[node] {
+					return true
+				}
 				pkg, name := redactImportedName(node, bindings)
 				if pkg == "os" && (name == "Stdout" || name == "Stderr") {
 					expr = node
@@ -652,6 +656,40 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 		})
 	})
 	return violations, err
+}
+
+// redactFieldNames identifies names that are members rather than expression
+// references. Map literal keys remain expressions and must still be scanned.
+func redactFieldNames(file *ast.File) map[*ast.Ident]bool {
+	names := make(map[*ast.Ident]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.SelectorExpr:
+			names[node.Sel] = true
+		case *ast.Field:
+			for _, name := range node.Names {
+				names[name] = true
+			}
+		case *ast.CompositeLit:
+			typ := node.Type
+			if id, ok := typ.(*ast.Ident); ok && id.Obj != nil {
+				if spec, ok := id.Obj.Decl.(*ast.TypeSpec); ok {
+					typ = spec.Type
+				}
+			}
+			if _, ok := typ.(*ast.StructType); ok {
+				for _, elt := range node.Elts {
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						if id, ok := kv.Key.(*ast.Ident); ok {
+							names[id] = true
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+	return names
 }
 
 // redactImportBindings maps file-local import names to their package paths.
