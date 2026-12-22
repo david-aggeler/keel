@@ -1,6 +1,8 @@
 package m
 
 import "github.com/david-aggeler/keel/redact"
+import procexec "github.com/david-aggeler/keel/exec"
+import logging "github.com/david-aggeler/keel/log"
 
 var s redact.Secret
 var u redact.SecretURL
@@ -23,3 +25,8 @@ func Uses() {
 	_ = s.ApplyBearer(nil)
 }
 func Close() {}
+
+func Trusted(e *procexec.Env, l *logging.Logger) {
+	e.SetSecretURL("URL", u)
+	_ = l.RegisterURL("url", u)
+}

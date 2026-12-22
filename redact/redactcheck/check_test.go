@@ -21,7 +21,15 @@ func TestUses(t *testing.T) {
 	if err == nil || strings.Count(string(out), "reads a raw secret with") != 7 {
 		t.Fatalf("want seven findings, err=%v: %s", err, out)
 	}
-	for _, want := range []string{"m.initial reads", "m.Uses reads", "Secret.Reader", "SecretURL.Expose"} {
+	for _, want := range []string{
+		"uses.go:9:15: example.test/m.initial reads a raw secret with Secret.Expose",
+		"uses.go:17:2: example.test/m.Uses reads a raw secret with Secret.Expose",
+		"uses.go:18:2: example.test/m.Uses reads a raw secret with SecretURL.Expose",
+		"uses.go:19:11: example.test/m.Uses reads a raw secret with Secret.Reader",
+		"uses.go:20:6: example.test/m.Uses reads a raw secret with Secret.Expose",
+		"uses.go:21:6: example.test/m.Uses reads a raw secret with Secret.Expose",
+		"uses.go:22:2: example.test/m.Uses reads a raw secret with Secret.Expose",
+	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("missing %q: %s", want, out)
 		}
