@@ -239,11 +239,6 @@ func TestDefaultRulesAgainstCommittedTemplates(t *testing.T) {
 		}
 		want.WriteString(input[pos:])
 		expected := want.String()
-		// The userinfo fixture also has a literal password; both secret spans
-		// have always been masked by the URL rules (requirement-177).
-		if line.Rule == "url_token_user" {
-			expected = strings.ReplaceAll(expected, ":pass@", ":***@")
-		}
 		if got := redact.Default().RedactString(input); got != expected {
 			t.Errorf("fixture %s: got %q, want %q", line.Name, got, expected)
 		}

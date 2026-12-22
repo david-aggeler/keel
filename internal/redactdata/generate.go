@@ -137,8 +137,12 @@ func Generate(seed int64) (Dataset, error) {
 		{"json_member", `{"password":"`, secret, "\"}\n", ""},
 		{"private_key", "", "-----BEGIN PRIVATE KEY-----\n" + random(64) + "\n-----END PRIVATE KEY-----", "\n", ""},
 	}
+	password := random(24)
 	var private string
 	for _, rule := range rules {
+		if rule.id == "url_token_user" {
+			rule.after = ":" + password + "@example.test\n"
+		}
 		marker := rule.marker
 		if marker == "" {
 			marker = "[REDACTED:" + rule.id + "]"
@@ -153,6 +157,10 @@ func Generate(seed int64) (Dataset, error) {
 		}
 		line := add("rule/"+rule.id, before, rule.value, rule.after, marker)
 		line.Rule = rule.id
+		if rule.id == "url_token_user" {
+			start := line.Spans[0].End + 1
+			line.Spans = append(line.Spans, Span{Start: start, End: start + len(password), Value: password, Marker: "***"})
+		}
 	}
 	// Encodings have one synthetic registered value, including characters
 	// which distinguish URL and JSON encodings. Base64 keeps only characters

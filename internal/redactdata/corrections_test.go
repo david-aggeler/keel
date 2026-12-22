@@ -17,3 +17,16 @@ func TestGeneratedLineLengthsExcludeNewline(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1007
+func TestGeneratedURLPasswordSpan(t *testing.T) {
+	d, err := Generate(356)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range d.ChildLines {
+		if line.Rule == "url_token_user" && len(line.Spans) != 2 {
+			t.Fatal("token user URL must plant both user and password spans")
+		}
+	}
+}
