@@ -66,7 +66,7 @@ type runLogLocator interface {
 	RunLogLine() int
 }
 
-// ciSteps is the canonical gate definition: gofmt, build, vet, lint, test.
+// ciSteps is the canonical gate definition: gofmt, build, vet, lint, test, race.
 // Developers and the release preflight both run this exact sequence via
 // `keel-dev ci`, so the gate lives in one place and never drifts between the
 // local and release paths. keel runs no GitHub Actions CI; the local gate is
@@ -181,6 +181,16 @@ func ciStepsFrom(in gateInputs) []step {
 	golangciLintStep := step{name: "golangci-lint", tool: "golangci-lint", program: "golangci-lint", args: append([]string{"run"}, goPackages...), stderr: reinterpretChildStderr(golangciLintStderrFilter())}
 	govulncheckStep := step{name: "govulncheck", tool: "govulncheck", program: "govulncheck", args: append([]string(nil), goPackages...), stderr: reinterpretChildStderr(govulncheckStderrFilter())}
 	deadcodeStep := step{name: "deadcode", tool: "deadcode", program: "deadcode", args: append([]string{"-test"}, goPackages...), advisory: true, stderr: reinterpretChildStderr(emptyChildStderrFilter())}
+	// The race stage refuses an empty package set before it launches go: an
+	// empty argv would make `go test -race` test the current directory only and
+	// report green over nothing.
+	// DHF-REQ: keel/requirement-223 (keel/ac-1057, keel/ac-1060)
+	raceStep := step{name: "race", program: "go", args: goTestRaceArgs(goPackages)}
+	if len(goPackages) == 0 {
+		raceStep = step{name: "race", fn: func(context.Context, *slog.Logger, string) error {
+			return errors.New("keel-dev: race stage: no git-tracked Go package to test")
+		}}
+	}
 	if goPackagesErr != nil {
 		packageErrorStep := func(name string) step {
 			return step{name: name, fn: func(context.Context, *slog.Logger, string) error { return goPackagesErr }}
@@ -190,6 +200,7 @@ func ciStepsFrom(in gateInputs) []step {
 		golangciLintStep = packageErrorStep("golangci-lint")
 		govulncheckStep = packageErrorStep("govulncheck")
 		deadcodeStep = packageErrorStep("deadcode")
+		raceStep = packageErrorStep("race")
 	}
 
 	steps := []step{
@@ -273,9 +284,14 @@ func ciStepsFrom(in gateInputs) []step {
 	// only when unused by main AND untested.
 	steps = append(steps, deadcodeStep)
 
-	// The coverage-floored test suite runs last: it is the most expensive step
-	// and the fast static checks should fail before it does.
+	// The coverage-floored test suite runs after the static checks: the fast
+	// checks should fail before it does.
 	steps = append(steps, step{name: "test", fn: runTestWithCoverage})
+
+	// The race detector runs last, over the same tracked package set as test. It
+	// is the slowest stage, and a plain test failure should report before it.
+	// DHF-REQ: keel/requirement-223 (keel/ac-1056, keel/ac-1057, keel/ac-1058, keel/ac-1059, keel/ac-1060)
+	steps = append(steps, raceStep)
 
 	resolver := newToolResolver(in.pins)
 	attachToolResolver(steps, resolver)
