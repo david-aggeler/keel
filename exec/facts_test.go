@@ -10,6 +10,8 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,7 +29,7 @@ func TestRunFacts(t *testing.T) {
 	if !reflect.DeepEqual(r.Facts(), want) {
 		t.Fatalf("facts = %#v, want %#v", r.Facts(), want)
 	}
-	f, ok := procexec.FactsOf(err)
+	f, ok := procexec.FactsOf(fmt.Errorf("outer: %w", err))
 	if !ok || !reflect.DeepEqual(f, want) {
 		t.Fatalf("error facts = %#v, %v", f, ok)
 	}
@@ -77,7 +79,11 @@ func (factsFailWriter) Write(p []byte) (int, error) { return 0, io.ErrClosedPipe
 
 // DHF-TEST: keel/requirement-218, keel/ac-1019
 func TestFactsPublicError(t *testing.T) {
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "printf outputCanary; printf outputCanary >&2; exit 3", "argumentCanary"}, Env: []string{"FACTS_CANARY=environmentCanary"}, Stdout: io.Discard, Stderr: io.Discard})
+	dir := filepath.Join(t.TempDir(), "directoryCanary")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Dir: dir, Program: "sh", Args: []string{"-c", "printf outputCanary; printf outputCanary >&2; exit 3", "argumentCanary"}, Env: []string{"FACTS_CANARY=environmentCanary"}, Stdout: io.Discard, Stderr: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +92,7 @@ func TestFactsPublicError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"outputCanary", "argumentCanary", "environmentCanary", "REDACTED"} {
+	for _, secret := range []string{"outputCanary", "argumentCanary", "environmentCanary", "directoryCanary", "REDACTED"} {
 		if strings.Contains(string(b), secret) {
 			t.Fatalf("leaked %s: %s", secret, b)
 		}
@@ -95,7 +101,15 @@ func TestFactsPublicError(t *testing.T) {
 	if err := json.Unmarshal(b, &decoded); err != nil {
 		t.Fatal(err)
 	}
-	if len(decoded.Public) != 5 || decoded.Public["exit_code"] != float64(3) {
+	wantJSON, err := json.Marshal(r.Facts())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want map[string]any
+	if err := json.Unmarshal(wantJSON, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded.Public, want) {
 		t.Fatalf("public = %s", b)
 	}
 }
