@@ -4,6 +4,7 @@ import (
 	"context"
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/codex"
+	"github.com/david-aggeler/keel/redact"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -60,6 +61,28 @@ func TestAdapterEnvironmentBoundary(t *testing.T) {
 					}
 				}
 			}
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-211, keel/ac-995
+func TestAdapterSecretErrors(t *testing.T) {
+	const canary = "canary-7f3a9c"
+	for _, adapter := range []string{"claude", "codex"} {
+		dir := t.TempDir()
+		stub := filepath.Join(dir, "stub")
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		env := procexec.NewEnv().SetSecret("DB_PW", redact.NewSecret(canary))
+		var err error
+		if adapter == "claude" {
+			_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env})
+		} else {
+			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env})
+		}
+		if err == nil || strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), "[REDACTED:DB_PW]") {
+			t.Fatalf("%s secret error: %v", adapter, err)
 		}
 	}
 }

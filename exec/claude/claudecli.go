@@ -256,11 +256,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	runErr = budget.Verdict(runErr)
 	if errors.Is(runErr, procexec.ErrOutputLimitExceeded) {
 		return nil, fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s",
-			bin, runErr, bytes.TrimSpace(stderr.Bytes()))
+			bin, runErr, proc.RedactString(string(bytes.TrimSpace(stderr.Bytes()))))
 	}
 
 	if err := scanErr; err != nil {
-		return nil, fmt.Errorf("keel/exec/claude: read stdout: %w — stderr: %s", err, bytes.TrimSpace(stderr.Bytes()))
+		return nil, fmt.Errorf("keel/exec/claude: read stdout: %w — stderr: %s", err, proc.RedactString(string(bytes.TrimSpace(stderr.Bytes()))))
 	}
 
 	limit := stdout.Limit()
@@ -272,7 +272,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 			// exactly the shape a quota-exhausted executor takes, so the
 			// attribution has to reach this branch too — not only the outcome
 			// contract below.
-			return nil, attributeQuota(fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s", bin, runErr, bytes.TrimSpace(stderr.Bytes())), limit)
+			return nil, attributeQuota(fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s", bin, runErr, proc.RedactString(string(bytes.TrimSpace(stderr.Bytes())))), limit)
 		}
 		return nil, fmt.Errorf("keel/exec/claude: empty stdout from %s", bin)
 	}
@@ -302,7 +302,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// DHF-REQ: keel/requirement-134
 	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError, len(ev.PermissionDenials)); outcome.Failed {
 		return res, attributeQuota(fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
-			bin, outcome.Reason, bytes.TrimSpace(stderr.Bytes())), res.Limit)
+			bin, outcome.Reason, proc.RedactString(string(bytes.TrimSpace(stderr.Bytes())))), res.Limit)
 	}
 
 	// A wait error the exit code did not express (an I/O failure while reaping,
@@ -310,7 +310,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// contract. Reporting it keeps it from passing silently.
 	if runErr != nil {
 		return res, fmt.Errorf("keel/exec/claude: %s wait: %w — stderr: %s",
-			bin, runErr, bytes.TrimSpace(stderr.Bytes()))
+			bin, runErr, proc.RedactString(string(bytes.TrimSpace(stderr.Bytes()))))
 	}
 	return res, nil
 }

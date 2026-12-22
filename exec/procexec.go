@@ -245,7 +245,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
-	if hasLogger && (req.Env != nil || req.Stdin != nil) {
+	if req.Env != nil || req.Stdin != nil {
 		logger = environmentLogger(logger, req.Env, cmd.Env, req.Stdin)
 	}
 	workingDir := req.Dir
@@ -1139,3 +1139,7 @@ func (w *captureWriter) byteCount() int64 {
 	}
 	return w.count
 }
+
+// RedactString protects adapter records and error text with this run's current engine.
+// DHF-REQ: keel/requirement-211
+func (p *Process) RedactString(s string) string { return loggerRedactor(p.logger).RedactString(s) }
