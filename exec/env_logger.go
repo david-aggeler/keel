@@ -16,8 +16,10 @@ type runLogger struct {
 	processLogger
 	mu           sync.Mutex
 	base, engine *redact.Engine
-	add          func(*redact.Builder)
+	add          func(*redact.Builder, *redact.Engine)
 }
+
+var knownSecretMarker = regexp.MustCompile(`^\[REDACTED:[A-Za-z0-9._-]{1,64}\]$`)
 
 var envLabel = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
 
@@ -27,7 +29,7 @@ func (l *runLogger) Redactor() *redact.Engine {
 	base := loggerRedactor(l.processLogger)
 	if base != l.base {
 		b := base.Extend()
-		l.add(b)
+		l.add(b, base)
 		engine, err := b.Build()
 		if err == nil {
 			l.base, l.engine = base, engine
@@ -71,7 +73,14 @@ func (l *runLogger) ChildOutputLevel() slog.Leveler {
 func (l *runLogger) FailureTailLines() int { return resolveFailureTailLines(l.processLogger) }
 
 func environmentLogger(logger processLogger, env *Env, entries []string, stdin any) *runLogger {
-	add := func(b *redact.Builder) {
+	add := func(b *redact.Builder, base *redact.Engine) {
+		addSecret := func(label string, s redact.Secret) {
+			// A value already fully masked by the family keeps its existing label.
+			if knownSecretMarker.MatchString(base.RedactString(s.Expose())) {
+				return
+			}
+			b.AddSecret(label, s)
+		}
 		for _, entry := range entries {
 			n, v, _ := strings.Cut(entry, "=")
 			label := n
@@ -87,11 +96,11 @@ func environmentLogger(logger processLogger, env *Env, entries []string, stdin a
 			case specified.url != nil:
 				b.AddURL(label, *specified.url)
 			case specified.secret || !explicit && credentialkey.Sensitive(n):
-				b.AddSecret(label, redact.NewSecret(v))
+				addSecret(label, redact.NewSecret(v))
 			}
 		}
 		if r, ok := stdin.(interface{ RedactionSecret() redact.Secret }); ok {
-			b.AddSecret("stdin", r.RedactionSecret())
+			addSecret("stdin", r.RedactionSecret())
 		}
 	}
 	return &runLogger{processLogger: logger, add: add}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -914,6 +915,15 @@ func TestRun_TruncatedOverLongLineReturnsError(t *testing.T) {
 //
 // DHF-TEST: openbrain/requirement-181
 func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvExportsAssignmentsToChild$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "TMPDIR="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	tmpFile := filepath.Join(dir, "child-tmpdir.txt")
 	gotmpFile := filepath.Join(dir, "child-gotmpdir.txt")
@@ -927,7 +937,6 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 
 	// Seed an inherited TMPDIR the child would see WITHOUT Env, so the test
 	// proves Env overrides the inherited value, not merely that it is present.
-	t.Setenv("TMPDIR", filepath.Join(dir, "inherited-should-be-overridden"))
 
 	want := filepath.Join(dir, "provisioned")
 	_, err := Run(context.Background(), Request{

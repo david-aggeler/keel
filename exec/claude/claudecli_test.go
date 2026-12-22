@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -89,11 +90,18 @@ const fixtureResult = `{"type":"result","is_error":false,"result":"HELLO-WORLD-S
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvExportsAssignmentsToChild$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
-
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 
 	_, err := Run(context.Background(), Request{
 		Prompt: "x",
@@ -125,11 +133,18 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_NilEnvLeavesParentEnvironmentIntact$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
-
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 
 	_, err := Run(context.Background(), Request{
 		Prompt: "x",
@@ -156,11 +171,19 @@ func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvDoesNotMutateCallerEnvironment$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
 
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 	before := os.Environ()
 	if containsEnvKey(before, "KEEL_CLAUDE_TEST_FRESH") {
 		t.Fatal("test precondition failed: KEEL_CLAUDE_TEST_FRESH is already set in the caller")
