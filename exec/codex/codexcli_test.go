@@ -935,7 +935,7 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env:    []string{"TMPDIR=" + want, "GOTMPDIR=" + want},
+		Env:    procexec.NewEnv().SetEntries("TMPDIR="+want, "GOTMPDIR="+want),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)

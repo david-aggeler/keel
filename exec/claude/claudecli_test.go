@@ -99,11 +99,11 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env: []string{
+		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request-before",
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
 			"KEEL_CLAUDE_TEST_FRESH=fresh",
-		},
+		),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -170,10 +170,10 @@ func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env: []string{
+		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
 			"KEEL_CLAUDE_TEST_FRESH=fresh",
-		},
+		),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -190,7 +190,7 @@ func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-156
 func TestRequestEnvFieldShapeMatchesCodex(t *testing.T) {
-	envType := reflect.TypeOf([]string{})
+	envType := reflect.TypeOf((*procexec.Env)(nil))
 	for name, typ := range map[string]reflect.Type{
 		"claude.Request": reflect.TypeOf(Request{}),
 		"codex.Request":  reflect.TypeOf(codex.Request{}),

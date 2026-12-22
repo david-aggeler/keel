@@ -88,16 +88,10 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
-	// Env are additional "KEY=VALUE" environment assignments layered on top of
-	// the parent process environment for the codex child (and thus its own
-	// children, e.g. the merge-gate build). Later entries win over earlier ones
-	// and over the inherited value for the same key. Nil leaves the child with
-	// the unmodified parent environment. openbrain-client uses this to export a
-	// provisioned TMPDIR/GOTMPDIR so the CGO link does not OOM on a small /tmp
-	// (openbrain/requirement-181).
-	//
+	// Env is the complete child environment when non-nil. Nil gives only
+	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
-	Env []string
+	Env *procexec.Env
 	// OnEvent, if non-nil, is called once per decoded event in arrival order,
 	// before Run returns.
 	OnEvent func(Event)
@@ -125,6 +119,9 @@ type Request struct {
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7, openbrain/requirement-181, keel/requirement-2, keel/requirement-81
 func Run(ctx context.Context, req Request) (result *Result, runError error) {
+	if req.Env == nil {
+		req.Env = NewEnv()
+	}
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/codex: empty prompt")
 	}
@@ -167,7 +164,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// Layer caller-supplied assignments on top of the inherited environment;
 		// exec uses the last value for a duplicate key, so appending lets Env
 		// override an inherited TMPDIR (openbrain/requirement-181).
-		Env:    procexec.NewEnv().SetEntries(append(os.Environ(), req.Env...)...),
+		Env:    req.Env,
 		Stdin:  devNull,
 		Stdout: stdout,
 		Stderr: &retention.CaptureWriter{Budget: budget, Capture: stderr},
@@ -588,6 +585,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
+		Env:     versionEnv(),
 		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
@@ -599,4 +597,12 @@ func Version(ctx context.Context, bin string) (string, error) {
 		return "", fmt.Errorf("keel/exec/codex: %s --version: %w", bin, err)
 	}
 	return strings.TrimSpace(out.String()), nil
+}
+
+// NewEnv returns the base profile and the adapter configuration directory.
+// DHF-REQ: keel/requirement-156
+func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CODEX_HOME") }
+
+func versionEnv() *procexec.Env {
+	return NewEnv().Set("HTTP_PROXY", "").Set("HTTPS_PROXY", "").Set("NO_PROXY", "").Set("ALL_PROXY", "").Set("http_proxy", "").Set("https_proxy", "").Set("no_proxy", "").Set("all_proxy", "")
 }

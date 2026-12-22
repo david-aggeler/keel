@@ -276,11 +276,11 @@ func TestExecMemtestAdapters(t *testing.T) {
 		run  func(context.Context, []string) (bool, error)
 	}{
 		{"claude", func(ctx context.Context, env []string) (bool, error) {
-			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: env})
+			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 		{"codex", func(ctx context.Context, env []string) (bool, error) {
-			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: env})
+			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 	} {

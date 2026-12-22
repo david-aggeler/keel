@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,13 +56,10 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
-	// Env are additional "KEY=VALUE" environment assignments layered on top of
-	// the parent process environment for the claude child. Later entries win
-	// over earlier ones and over the inherited value for the same key. Nil
-	// leaves the child with the unmodified parent environment.
-	//
+	// Env is the complete child environment when non-nil. Nil gives only
+	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
-	Env []string
+	Env *procexec.Env
 	// Logger receives the shared process lifecycle and curated claude progress
 	// records. Nil produces no output at all: a library handed no sink stays
 	// silent rather than emitting outside the caller's formatter, file sinks,
@@ -178,6 +174,9 @@ type resultEvent struct {
 // DHF-REQ: keel/requirement-135, keel/requirement-134, keel/requirement-2, openbrain/requirement-615, keel/requirement-81
 // DHF-REQ: keel/requirement-156
 func Run(ctx context.Context, req Request) (result *Result, runError error) {
+	if req.Env == nil {
+		req.Env = NewEnv()
+	}
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/claude: empty prompt")
 	}
@@ -223,7 +222,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
-		Env:     procexec.NewEnv().SetEntries(append(os.Environ(), req.Env...)...),
+		Env:     req.Env,
 		Stdout:  stdout,
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
@@ -446,6 +445,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
+		Env:     versionEnv(),
 		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
@@ -642,4 +642,12 @@ func trimProgressDetail(s string) string {
 		return s
 	}
 	return s[:progressDetailLimit] + "..."
+}
+
+// NewEnv returns the base profile and the adapter configuration directory.
+// DHF-REQ: keel/requirement-156
+func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CLAUDE_CONFIG_DIR") }
+
+func versionEnv() *procexec.Env {
+	return NewEnv().Set("HTTP_PROXY", "").Set("HTTPS_PROXY", "").Set("NO_PROXY", "").Set("ALL_PROXY", "").Set("http_proxy", "").Set("https_proxy", "").Set("no_proxy", "").Set("all_proxy", "")
 }
