@@ -113,6 +113,7 @@ curl -fsSL "${DOWNLOAD_URL}" -o "${ARCHIVE}"
 # DHF-REQ: keel/requirement-221 (keel/ac-1040, keel/ac-1046)
 exec 3<"${ARCHIVE}" 4<"${ARCHIVE}"
 rm -f -- "${ARCHIVE}"
+ARCHIVE=""
 
 # Verify the completed download before $HOME/go or the toolchain cache changes.
 # Hash a stream: with a file operand GNU sha256sum escapes a path holding a

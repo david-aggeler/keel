@@ -38,9 +38,11 @@ if [[ "$url" != "$STUB_WANT_URL" ]]; then
   echo "stub curl: URL $url, want $STUB_WANT_URL" >&2
   exit 22
 fi
+# The script resolves TMPDIR physically (pwd -P); accept either form.
+tmp_real="$(CDPATH='' cd -P -- "$TMPDIR" && pwd -P)"
 case "$out" in
-  "$TMPDIR"/*) ;;
-  *) echo "stub curl: -o $out is not under TMPDIR $TMPDIR" >&2; exit 23 ;;
+  "$TMPDIR"/* | "$tmp_real"/*) ;;
+  *) echo "stub curl: -o $out is not under TMPDIR $TMPDIR ($tmp_real)" >&2; exit 23 ;;
 esac
 cp "$STUB_ARCHIVE" "$out"
 `
@@ -255,12 +257,18 @@ func (h *installGoHarness) run(script string) (stdout, stderr string, err error)
 		"STUB_ARCHIVE=" + h.archive,
 		"STUB_CURL_LOG=" + h.curlLog,
 		"STUB_WANT_URL=https://dl.google.com/go/" + h.tarball,
+		"STUB_CHMOD_MARKER=" + h.chmodMarker(),
 	}
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
 	err = cmd.Run()
 	return out.String(), errBuf.String(), err
+}
+
+// chmodMarker is the file the stub chmod touches each time it runs.
+func (h *installGoHarness) chmodMarker() string {
+	return filepath.Join(filepath.Dir(h.curlLog), "chmod.marker")
 }
 
 func (h *installGoHarness) curlCalls() int {
@@ -506,6 +514,7 @@ func TestInstallGoRefusesTmpdirInsideGoroot(t *testing.T) {
 // removes the archive after it was verified.
 const installGoStubChmod = `#!/bin/bash
 rm -f -- "$TMPDIR"/* "$TMPDIR"/.[!.]*
+: >>"$STUB_CHMOD_MARKER"
 exec %q "$@"
 `
 
@@ -530,6 +539,9 @@ func TestInstallGoExtractsVerifiedArchiveAfterUnlink(t *testing.T) {
 	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
 	if err != nil {
 		t.Fatalf("install_go.sh lost the verified archive: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	if _, err := os.Stat(h.chmodMarker()); err != nil {
+		t.Fatalf("stub chmod never ran, so the unlink path was not exercised: %v", err)
 	}
 	version, err := os.ReadFile(filepath.Join(h.home, "go", "VERSION"))
 	if err != nil {
@@ -571,4 +583,58 @@ func TestInstallGoRefusesInaccessibleTmpdir(t *testing.T) {
 			h.assertRefusedBeforeDownload()
 		})
 	}
+}
+
+// A TMPDIR reached through a symlink is valid: the script hands curl the
+// physical path, and a matching archive installs.
+// DHF-TEST: keel/requirement-221 (keel/ac-1040)
+func TestInstallGoInstallsUnderSymlinkedTmpdir(t *testing.T) {
+	h := newInstallGoHarness(t, "")
+	h.seedPriorGo("1.26.0")
+	link := filepath.Join(filepath.Dir(h.tmpDir), "tmp-link")
+	if err := os.Symlink(h.tmpDir, link); err != nil {
+		t.Fatal(err)
+	}
+	h.tmpDir = link
+	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+	if err != nil {
+		t.Fatalf("install_go.sh refused a matching archive under TMPDIR=%q: %v\nstdout:\n%s\nstderr:\n%s", h.tmpDir, err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "verified for "+h.tarball+": "+h.digest) {
+		t.Errorf("stdout does not state the verified digest %s:\n%s", h.digest, stdout)
+	}
+	if got := h.curlCalls(); got != 1 {
+		t.Errorf("curl calls = %d, want 1", got)
+	}
+	h.assertTmpEmpty()
+}
+
+// A $HOME/go that exists but cannot be entered refuses before the download,
+// with stderr naming the cause.
+// DHF-TEST: keel/requirement-221 (keel/ac-1046)
+func TestInstallGoRefusesInaccessibleGoroot(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions; mode 000 does not block cd")
+	}
+	h := newInstallGoHarness(t, "")
+	h.seedPriorGo("1.26.0")
+	goRoot := filepath.Join(h.home, "go")
+	before := h.snapshot()
+	if err := os.Chmod(goRoot, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(goRoot, 0o755) })
+	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+	if err == nil {
+		t.Fatalf("install_go.sh exited 0 with an inaccessible $HOME/go\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
+	}
+	if !strings.Contains(stderr, goRoot) || !strings.Contains(stderr, "not an accessible directory") {
+		t.Errorf("stderr does not name $HOME/go and the cause:\n%s", stderr)
+	}
+	if err := os.Chmod(goRoot, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	assertSnapshotEqual(t, before, h.snapshot())
+	h.assertRefusedBeforeDownload()
+	h.assertTmpEmpty()
 }
