@@ -195,7 +195,9 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	processResult, waitErr := proc.Wait()
 	res.ExitCode = processResult.ExitCode
 	res.Process = processResult
-	defer func() { runError = procexec.WithResult(runError, processResult) }()
+	defer func() {
+		runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), processResult)
+	}()
 	if n := len(res.Events); n > 0 {
 		res.Final = &res.Events[n-1]
 	}
@@ -213,16 +215,16 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	waitErr = budget.Verdict(waitErr)
 	if errors.Is(waitErr, procexec.ErrOutputLimitExceeded) {
 		return nil, fmt.Errorf("keel/exec/codex: %s: %w — stderr: %s",
-			bin, waitErr, proc.RedactString(strings.TrimSpace(stderr.String())))
+			bin, waitErr, strings.TrimSpace(stderr.String()))
 	}
 
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return res, fmt.Errorf("keel/exec/codex: %s: %w — stderr: %s",
-			bin, ctxErr, proc.RedactString(strings.TrimSpace(stderr.String())))
+			bin, ctxErr, strings.TrimSpace(stderr.String()))
 	}
 	if scanErr != nil {
 		return res, fmt.Errorf("keel/exec/codex: read stdout: %w — stderr: %s",
-			scanErr, proc.RedactString(strings.TrimSpace(stderr.String())))
+			scanErr, strings.TrimSpace(stderr.String()))
 	}
 	// The success-or-failure decision belongs to keel/exec, not here: this
 	// adapter only supplies codex's per-CLI facts and reports the verdict.
@@ -232,7 +234,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// DHF-REQ: keel/requirement-134
 	if outcome := procexec.DecideCLIOutcome(res.ExitCode, terminalEventFailed(res.Final), 0); outcome.Failed {
 		err := attributeQuota(fmt.Errorf("keel/exec/codex: %s %s — stderr: %s",
-			bin, outcome.Reason, proc.RedactString(strings.TrimSpace(stderr.String()))), res.Limit)
+			bin, outcome.Reason, strings.TrimSpace(stderr.String())), res.Limit)
 		if len(res.Events) == 0 {
 			return nil, err
 		}
@@ -244,7 +246,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// contract. Reporting it keeps it from passing silently.
 	if waitErr != nil {
 		err := fmt.Errorf("keel/exec/codex: %s wait: %w — stderr: %s",
-			bin, waitErr, proc.RedactString(strings.TrimSpace(stderr.String())))
+			bin, waitErr, strings.TrimSpace(stderr.String()))
 		if len(res.Events) == 0 {
 			return nil, err
 		}
