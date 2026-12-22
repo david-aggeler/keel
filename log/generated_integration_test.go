@@ -185,6 +185,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 			if err := console.Close(); err != nil {
 				t.Fatal(err)
 			}
+			verifyGeneratedLifecycle(t, d, modes, binary, consolePath, logger.JSONLLogPath(), logger.TextLogPath())
 			var values []string
 			for _, line := range d.ChildLines {
 				for _, span := range line.Spans {
@@ -216,17 +217,11 @@ func TestGeneratedRealSinks(t *testing.T) {
 					t.Fatal(err)
 				}
 				count := 0
-				childExpected := map[string]map[string]int{}
-				started := map[string]string{}
 				consoleExpected := map[string]int{}
 				for _, mode := range modes {
 					for key, count := range expectedChildData(t, d, mode) {
 						consoleExpected[key] += count
 					}
-				}
-				textBytes, err := os.ReadFile(logger.TextLogPath())
-				if err != nil {
-					t.Fatal(err)
 				}
 				seen := map[int]bool{}
 				events := map[string]int{}
@@ -254,71 +249,6 @@ func TestGeneratedRealSinks(t *testing.T) {
 							t.Fatal("unexpected console child data")
 						}
 						consoleExpected[key]--
-					}
-					if (event == "process_start" || event == "process_output" || event == "process_end") && jsonPath == logger.JSONLLogPath() {
-						var fields map[string]any
-						if err := json.Unmarshal(line, &fields); err != nil {
-							t.Fatal(err)
-						}
-						id, _ := fields["process_id"].(string)
-						if id == "" {
-							t.Fatal("missing process id")
-						}
-						if fields["service"] != "keel-dev" {
-							t.Fatal("changed lifecycle/child service")
-						}
-						switch event {
-						case "process_start":
-							command, _ := fields["command_line"].(string)
-							if fields["program"] != binary || !strings.Contains(command, "-test.run=^TestGeneratedChild$") {
-								t.Fatal("changed start command")
-							}
-							if _, exists := started[id]; exists {
-								t.Fatal("duplicate start")
-							}
-							// Process IDs are assigned in modes order; start precedes output.
-							mode := modes[len(started)]
-							started[id] = command
-							childExpected[id] = expectedChildData(t, d, mode)
-							if fields["msg"] != "process start" || fields["level"] != "INFO" {
-								t.Fatal("changed start fields")
-							}
-						case "process_output":
-							if fields["msg"] != "process output" || fields["level"] != "DEBUG" {
-								t.Fatal("changed child fields")
-							}
-							stream, _ := fields["stream"].(string)
-							data, _ := fields["data"].(string)
-							key := stream + "\x00" + data
-							if childExpected[id][key] == 0 {
-								t.Fatalf("unexpected child data for %s: %q", stream, data)
-							}
-							childExpected[id][key]--
-							suffix := " process_id=" + id
-							if truncated, ok := fields["truncated_bytes"]; ok {
-								suffix = fmt.Sprintf(" truncated_bytes=%v", truncated) + suffix
-							}
-							normalizedText := strings.Map(func(r rune) rune { return r }, string(textBytes))
-							if !strings.Contains(normalizedText, "event_type=process_output stream="+stream+" data="+data+suffix+"\n") {
-								t.Fatal("text child clean fields differ")
-							}
-						case "process_end":
-							if fields["command_line"] != started[id] || fields["program"] != binary || fields["exit_code"] != float64(0) || fields["msg"] != "process end" || fields["level"] != "INFO" {
-								t.Fatal("changed end fields")
-							}
-							if elapsed, ok := fields["elapsed_ms"].(float64); !ok || elapsed < 0 {
-								t.Fatal("invalid elapsed time")
-							}
-							if _, err := time.Parse(time.RFC3339Nano, fmt.Sprint(fields["started_at"])); err != nil {
-								t.Fatal(err)
-							}
-						}
-						// All scalar clean attributes also survive in the human file.
-						for _, key := range []string{"event_type", "stream", "program", "command_line", "working_dir", "process_id", "started_at", "exit_code", "elapsed_ms", "truncated_bytes"} {
-							if value, ok := fields[key]; ok && !bytes.Contains(textBytes, []byte(fmt.Sprintf("%s=%v", key, value))) {
-								t.Errorf("text missing clean %s field", key)
-							}
-						}
 					}
 					if _, ok := record["fixture_index"]; ok {
 						count++
@@ -374,13 +304,6 @@ func TestGeneratedRealSinks(t *testing.T) {
 					for key, count := range consoleExpected {
 						if count != 0 {
 							t.Errorf("missing console child %q count %d", key, count)
-						}
-					}
-				}
-				for _, pending := range childExpected {
-					for key, count := range pending {
-						if count != 0 {
-							t.Errorf("missing child data %q count %d", key, count)
 						}
 					}
 				}
@@ -644,6 +567,176 @@ func expectedChildData(t *testing.T, d redactdata.Dataset, mode string) map[stri
 			text = text[:span.Start] + span.Marker + text[span.End:]
 		}
 		add(line.Stream, text)
+	}
+	return want
+}
+
+// verifyGeneratedLifecycle derives required fields from requests and raw fixture
+// lengths. Runtime-assigned IDs and times are checked before comparing sinks.
+// DHF-TEST: keel/requirement-216 keel/ac-1008
+func verifyGeneratedLifecycle(t *testing.T, d redactdata.Dataset, modes []string, binary, consolePath, jsonPath, textPath string) {
+	t.Helper()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(textPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Each body belongs to exactly one record; consume it after matching.
+	bodies := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSuffix(string(text), "\n"), "\n") {
+		parts := strings.SplitN(line, "\t", 4)
+		if len(parts) == 4 {
+			bodies[parts[1]+"\x00"+strings.TrimSpace(parts[2])+"\x00"+parts[3]]++
+		}
+	}
+	for _, path := range []string{jsonPath, consolePath} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		starts := map[string]string{}
+		pending := map[string]map[string]int{}
+		for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte{'\n'}) {
+			var f map[string]any
+			if err := json.Unmarshal(line, &f); err != nil {
+				t.Fatal(err)
+			}
+			event, _ := f["event_type"].(string)
+			if event != "process_start" && event != "process_end" && event != "process_output" {
+				continue
+			}
+			id, _ := f["process_id"].(string)
+			if id == "" || f["service"] != "keel-dev" {
+				t.Fatal("missing lifecycle identity/service")
+			}
+			keys := []string{"event_type"}
+			want := map[string]any{"event_type": event}
+			level, message := "INFO", "process start"
+			switch event {
+			case "process_start", "process_end":
+				want["program"], want["command_line"], want["working_dir"] = binary, binary+` "-test.run=^TestGeneratedChild$"`, cwd
+				keys = append(keys, "program", "command_line", "working_dir", "process_id")
+				if event == "process_start" {
+					if _, ok := starts[id]; ok || len(starts) >= len(modes) {
+						t.Fatal("unexpected process start")
+					}
+					mode := modes[len(starts)]
+					starts[id] = mode
+					pending[id] = expectedChildTruncations(t, d, mode)
+				} else {
+					if _, ok := starts[id]; !ok {
+						t.Fatal("end without start")
+					}
+					message = "process end"
+					want["exit_code"] = float64(0)
+					started, err := time.Parse(time.RFC3339Nano, fmt.Sprint(f["started_at"]))
+					if err != nil || started.After(time.Now()) {
+						t.Fatal("invalid start time")
+					}
+					if elapsed, ok := f["elapsed_ms"].(float64); !ok || elapsed < 0 {
+						t.Fatal("invalid elapsed time")
+					}
+					keys = append(keys, "started_at", "exit_code", "elapsed_ms")
+				}
+			case "process_output":
+				level, message = "DEBUG", "process output"
+				stream, _ := f["stream"].(string)
+				data, _ := f["data"].(string)
+				truncated := 0
+				if n, ok := f["truncated_bytes"].(float64); ok {
+					truncated = int(n)
+					if n != float64(truncated) || truncated <= 0 {
+						t.Fatal("invalid truncation count")
+					}
+				}
+				key := fmt.Sprintf("%s\x00%s\x00%d", stream, data, truncated)
+				if pending[id][key] == 0 {
+					t.Fatalf("unexpected child fields stream=%s truncated=%d", stream, truncated)
+				}
+				pending[id][key]--
+				keys = append(keys, "stream", "data")
+				if truncated > 0 {
+					keys = append(keys, "truncated_bytes")
+				}
+				keys = append(keys, "process_id")
+			}
+			want["process_id"] = id
+			for key, value := range want {
+				if f[key] != value {
+					t.Fatalf("%s %s differs: got %v want %v", event, key, f[key], value)
+				}
+			}
+			if f["level"] != level || f["msg"] != message {
+				t.Fatal("changed lifecycle message/level")
+			}
+			if path == jsonPath {
+				body := level + "\x00keel-dev\x00" + message
+				for _, key := range keys {
+					body += fmt.Sprintf(" %s=%v", key, f[key])
+				}
+				// Human text preserves raw invalid UTF-8, whereas JSON replaces it.
+				body = strings.ToValidUTF8(body, "�")
+				normalized := map[string]int{}
+				for candidate, count := range bodies {
+					normalized[strings.ToValidUTF8(candidate, "�")] += count
+				}
+				if normalized[body] == 0 {
+					t.Fatalf("text record fields differ for %s", event)
+				}
+				for candidate := range bodies {
+					if strings.ToValidUTF8(candidate, "�") == body {
+						bodies[candidate]--
+						break
+					}
+				}
+			}
+		}
+		if len(starts) != len(modes) {
+			t.Fatal("missing lifecycle starts")
+		}
+		for _, counts := range pending {
+			for _, count := range counts {
+				if count != 0 {
+					t.Fatal("missing child field tuple")
+				}
+			}
+		}
+	}
+}
+
+// expectedChildTruncations combines the span oracle with independent raw byte
+// counts. Overlong lines report their complete original length, excluding LF.
+func expectedChildTruncations(t *testing.T, d redactdata.Dataset, mode string) map[string]int {
+	t.Helper()
+	want := map[string]int{}
+	for key, count := range expectedChildData(t, d, mode) {
+		want[key+"\x000"] = count
+	}
+	add := func(stream string, raw []byte) {
+		for _, line := range bytes.Split(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\n'}) {
+			if len(line) > 65536 {
+				key := stream + "\x00[REDACTED:overlong]"
+				want[key+"\x000"]--
+				want[fmt.Sprintf("%s\x00%d", key, len(line))]++
+			}
+		}
+	}
+	if mode == "emit" {
+		var raw bytes.Buffer
+		if err := redacttest.Emit(&raw, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
+			t.Fatal(err)
+		}
+		add("stdout", raw.Bytes())
+		add("stderr", raw.Bytes())
+	} else {
+		for i, line := range d.ChildLines {
+			if strconv.Itoa(i) == mode || mode == "dual" && (line.Name == "boundary/stdout" || line.Name == "boundary/stderr") {
+				add(line.Stream, bytes.Join(line.Writes, nil))
+			}
+		}
 	}
 	return want
 }
