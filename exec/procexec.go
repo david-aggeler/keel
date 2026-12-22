@@ -242,7 +242,8 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
-	if req.Env != nil || req.Stdin != nil {
+	_, secretStdin := req.Stdin.(interface{ RedactionSecret() redaction.Secret })
+	if req.Env != nil || secretStdin {
 		logger = environmentLogger(logger, req.Env, cmd.Env, req.Stdin)
 	}
 	workingDir := req.Dir
