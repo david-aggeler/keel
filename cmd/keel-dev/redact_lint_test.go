@@ -178,31 +178,40 @@ func TestLintRedactGenericFieldsAndMethods(t *testing.T) {
 
 // DHF-TEST: keel/requirement-15 keel/ac-1038
 func TestLintRedactModuleLocalTypes(t *testing.T) {
-	for _, tc := range []struct {
-		name, body string
-		want       bool
-	}{
-		{"struct keys", "_ = model.Fields{Stdout:1, Stderr:2}", false},
-		{"elided struct", "_ = []model.Fields{{Stdout:1}}", false},
-		{"map key", "_ = model.Streams{Stdout:1}", true},
-		{"field value", "_ = model.Holder{Stream:Stderr}", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
-			pkg := filepath.Join(dir, "redact", "model")
-			if err := os.MkdirAll(pkg, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, dir, "go.mod", "module example.test/fixture\n")
-			writeFile(t, pkg, "types.go", "package model\nimport \"os\"\ntype Fields struct{Stdout, Stderr int}; type Streams map[*os.File]int; type Holder struct{Stream *os.File}\n")
-			writeFile(t, filepath.Join(dir, "redact"), "use.go", "package fixture\nimport (. \"os\"; \"example.test/fixture/redact/model\")\nfunc x(){ _ = Stdin; "+tc.body+" }\n")
-			err := runLint(dir, lintFixtureFiles(t, dir))
-			if (err != nil) != tc.want {
-				t.Fatalf("want violation %v, got %v", tc.want, err)
-			}
-			if tc.want && !strings.Contains(err.Error(), "use.go:3") {
-				t.Fatalf("missing location: %v", err)
-			}
-		})
+	for _, location := range []string{".", "redact/model"} {
+		for _, tc := range []struct {
+			name, body string
+			want       bool
+		}{
+			{"struct keys", "_ = model.Fields{Stdout:1, Stderr:2}", false},
+			{"elided struct", "_ = []model.Fields{{Stdout:1}}", false},
+			{"map key", "_ = model.Streams{Stdout:1}", true},
+			{"field value", "_ = model.Holder{Stream:Stderr}", true},
+		} {
+			t.Run(location+"/"+tc.name, func(t *testing.T) {
+				dir := t.TempDir()
+				pkg := filepath.Join(dir, location)
+				if err := os.MkdirAll(pkg, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				writeFile(t, dir, "go.mod", "module example.test/fixture\n")
+				writeFile(t, pkg, "types.go", "package model\nimport \"os\"\ntype Fields struct{Stdout, Stderr int}; type Streams map[*os.File]int; type Holder struct{Stream *os.File}\n")
+				if err := os.MkdirAll(filepath.Join(dir, "redact"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				importPath := "example.test/fixture"
+				if location != "." {
+					importPath += "/" + location
+				}
+				writeFile(t, filepath.Join(dir, "redact"), "use.go", "package fixture\nimport (. \"os\"; \""+importPath+"\")\nfunc x(){ _ = Stdin; "+tc.body+" }\n")
+				err := runLint(dir, lintFixtureFiles(t, dir))
+				if (err != nil) != tc.want {
+					t.Fatalf("want violation %v, got %v", tc.want, err)
+				}
+				if tc.want && !strings.Contains(err.Error(), "use.go:3") {
+					t.Fatalf("missing location: %v", err)
+				}
+			})
+		}
 	}
 }

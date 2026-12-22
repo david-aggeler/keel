@@ -729,7 +729,7 @@ func redactSourceImporter(root string, files []string) types.Importer {
 	loading := make(map[string]bool)
 	var load redactImporterFunc
 	load = func(path string) (*types.Package, error) {
-		if module == "" || !strings.HasPrefix(path, module+"/") {
+		if module == "" || (path != module && !strings.HasPrefix(path, module+"/")) {
 			return fallback.Import(path)
 		}
 		if pkg := cache[path]; pkg != nil {
@@ -741,6 +741,9 @@ func redactSourceImporter(root string, files []string) types.Importer {
 		loading[path] = true
 		defer delete(loading, path)
 		dir := strings.TrimPrefix(path, module+"/")
+		if path == module {
+			dir = "."
+		}
 		var parsed []*ast.File
 		var fset *token.FileSet
 		var inputs []string
