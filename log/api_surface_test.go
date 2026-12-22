@@ -1,11 +1,14 @@
 package log_test
 
 import (
+	logging "github.com/david-aggeler/keel/log"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -181,4 +184,36 @@ func receiverName(expr ast.Expr) string {
 	default:
 		return ""
 	}
+}
+
+// DHF-TEST: keel/requirement-217
+// DHF-TEST: keel/ac-1014
+func TestOperationalErrorAPISurface(t *testing.T) {
+	typ := reflect.TypeFor[logging.OperationalError]()
+	var fields []string
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		if f.IsExported() {
+			fields = append(fields, f.Name)
+		}
+	}
+	want := []string{"Code", "CorrelationID", "Public", "Op", "Message", "Task", "LogFile", "StartLine", "ExitCode", "Hint", "Metadata"}
+	if !slices.Equal(fields, want) {
+		t.Fatalf("fields=%v", fields)
+	}
+	for _, name := range []string{"Format", "MarshalText", "MarshalJSON"} {
+		if _, ok := typ.MethodByName(name); !ok {
+			t.Errorf("missing value method %s", name)
+		}
+	}
+	for _, name := range []string{"Error", "Unwrap", "LogValue"} {
+		if _, ok := typ.MethodByName(name); ok {
+			t.Errorf("%s must use pointer receiver", name)
+		}
+		if _, ok := reflect.PointerTo(typ).MethodByName(name); !ok {
+			t.Errorf("missing %s", name)
+		}
+	}
+	var _ func(string, error) *logging.OperationalError = logging.NewOperationalError
+	var _ func(*logging.Logger, string, error, ...any) error = (*logging.Logger).Failure
 }

@@ -79,7 +79,15 @@ func failureCause(err error) string {
 		if e == nil {
 			return ""
 		}
-		return failureCause(e.Unwrap())
+		cause := e.Unwrap()
+		if nested, ok := cause.(*OperationalError); ok && nested != nil {
+			text := nested.Error()
+			if tail := failureCause(nested); tail != "" {
+				text += ": " + tail
+			}
+			return text
+		}
+		return failureCause(cause)
 	}
 	text := err.Error()
 	if e := firstOperationalError(errors.Unwrap(err)); e != nil {

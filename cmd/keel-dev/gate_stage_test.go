@@ -169,7 +169,7 @@ func TestGateStageFailureMatchesTheSameStageInsideTheBattery(t *testing.T) {
 	if aloneErr == nil {
 		t.Fatal("gofmt must fail over an unformatted tracked file when run alone")
 	}
-	if batteryErr.Error() != aloneErr.Error() {
+	if errors.Unwrap(batteryErr).Error() != errors.Unwrap(aloneErr).Error() {
 		t.Fatalf("failure output differs:\nalone:   %s\nbattery: %s", aloneErr.Error(), batteryErr.Error())
 	}
 	if got := gateStartedNames(aloneCap.AllJSON()); !stringSliceEqual(got, []string{"gofmt"}) {
@@ -191,10 +191,10 @@ func TestGateStageFailureCarriesTheMeansOfComplianceEitherWay(t *testing.T) {
 	if inBattery == nil || alone == nil {
 		t.Fatalf("both runs must fail; battery=%v alone=%v", inBattery, alone)
 	}
-	if inBattery.Error() != alone.Error() {
+	if errors.Unwrap(inBattery).Error() != errors.Unwrap(alone).Error() {
 		t.Fatalf("failure output differs:\nalone:   %s\nbattery: %s", alone.Error(), inBattery.Error())
 	}
-	if !strings.Contains(alone.Error(), remedy) {
+	if !strings.Contains(errors.Unwrap(alone).Error(), remedy) {
 		t.Fatalf("stage run alone dropped the means-of-compliance text, got %q", alone.Error())
 	}
 }

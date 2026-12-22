@@ -15,25 +15,24 @@ import (
 // OperationalError carries a public face and private diagnostic context.
 // DHF-REQ: keel/requirement-217
 type OperationalError struct {
-	Code          string
+	// Code is the consumer-supplied public classification.
+	Code string
+	// CorrelationID joins the public error to its host diagnostic.
 	CorrelationID string
-	Public        map[string]any
-	cause         func() error
-	Op            string         // operation/handler name, e.g. "link_blocks"
-	Message       string         // human-facing summary, e.g. "cross-product link rejected"
-	Err           error          // underlying cause; may be nil
-	Task          string         // failing task label, e.g. "ci:vet"
-	LogFile       string         // run-log file carrying the task's records
-	StartLine     int            // 1-based line number of the task's first run-log record
-	ExitCode      int            // process exit code to return for this failure
-	Hint          string         // human instruction pointing at LogFile and StartLine
-	Metadata      map[string]any // structured context; string values are redacted in LogValue
+	// Public holds metadata explicitly marked safe for remote callers.
+	Public    map[string]any
+	cause     func() error
+	Op        string         // operation/handler name, e.g. "link_blocks"
+	Message   string         // human-facing summary, e.g. "cross-product link rejected"
+	Task      string         // failing task label, e.g. "ci:vet"
+	LogFile   string         // run-log file carrying the task's records
+	StartLine int            // 1-based line number of the task's first run-log record
+	ExitCode  int            // process exit code to return for this failure
+	Hint      string         // human instruction pointing at LogFile and StartLine
+	Metadata  map[string]any // structured context; string values are redacted in LogValue
 }
 
-// Error renders Op, Message, and Err, skipping empty segments. NOT redacted —
-// this is the developer-facing string; redaction happens only at LogValue. (KD10.)
-// Returns "<nil>" when called on a nil receiver. Returns "operational error" when
-// all fields are empty.
+// Error renders the public code and correlation id, or <nil> on a nil receiver.
 func (e *OperationalError) Error() string {
 	if e == nil {
 		return "<nil>"
@@ -48,8 +47,7 @@ func (e *OperationalError) Error() string {
 	return code
 }
 
-// Unwrap exposes the cause so errors.Is/errors.As work through the carrier.
-// Unlike the wire-string concat sites, a Go error chain genuinely survives here. (KD10.)
+// Unwrap exposes the private cause for errors.Is and errors.As.
 func (e *OperationalError) Unwrap() error {
 	if e == nil {
 		return nil
@@ -57,13 +55,14 @@ func (e *OperationalError) Unwrap() error {
 	if e.cause != nil {
 		return e.cause()
 	}
-	return e.Err
+	return nil
 }
 
 // reservedLogKeys are the keys that LogValue emits for the carrier's own fields.
 // Metadata entries with these keys are silently dropped to avoid duplicate/ambiguous
 // attrs in the emitted group.
 var reservedLogKeys = map[string]struct{}{
+	"code": {}, "correlation_id": {}, "public": {}, "err": {}, "correlation_id_replaced": {},
 	"op":         {},
 	"message":    {},
 	"root_cause": {},
@@ -163,11 +162,11 @@ func (e OperationalError) Format(s fmt.State, verb rune) {
 	text := (&e).Error()
 	switch verb {
 	case 'q':
-		fmt.Fprintf(s, "%q", text)
+		_, _ = io.WriteString(s, fmt.Sprintf("%q", text))
 	case 'x':
-		fmt.Fprintf(s, "%x", text)
+		_, _ = io.WriteString(s, fmt.Sprintf("%x", text))
 	default:
-		io.WriteString(s, text)
+		_, _ = io.WriteString(s, text)
 	}
 }
 
@@ -210,18 +209,24 @@ func (e OperationalError) publicValues() map[string]any {
 // MarshalJSON renders only the public envelope.
 func (e OperationalError) MarshalJSON() ([]byte, error) {
 	return json.Marshal(struct {
-		Code          string         `json:"code"`
-		CorrelationID string         `json:"correlation_id,omitempty"`
-		Public        map[string]any `json:"public,omitempty"`
+		// Code is the consumer-supplied public classification.
+		Code string `json:"code"`
+		// CorrelationID joins the public error to its host diagnostic.
+		CorrelationID string `json:"correlation_id,omitempty"`
+		// Public holds metadata explicitly marked safe for remote callers.
+		Public map[string]any `json:"public,omitempty"`
 	}{publicToken(e.Code, "invalid_code"), publicToken(e.CorrelationID, "invalid_id"), e.publicValues()})
 }
 
 // UnmarshalJSON decodes only public fields and preserves existing diagnostics.
 func (e *OperationalError) UnmarshalJSON(b []byte) error {
 	var v struct {
-		Code          string         `json:"code"`
-		CorrelationID string         `json:"correlation_id"`
-		Public        map[string]any `json:"public"`
+		// Code is the consumer-supplied public classification.
+		Code string `json:"code"`
+		// CorrelationID joins the public error to its host diagnostic.
+		CorrelationID string `json:"correlation_id"`
+		// Public holds metadata explicitly marked safe for remote callers.
+		Public map[string]any `json:"public"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err

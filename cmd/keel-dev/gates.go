@@ -774,16 +774,15 @@ func classifyGateArgvError(words []string, err error) error {
 }
 
 func gateOperationalError(stepName, logFile string, startLine int, err error) error {
-	return &logging.OperationalError{
-		Op:        "keel-dev ci",
-		Message:   fmt.Sprintf("ci gate %q failed", stepName),
-		Err:       err,
-		Task:      "ci:" + stepName,
-		LogFile:   logFile,
-		StartLine: startLine,
-		ExitCode:  gateExitCode(err),
-		Hint:      gateFailureHint(logFile, startLine),
-	}
+	e := logging.NewOperationalError("", err)
+	e.Op = "keel-dev ci"
+	e.Message = fmt.Sprintf("ci gate %q failed", stepName)
+	e.Task = "ci:" + stepName
+	e.LogFile = logFile
+	e.StartLine = startLine
+	e.ExitCode = gateExitCode(err)
+	e.Hint = gateFailureHint(logFile, startLine)
+	return e
 }
 
 func gateExitCode(err error) int {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -368,7 +367,12 @@ func (e worktreeVerbEnv) run(t *testing.T, args ...string) (string, int) {
 func (e worktreeVerbEnv) runWithLogs(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 	var logs strings.Builder
-	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	host, err := logging.New(logging.Config{Console: logging.ConsolePlain, Writer: &logs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close() })
+	logger := host.Slog()
 	var out strings.Builder
 	ctx := withRunStateProtocol(context.Background(), logger, nil, e.repo, &out)
 	tree := commandTree()
