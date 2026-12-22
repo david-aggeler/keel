@@ -214,7 +214,7 @@ func Generate(seed int64) (Dataset, error) {
 		line.Writes = append(line.Writes, all[previous:])
 	}
 	for _, length := range []int{65535, 65536, 65537} {
-		add(fmt.Sprintf("boundary/line_%d", length), strings.Repeat("x", length-len(secret)-2)+" ", secret, "\n", "[REDACTED:fixture]")
+		add(fmt.Sprintf("boundary/line_%d", length), strings.Repeat("x", length-len(secret)-1)+" ", secret, "\n", "[REDACTED:fixture]")
 	}
 	add("boundary/across_65536", strings.Repeat("x", 65530)+" ", secret, "\n", "[REDACTED:fixture]")
 	add("boundary/private_multiline", "", private, "\n", strings.Repeat("[REDACTED:private_key]\n", 2)+"[REDACTED:private_key]")

@@ -201,7 +201,7 @@ func TestPlantedCaseInventory(t *testing.T) {
 		}
 	}
 	for name, length := range map[string]int{"line_65535": 65535, "line_65536": 65536, "line_65537": 65537} {
-		if got := len(bytes.Join(cases["boundary/"+name].Writes, nil)); got != length {
+		if got := len(bytes.TrimSuffix(bytes.Join(cases["boundary/"+name].Writes, nil), []byte{'\n'})); got != length {
 			t.Errorf("%s: length %d, want %d", name, got, length)
 		}
 	}
