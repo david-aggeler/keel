@@ -30,7 +30,8 @@ type ChildLine struct {
 	Spans                              []Span
 	// Attribute carries the actual Go value for attribute-kind cases. The
 	// span refers to the text in Writes, before sink-specific serialization.
-	Attribute any
+	Attribute    any
+	Destinations []string
 }
 
 type Record struct {
@@ -39,6 +40,8 @@ type Record struct {
 	Expected         any
 	Attributes       []slog.Attr
 	Spans            []Span // message positions
+	ControlValues    []string
+	Destinations     []string
 }
 
 type RegisteredValue struct{ Label, Value string }
@@ -264,6 +267,32 @@ func Generate(seed int64) (Dataset, error) {
 		data.Registered = append(data.Registered, RegisteredValue{"fixture", line.Spans[0].Value})
 	}
 	add("boundary/existing_markers", "*** [REDACTED] [REDACTED:db] ", secret, "\n", "[REDACTED:fixture]")
+	// DHF-REQ: keel/requirement-216 keel/ac-1008
+	// Destination declarations describe unredacted serialization, independently
+	// of engine behavior. Raw always retains child bytes, including long lines.
+	for i := range data.ChildLines {
+		line := &data.ChildLines[i]
+		line.Destinations = []string{"raw", "console", "text", "json"}
+		for _, part := range bytes.Split(bytes.Join(line.Writes, nil), []byte{'\n'}) {
+			if len(part) > 65536 {
+				line.Destinations = []string{"raw"}
+			}
+		}
+	}
+	for i := range data.Records {
+		record := &data.Records[i]
+		record.Destinations = []string{"console", "text", "json"}
+		for _, span := range record.Spans {
+			record.ControlValues = append(record.ControlValues, span.Value)
+		}
+		switch record.Kind {
+		case "credential", "string", "message", "group", "logvaluer", "error", "struct", "map", "pointer":
+			record.ControlValues = append(record.ControlValues, secret)
+		case "bytes":
+			record.ControlValues = append(record.ControlValues, secret)
+			record.Destinations = []string{"console", "json"}
+		}
+	}
 	return data, nil
 }
 
