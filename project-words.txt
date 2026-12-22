@@ -283,3 +283,5 @@ redacttest
 Elts
 
 modfile
+mktemp
+Typeflag

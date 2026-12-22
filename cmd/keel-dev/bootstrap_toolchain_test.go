@@ -31,6 +31,21 @@ func TestSetupUserConvergesAndVerifiesPinnedPnpm(t *testing.T) {
 	}
 }
 
+// linkHostTools exposes each named host command in dir as a symlink, so a
+// script under test runs with a PATH that holds only these tools and the stubs.
+func linkHostTools(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		realPath, err := exec.LookPath(name)
+		if err != nil {
+			t.Fatalf("test prerequisite: host command %q not on PATH: %v", name, err)
+		}
+		if err := os.Symlink(realPath, filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // DHF-TEST: keel/requirement-173 (keel/ac-744)
 func TestSetupUserPnpmConvergenceAndMismatchAreObservable(t *testing.T) {
 	root, err := findModuleRoot(".")
@@ -47,15 +62,7 @@ func TestSetupUserPnpmConvergenceAndMismatchAreObservable(t *testing.T) {
 			if err := os.MkdirAll(stubDir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			for _, name := range []string{"cat", "chmod", "dirname", "grep", "head", "mkdir", "touch", "whoami"} {
-				realPath, lookErr := exec.LookPath(name)
-				if lookErr != nil {
-					t.Fatal(lookErr)
-				}
-				if err := os.Symlink(realPath, filepath.Join(stubDir, name)); err != nil {
-					t.Fatal(err)
-				}
-			}
+			linkHostTools(t, stubDir, "cat", "chmod", "dirname", "grep", "head", "mkdir", "touch", "whoami")
 			corepack := `#!/bin/bash
 set -eu
 if [[ "$1" == enable ]]; then
