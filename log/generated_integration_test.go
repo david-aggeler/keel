@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +23,7 @@ import (
 	"github.com/david-aggeler/keel/redact/redacttest"
 )
 
-// DHF-TEST: keel/requirement-216 keel/ac-1002 keel/ac-1006
+// DHF-TEST: keel/requirement-216 keel/ac-1002 keel/ac-1006 keel/ac-1061
 func TestGeneratedChild(t *testing.T) {
 	mode := os.Getenv("KEEL_FIXTURE_CHILD")
 	if mode == "" {
@@ -60,26 +59,38 @@ func TestGeneratedChild(t *testing.T) {
 		if redacttest.Emit(os.Stdout, values) != nil || redacttest.Emit(os.Stderr, values) != nil {
 			os.Exit(3)
 		}
-	default:
-		i, err := strconv.Atoi(mode)
-		if err != nil || i < 0 || i >= len(d.ChildLines) {
-			os.Exit(4)
-		}
-		line := d.ChildLines[i]
-		var w io.Writer = os.Stdout
-		if line.Stream == "stderr" {
-			w = os.Stderr
-		}
-		for _, part := range line.Writes {
-			if _, err := w.Write(part); err != nil {
-				os.Exit(5)
+	case "lines", "all":
+		writeLine := func(line redactdata.ChildLine) {
+			var w io.Writer = os.Stdout
+			if mode == "lines" && line.Stream == "stderr" {
+				w = os.Stderr
+			}
+			for _, part := range line.Writes {
+				if _, err := w.Write(part); err != nil {
+					os.Exit(5)
+				}
 			}
 		}
+		for _, line := range d.ChildLines {
+			if mode == "lines" && (line.Name == "boundary/stdout" || line.Name == "boundary/stderr" || line.Name == "boundary/no_final_newline") {
+				continue
+			}
+			writeLine(line)
+		}
+		if mode == "lines" {
+			for _, line := range d.ChildLines {
+				if line.Name == "boundary/no_final_newline" {
+					writeLine(line)
+				}
+			}
+		}
+	default:
+		os.Exit(4)
 	}
 	os.Exit(0)
 }
 
-// DHF-TEST: keel/requirement-216 keel/ac-1002 keel/ac-1006 keel/ac-1008
+// DHF-TEST: keel/requirement-216 keel/ac-1002 keel/ac-1006 keel/ac-1008 keel/ac-1061
 func TestGeneratedRealSinks(t *testing.T) {
 	d, err := redactdata.Generate(356)
 	if err != nil {
@@ -122,17 +133,21 @@ func TestGeneratedRealSinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			modes := []string{"emit", "dual"}
-			for i := range d.ChildLines {
-				modes = append(modes, strconv.Itoa(i))
-			}
+			modes := []string{"emit", "dual", "lines"}
 			rawPath := filepath.Join(dir, "raw-child")
 			rawFile, err := os.Create(rawPath)
 			if err != nil {
 				t.Fatal(err)
 			}
+			starts := 0
+			t.Cleanup(func() {
+				if starts > 3 {
+					t.Errorf("stub child starts %d exceed bound 3", starts)
+				}
+			})
 			for _, mode := range modes {
-				env := procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", mode)
+				starts++
+				env := procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", mode).Set("GORACE", "atexit_sleep_ms=0")
 				req := procexec.Request{Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"}, Env: env, Logger: logger, Stdout: rawFile, Stderr: rawFile}
 				if useSlog {
 					req.Logger = logger.Slog()
@@ -198,7 +213,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 					t.Errorf("%s leaked %d planted values: %v", filepath.Base(path), len(hits), err)
 				}
 			}
-			expectedChild := 2 // dual stream case
+			expectedChild := 0 // Each generated line appears once, including the dual pair.
 			for _, line := range d.ChildLines {
 				data := bytes.Join(line.Writes, nil)
 				expectedChild += bytes.Count(data, []byte{'\n'})
@@ -357,7 +372,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-216 keel/ac-1008
+// DHF-TEST: keel/requirement-216 keel/ac-1008 keel/ac-1061
 func TestGeneratedSinkPositiveControls(t *testing.T) {
 	d, err := redactdata.Generate(356)
 	if err != nil {
@@ -367,7 +382,50 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for index, line := range d.ChildLines {
+	starts := 0
+	t.Cleanup(func() {
+		if starts > 1 {
+			t.Errorf("stub child starts %d exceed bound 1", starts)
+		}
+	})
+	capturePath := filepath.Join(t.TempDir(), "raw-child")
+	capture, err := os.Create(capturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	starts++
+	child, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"},
+		Env:    procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", "all").Set("GORACE", "atexit_sleep_ms=0"),
+		Stdout: capture, Stderr: capture,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := child.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := capture.Close(); err != nil {
+		t.Fatal(err)
+	}
+	captured, err := os.ReadFile(capturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var expected bytes.Buffer
+	for _, line := range d.ChildLines {
+		for _, part := range line.Writes {
+			expected.Write(part)
+		}
+	}
+	if !bytes.Equal(captured, expected.Bytes()) {
+		t.Fatal("raw child differs from concatenated writes")
+	}
+	offset := 0
+	for _, line := range d.ChildLines {
+		size := len(bytes.Join(line.Writes, nil))
+		content := captured[offset : offset+size]
+		offset += size
 		t.Run(line.Name, func(t *testing.T) {
 			dir := t.TempDir()
 			consolePath := filepath.Join(dir, "console")
@@ -381,24 +439,8 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 			}
 			raw := logging.RawSinksForTest(logger)
 			rawPath := filepath.Join(dir, "raw")
-			out, err := os.Create(rawPath)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Capture the actual child bytes first, then replay line records through
-			// the real serializers while bypassing the redacting record pass.
-			child, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"}, Env: procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", strconv.Itoa(index)), Stdout: out, Stderr: out})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := child.Wait(); err != nil {
-				t.Fatal(err)
-			}
-			if err := out.Close(); err != nil {
-				t.Fatal(err)
-			}
-			content, err := os.ReadFile(rawPath)
-			if err != nil {
+			// Replay this line's captured bytes through the real serializers.
+			if err := os.WriteFile(rawPath, content, 0600); err != nil {
 				t.Fatal(err)
 			}
 			if !bytes.Equal(content, bytes.Join(line.Writes, nil)) {
@@ -549,12 +591,12 @@ func expectedChildData(t *testing.T, d redactdata.Dataset, mode string) map[stri
 		}
 		return want
 	}
-	for index, line := range d.ChildLines {
+	for _, line := range d.ChildLines {
 		if mode == "dual" {
 			if line.Name != "boundary/stdout" && line.Name != "boundary/stderr" {
 				continue
 			}
-		} else if strconv.Itoa(index) != mode {
+		} else if mode != "lines" || line.Name == "boundary/stdout" || line.Name == "boundary/stderr" {
 			continue
 		}
 		text := string(bytes.Join(line.Writes, nil))
@@ -732,8 +774,9 @@ func expectedChildTruncations(t *testing.T, d redactdata.Dataset, mode string) m
 		add("stdout", raw.Bytes())
 		add("stderr", raw.Bytes())
 	} else {
-		for i, line := range d.ChildLines {
-			if strconv.Itoa(i) == mode || mode == "dual" && (line.Name == "boundary/stdout" || line.Name == "boundary/stderr") {
+		for _, line := range d.ChildLines {
+			dual := line.Name == "boundary/stdout" || line.Name == "boundary/stderr"
+			if mode == "lines" && !dual || mode == "dual" && dual {
 				add(line.Stream, bytes.Join(line.Writes, nil))
 			}
 		}
