@@ -80,30 +80,45 @@ fi
 # before tar reads the archive. Compare physical paths so a symlinked TMPDIR
 # cannot hide the overlap.
 # DHF-REQ: keel/requirement-221 (keel/ac-1046)
+# The path check cannot see bind mounts; the fd-based extract below is what
+# keeps the verified archive readable. This guard turns the plain overlap into
+# a clear refusal.
 TMP_BASE="${TMPDIR:-/tmp}"
-if ! TMP_REAL="$(cd -P -- "${TMP_BASE}" 2>/dev/null && pwd -P)"; then
+if ! TMP_REAL="$(CDPATH='' cd -P -- "${TMP_BASE}" 2>/dev/null && pwd -P)"; then
 	echo "install_go.sh: TMPDIR \"${TMP_BASE}\" is not an accessible directory; refusing to install" >&2
 	exit 1
 fi
 if [[ -d "${GOROOT_DIR}" ]]; then
-	GOROOT_REAL="$(cd -P -- "${GOROOT_DIR}" && pwd -P)"
+	if ! GOROOT_REAL="$(CDPATH='' cd -P -- "${GOROOT_DIR}" 2>/dev/null && pwd -P)"; then
+		echo "install_go.sh: ${GOROOT_DIR} exists but is not an accessible directory; refusing to install" >&2
+		exit 1
+	fi
 	if [[ "${TMP_REAL}" == "${GOROOT_REAL}" || "${TMP_REAL}" == "${GOROOT_REAL}/"* ]]; then
 		echo "install_go.sh: TMPDIR \"${TMP_BASE}\" resolves inside ${GOROOT_DIR}, which the install replaces; set TMPDIR outside it" >&2
 		exit 1
 	fi
 fi
 
+ARCHIVE=""
+trap '[[ -z "${ARCHIVE}" ]] || rm -f -- "${ARCHIVE}"' EXIT
 ARCHIVE="$(mktemp "${TMP_REAL}/${TARBALL}.XXXXXX")"
-trap 'rm -f "${ARCHIVE}"' EXIT
 
 echo "Downloading ${TARBALL}..."
 curl -fsSL "${DOWNLOAD_URL}" -o "${ARCHIVE}"
 
-# Verify the completed download before $HOME/go or the toolchain cache changes.
+# Hash and extract the same inode: fd 3 feeds the digest, fd 4 feeds tar. The
+# path is unlinked right after the open, so nothing that later removes or
+# replaces a file at that path (rm -rf of $HOME/go through a bind mount, a temp
+# cleaner) can change what tar reads.
 # DHF-REQ: keel/requirement-221 (keel/ac-1040, keel/ac-1046)
-# Hash stdin: with a file operand GNU sha256sum escapes a path holding a
+exec 3<"${ARCHIVE}" 4<"${ARCHIVE}"
+rm -f -- "${ARCHIVE}"
+
+# Verify the completed download before $HOME/go or the toolchain cache changes.
+# Hash a stream: with a file operand GNU sha256sum escapes a path holding a
 # backslash or newline and prefixes the digest with "\".
-ACTUAL_SHA256="$(sha256sum <"${ARCHIVE}")"
+ACTUAL_SHA256="$(sha256sum <&3)"
+exec 3<&-
 ACTUAL_SHA256="${ACTUAL_SHA256%% *}"
 if [[ "$ACTUAL_SHA256" != "$GO_SHA256" ]]; then
 	echo "install_go.sh: SHA-256 mismatch for ${TARBALL}: expected ${GO_SHA256}, actual ${ACTUAL_SHA256}; archive deleted, ${GOROOT_DIR} unchanged" >&2
@@ -118,7 +133,8 @@ if [[ -d "${GOROOT_DIR}" ]]; then
 	chmod -R u+w "${GOROOT_DIR}" 2>/dev/null || true
 fi
 rm -rf "${GOROOT_DIR}"
-tar -C "${INSTALL_DIR}" -xzf "${ARCHIVE}"
+tar -C "${INSTALL_DIR}" -xzf - <&4
+exec 4<&-
 
 # Prune any auto-downloaded toolchains from previous installs so GOTOOLCHAIN=auto
 # falls back to the newly installed binary first. GOPATH here is $HOME/.gopath

@@ -483,3 +483,44 @@ func TestInstallGoRefusesTmpdirInsideGoroot(t *testing.T) {
 		})
 	}
 }
+
+// installGoStubChmod deletes every file under $TMPDIR, then runs the host chmod.
+// install_go.sh runs chmod between the digest check and the replace, so this
+// stands in for any path alias (bind mount, hard link, concurrent cleaner) that
+// removes the archive after it was verified.
+const installGoStubChmod = `#!/bin/bash
+rm -f -- "$TMPDIR"/* "$TMPDIR"/.[!.]*
+exec %q "$@"
+`
+
+// The extract reads the archive that was verified, not whatever the archive
+// path names afterwards: an unlink between the check and tar must not leave
+// the host without Go.
+// DHF-TEST: keel/requirement-221 (keel/ac-1040)
+func TestInstallGoExtractsVerifiedArchiveAfterUnlink(t *testing.T) {
+	h := newInstallGoHarness(t, "")
+	h.seedPriorGo("1.26.0")
+	realChmod, err := exec.LookPath("chmod")
+	if err != nil {
+		t.Fatalf("host prerequisite chmod not found: %v", err)
+	}
+	stub := filepath.Join(h.stubDir, "chmod")
+	if err := os.Remove(stub); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stub, []byte(fmt.Sprintf(installGoStubChmod, realChmod)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+	if err != nil {
+		t.Fatalf("install_go.sh lost the verified archive: %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
+	}
+	version, err := os.ReadFile(filepath.Join(h.home, "go", "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := strings.SplitN(string(version), "\n", 2)[0]; first != "go"+h.pin {
+		t.Errorf("$HOME/go/VERSION first line = %q, want go%s", first, h.pin)
+	}
+	h.assertTmpEmpty()
+}
