@@ -65,6 +65,8 @@ func TestLintRedactImportBindings(t *testing.T) {
 		name, imports, body string
 		want                bool
 	}{
+		{"external struct keys", "(\"os/exec\"; . \"os\")", "_ = Stdin; _ = exec.Cmd{Stdout:nil, Stderr:nil}", false},
+		{"external struct value stream", "(\"os/exec\"; . \"os\")", "_ = exec.Cmd{Stdout:Stderr}", true},
 		{"fmt alias", "output \"fmt\"", "output.Println()", true},
 		{"os alias", "operating \"os\"", "_ = operating.Stdout", true},
 		{"slog alias", "logging \"log/slog\"", "logging.Info(\"secret\")", true},
@@ -147,6 +149,8 @@ func TestLintRedactGenericFieldsAndMethods(t *testing.T) {
 		name, source string
 		want         bool
 	}{
+		{"generic slice struct", "type List[T any] []T; func x(){ _ = Stdin; _ = List[struct{Stdout int}]{{Stdout:1}} }", false},
+		{"generic slice map", "type List[T any] []T; func x(){ _ = List[map[*File]int]{{Stdout:1}} }", true},
 		{"generic field", "type fields[T any] struct{Stdout T}; func x(){ _ = Stdin; _ = fields[int]{Stdout:1} }", false},
 		{"multiple type arguments", "type fields[T, U any] struct{Stdout T; Stderr U}; func x(){ _ = Stdin; _ = fields[int,int]{Stdout:1, Stderr:2} }", false},
 		{"generic map stream", "type streams[T comparable] map[T]int; func x(){ _ = streams[*File]{Stdout:1} }", true},
