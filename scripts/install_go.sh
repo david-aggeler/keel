@@ -17,6 +17,12 @@
 # the cache on demand if a future project pins a newer release than what's
 # installed here — bump $GO_VERSION below to absorb such a project rather than
 # letting the cache fill up.
+#
+# Integrity: the downloaded archive is verified against GO_SHA256 before
+# $HOME/go is touched. A bump of GO_VERSION (or ARCH) must update GO_SHA256 in
+# the same commit, with the digest published at https://go.dev/dl/?mode=json.
+# There is no override: a missing, malformed or mismatched digest, or a host
+# without sha256sum, refuses the install and leaves $HOME/go unchanged.
 
 set -euo pipefail
 
@@ -24,6 +30,9 @@ set -euo pipefail
 # DHF-REQ: keel/requirement-12 (keel/ac-39)
 GO_VERSION="1.27.5"
 ARCH="amd64"
+# SHA-256 of go${GO_VERSION}.linux-${ARCH}.tar.gz as published by go.dev.
+# DHF-REQ: keel/requirement-221 (keel/ac-1048)
+GO_SHA256="174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
 TARBALL="go${GO_VERSION}.linux-${ARCH}.tar.gz"
 DOWNLOAD_URL="https://dl.google.com/go/${TARBALL}"
 INSTALL_DIR="${HOME}"
@@ -55,8 +64,33 @@ else
 	echo "Installing Go ${GO_VERSION} to ${GOROOT_DIR}..."
 fi
 
+# Fail closed before the download: a missing or malformed digest, or no tool to
+# compute one, must never skip verification.
+# DHF-REQ: keel/requirement-221 (keel/ac-1048, keel/ac-1050)
+if [[ ! "$GO_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+	echo "install_go.sh: expected digest GO_SHA256 is missing or malformed (want 64 lowercase hex characters): \"${GO_SHA256}\"" >&2
+	exit 1
+fi
+if ! command -v sha256sum >/dev/null 2>&1; then
+	echo "install_go.sh: required tool sha256sum not found on PATH; refusing to install ${TARBALL} unverified" >&2
+	exit 1
+fi
+
+ARCHIVE="$(mktemp "${TMPDIR:-/tmp}/${TARBALL}.XXXXXX")"
+trap 'rm -f "${ARCHIVE}"' EXIT
+
 echo "Downloading ${TARBALL}..."
-curl -fsSL "${DOWNLOAD_URL}" -o "/tmp/${TARBALL}"
+curl -fsSL "${DOWNLOAD_URL}" -o "${ARCHIVE}"
+
+# Verify the completed download before $HOME/go or the toolchain cache changes.
+# DHF-REQ: keel/requirement-221 (keel/ac-1040, keel/ac-1046)
+ACTUAL_SHA256="$(sha256sum "${ARCHIVE}")"
+ACTUAL_SHA256="${ACTUAL_SHA256%% *}"
+if [[ "$ACTUAL_SHA256" != "$GO_SHA256" ]]; then
+	echo "install_go.sh: SHA-256 mismatch for ${TARBALL}: expected ${GO_SHA256}, actual ${ACTUAL_SHA256}; archive deleted, ${GOROOT_DIR} unchanged" >&2
+	exit 1
+fi
+echo "SHA-256 verified for ${TARBALL}: ${ACTUAL_SHA256}"
 
 # Go's module cache writes files mode 0444 (read-only) by design. If a stray
 # GOPATH-default cache ever landed under $HOME/go, those bits make a plain
@@ -65,8 +99,7 @@ if [[ -d "${GOROOT_DIR}" ]]; then
 	chmod -R u+w "${GOROOT_DIR}" 2>/dev/null || true
 fi
 rm -rf "${GOROOT_DIR}"
-tar -C "${INSTALL_DIR}" -xzf "/tmp/${TARBALL}"
-rm "/tmp/${TARBALL}"
+tar -C "${INSTALL_DIR}" -xzf "${ARCHIVE}"
 
 # Prune any auto-downloaded toolchains from previous installs so GOTOOLCHAIN=auto
 # falls back to the newly installed binary first. GOPATH here is $HOME/.gopath
