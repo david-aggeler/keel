@@ -10,11 +10,16 @@ import (
 type Profile string
 
 const (
-	ProfileBase   Profile = "base"
-	ProfileGo     Profile = "go"
-	ProfileGit    Profile = "git"
+	// ProfileBase inherits common process settings.
+	ProfileBase Profile = "base"
+	// ProfileGo inherits Go toolchain and runtime settings.
+	ProfileGo Profile = "go"
+	// ProfileGit inherits Git identity and configuration settings.
+	ProfileGit Profile = "git"
+	// ProfileDocker inherits Docker client settings.
 	ProfileDocker Profile = "docker"
-	ProfilePNPM   Profile = "pnpm"
+	// ProfilePNPM inherits pnpm client settings.
+	ProfilePNPM Profile = "pnpm"
 )
 
 // InheritFor includes the base profile and the named profiles.
@@ -27,6 +32,8 @@ var profileNames = map[Profile]string{
 	ProfilePNPM:   "PNPM_HOME COREPACK_HOME NODE_EXTRA_CA_CERTS",
 }
 
+// InheritFor includes the base profile and the named profiles.
+// DHF-REQ: keel/requirement-211
 func (e *Env) InheritFor(profiles ...Profile) *Env {
 	for _, p := range append([]Profile{ProfileBase}, profiles...) {
 		if _, ok := profileNames[p]; !ok {
