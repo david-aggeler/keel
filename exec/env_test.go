@@ -132,3 +132,29 @@ func TestRunSecretMasking(t *testing.T) {
 		t.Fatal("missing environment names")
 	}
 }
+
+// DHF-TEST: keel/requirement-211, keel/ac-995
+func TestEnvironmentLabelBoundary(t *testing.T) {
+	for _, name := range []string{strings.Repeat("A", 65), "0TOKEN", ".TOKEN", "-TOKEN", strings.Repeat("A", 64)} {
+		t.Run(name, func(t *testing.T) {
+			var records strings.Builder
+			logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			env := NewEnv().SetSecret(name, redact.NewSecret("boundary-canary-123")).SetSecret("OTHER", redact.NewSecret("second-canary-456"))
+			p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env, Logger: logger})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = p.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			label := name
+			if len(name) > 64 {
+				label = "env"
+			}
+			text := records.String()
+			if strings.Contains(text, "boundary-canary-123") || strings.Contains(text, "second-canary-456") || !strings.Contains(text, "[REDACTED:"+label+"]") || !strings.Contains(text, "[REDACTED:OTHER]") {
+				t.Fatal("run secrets or labels not protected")
+			}
+		})
+	}
+}

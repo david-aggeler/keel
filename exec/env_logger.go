@@ -21,7 +21,7 @@ type runLogger struct {
 
 var knownSecretMarker = regexp.MustCompile(`^\[REDACTED:[A-Za-z0-9._-]{1,64}\]$`)
 
-var envLabel = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+var envLabel = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 func (l *runLogger) Redactor() *redact.Engine {
 	l.mu.Lock()
@@ -34,7 +34,7 @@ func (l *runLogger) Redactor() *redact.Engine {
 		if err == nil {
 			l.base, l.engine = base, engine
 		} else {
-			return base
+			panic("keel/exec: cannot build run redactor")
 		}
 	}
 	return l.engine
