@@ -1011,6 +1011,12 @@ func TestRun_LiveSmoke(t *testing.T) {
 		t.Skip("set CODEXCLI_LIVE_SMOKE=1 to run the live codex smoke test")
 	}
 
+	version, versionErr := Version(context.Background(), "")
+	if versionErr != nil || strings.TrimSpace(version) == "" {
+		t.Fatalf("live Version: %q: %v", version, versionErr)
+	}
+	t.Logf("adapter profile Version: %s; nil Env uses profile configuration, no provider key explicitly supplied", version)
+
 	var events int
 	// Bin empty → "codex" resolved via PATH (the real binary).
 	res, err := Run(context.Background(), Request{
