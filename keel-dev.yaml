@@ -6,6 +6,8 @@ gate:
   # extension, so catalog materialization and handoffs cannot reach cspell or
   # gofmt while ordinary similarly named paths still stay in scope.
   excludes:
+    # Separate consumer modules exercised by the redactcheck integration tests.
+    - redact/redactcheck/testdata/**
     # The .claude tree is generated from the catalog and can carry process prose
     # that should be reviewed in gold rather than spell-checked as product text.
     - .claude/**

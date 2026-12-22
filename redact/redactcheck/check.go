@@ -1,0 +1,209 @@
+// Package redactcheck checks typed raw-secret access in a consumer module.
+package redactcheck
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"sort"
+	"testing"
+)
+
+type listedPackage struct {
+	ImportPath, Dir, Export string
+	CompiledGoFiles         []string
+	DepOnly                 bool
+	Error                   *struct{ Err string }
+}
+
+// RawAccess checks the non-test files in the module containing the working
+// directory. Allowed entries name a package, function, method, or variable.
+// Declared entries with no raw use are errors; excluded declarations are ignored.
+// Interface and reflection reads are outside the check's scope.
+//
+// DHF-REQ: keel/requirement-219
+func RawAccess(t testing.TB, allowed ...string) {
+	t.Helper()
+	cmd := exec.Command("go", "env", "GOMOD")
+	mod, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Errorf("keel/redact/redactcheck: cannot check module: %s: %v", mod, err)
+		return
+	}
+	root := filepath.Dir(string(bytes.TrimSpace(mod)))
+	if _, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil {
+		t.Errorf("keel/redact/redactcheck: cannot check module: %v", err)
+		return
+	}
+	args := []string{"list", "-e", "-deps", "-export", "-compiled", "-json"}
+	if build, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range build.Settings {
+			if setting.Key == "-tags" {
+				args = append(args, "-tags="+setting.Value)
+			}
+		}
+	}
+	args = append(args, "./...")
+	cmd = exec.Command("go", args...)
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, err := cmd.Output()
+	if err != nil {
+		t.Errorf("keel/redact/redactcheck: cannot check module: %s: %v", stderr.String(), err)
+		return
+	}
+	var packages []listedPackage
+	exports := map[string]string{}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var p listedPackage
+		err := decoder.Decode(&p)
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Errorf("keel/redact/redactcheck: cannot check module: %v", err)
+			return
+		}
+		packages = append(packages, p)
+		exports[p.ImportPath] = p.Export
+	}
+	fset := token.NewFileSet()
+	imp := importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) { return os.Open(exports[path]) })
+	declared, used := map[string]bool{}, map[string]bool{}
+	allow := map[string]bool{}
+	for _, a := range allowed {
+		allow[a] = true
+	}
+	for _, p := range packages {
+		if p.DepOnly {
+			continue
+		}
+		if p.Error != nil {
+			t.Errorf("keel/redact/redactcheck: cannot check %s: %s", p.ImportPath, p.Error.Err)
+			continue
+		}
+		var files []*ast.File
+		failed := false
+		// Compiled files include cgo translations with original source line directives.
+		for _, name := range p.CompiledGoFiles {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(p.Dir, name)
+			}
+			f, err := parser.ParseFile(fset, name, nil, 0)
+			if err != nil {
+				t.Errorf("keel/redact/redactcheck: cannot check %s: %v", p.ImportPath, err)
+				failed = true
+				continue
+			}
+			files = append(files, f)
+		}
+		if failed {
+			continue
+		}
+		info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}, Defs: map[*ast.Ident]types.Object{}}
+		conf := types.Config{Importer: imp, Sizes: types.SizesFor(runtime.Compiler, runtime.GOARCH)}
+		if _, err := conf.Check(p.ImportPath, fset, files, info); err != nil {
+			t.Errorf("keel/redact/redactcheck: cannot check %s: %v", p.ImportPath, err)
+			continue
+		}
+		declared[p.ImportPath] = true
+		for _, f := range files {
+			for _, d := range f.Decls {
+				switch d := d.(type) {
+				case *ast.FuncDecl:
+					place := p.ImportPath + "." + d.Name.Name
+					if obj, ok := info.Defs[d.Name].(*types.Func); ok {
+						sig := obj.Type().(*types.Signature)
+						if sig.Recv() != nil {
+							place = p.ImportPath + "." + receiverName(sig.Recv().Type()) + "." + d.Name.Name
+						}
+					}
+					declared[place] = true
+					if d.Body != nil {
+						inspect(t, fset, d.Body, info, place, p.ImportPath, allow, used)
+					}
+				case *ast.GenDecl:
+					for _, spec := range d.Specs {
+						v, ok := spec.(*ast.ValueSpec)
+						if !ok {
+							continue
+						}
+						for _, name := range v.Names {
+							declared[p.ImportPath+"."+name.Name] = true
+						}
+						for i, value := range v.Values {
+							name := v.Names[0].Name
+							if len(v.Values) == len(v.Names) {
+								name = v.Names[i].Name
+							}
+							inspect(t, fset, value, info, p.ImportPath+"."+name, p.ImportPath, allow, used)
+						}
+					}
+				}
+			}
+		}
+	}
+	keys := make([]string, 0, len(allow))
+	for a := range allow {
+		keys = append(keys, a)
+	}
+	sort.Strings(keys)
+	for _, a := range keys {
+		if declared[a] && !used[a] {
+			t.Errorf("allowed place %s reads no raw secret", a)
+		}
+	}
+}
+
+func receiverName(typ types.Type) string {
+	if ptr, ok := typ.(*types.Pointer); ok {
+		typ = ptr.Elem()
+	}
+	if n, ok := types.Unalias(typ).(*types.Named); ok {
+		return n.Obj().Name()
+	}
+	return ""
+}
+
+func inspect(t testing.TB, fset *token.FileSet, node ast.Node, info *types.Info, place, pkg string, allow, used map[string]bool) {
+	if node == nil {
+		return
+	}
+	ast.Inspect(node, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		selection := info.Selections[sel]
+		if selection == nil {
+			return true
+		}
+		fn, ok := selection.Obj().(*types.Func)
+		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "github.com/david-aggeler/keel/redact" {
+			return true
+		}
+		sig := fn.Type().(*types.Signature)
+		receiver := receiverName(sig.Recv().Type())
+		if !(receiver == "Secret" && (fn.Name() == "Expose" || fn.Name() == "Reader") || receiver == "SecretURL" && fn.Name() == "Expose") {
+			return true
+		}
+		used[place], used[pkg] = true, true
+		if !allow[place] && !allow[pkg] {
+			t.Errorf("%s: %s reads a raw secret with %s", fset.Position(sel.Pos()), place, fmt.Sprintf("%s.%s", receiver, fn.Name()))
+		}
+		return true
+	})
+}
