@@ -740,13 +740,12 @@ func TestRun_StreamsEventsBeforeProcessExit(t *testing.T) {
 		[]string{`{"type":"result"}`},
 	)
 
-	t.Setenv("CODEX_STUB_SENTINEL", sentinel)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	var gotTypes []string
 	res, err := Run(ctx, Request{
+		Env:     NewEnv().Set("CODEX_STUB_SENTINEL", sentinel),
 		Prompt:  "x",
 		Dir:     dir,
 		Bin:     stub,

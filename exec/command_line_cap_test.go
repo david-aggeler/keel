@@ -153,7 +153,7 @@ func TestCommandLineRedactionPrecedesCap(t *testing.T) {
 	start, _, _ := runCommandLine(t, procexec.Request{
 		Program: "true",
 		Args:    args,
-		Env:     procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
+		Env:     procexec.NewEnv().SetSecret("MASK", redact.NewSecret(secret)),
 	})
 	got := start["command_line"].(string)
 	for i := 0; i+4 <= len(secret); i++ {
