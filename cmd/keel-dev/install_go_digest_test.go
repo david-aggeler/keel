@@ -39,7 +39,7 @@ if [[ "$url" != "$STUB_WANT_URL" ]]; then
   exit 22
 fi
 # The script resolves TMPDIR physically (pwd -P); accept either form.
-tmp_real="$(CDPATH='' cd -P -- "$TMPDIR" && pwd -P)"
+tmp_real="$(cd -P -- "$TMPDIR" && pwd -P)"
 case "$out" in
   "$TMPDIR"/* | "$tmp_real"/*) ;;
   *) echo "stub curl: -o $out is not under TMPDIR $TMPDIR ($tmp_real)" >&2; exit 23 ;;
