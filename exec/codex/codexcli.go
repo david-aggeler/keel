@@ -172,9 +172,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
-		// Layer caller-supplied assignments on top of the inherited environment;
-		// exec uses the last value for a duplicate key, so appending lets Env
-		// override an inherited TMPDIR (openbrain/requirement-181).
+		// Env is the complete child environment, resolved above to the
+		// adapter profile when the caller supplies nil.
 		Env:    req.Env,
 		Stdin:  devNull,
 		Stdout: stdout,

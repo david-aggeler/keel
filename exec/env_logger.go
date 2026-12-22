@@ -27,7 +27,7 @@ func (l *runLogger) Redactor() *redact.Engine {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	base := loggerRedactor(l.processLogger)
-	if base != l.base {
+	if l.engine == nil || base != l.base {
 		b := base.Extend()
 		l.add(b, base)
 		engine, err := b.Build()
