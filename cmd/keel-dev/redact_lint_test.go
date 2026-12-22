@@ -109,3 +109,34 @@ func TestLintRedactImportBindings(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-15 keel/ac-1038
+func TestLintRedactCrossFileTypes(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		want       bool
+	}{
+		{"struct keys", "_ = fields{Stdout: 1, Stderr: 2}", false},
+		{"alias chain", "_ = alias{Stdout: 1}", false},
+		{"elided element", "_ = []alias{{Stdout: 1}}", false},
+		{"map key stream", "_ = streams{Stdout: 1}", true},
+		{"field value stream", "_ = holder{Stream: Stderr}", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pkg := filepath.Join(dir, "redact")
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, pkg, "types.go", "package fixture\nimport \"os\"\ntype fields struct{Stdout, Stderr int}; type alias = fields; type streams map[*os.File]int; type holder struct{Stream *os.File}\n")
+			writeFile(t, pkg, "use.go", "package fixture\nimport . \"os\"\nfunc x(){ _ = Stdin; "+tc.body+" }\n")
+			err := runLint(dir, lintFixtureFiles(t, dir))
+			if (err != nil) != tc.want {
+				t.Fatalf("want violation %v, got %v", tc.want, err)
+			}
+			if tc.want && !strings.Contains(err.Error(), "use.go:3") {
+				t.Fatalf("missing location: %v", err)
+			}
+		})
+	}
+}

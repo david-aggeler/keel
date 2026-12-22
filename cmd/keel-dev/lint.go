@@ -610,8 +610,42 @@ func hasAnyPathPrefix(file string, prefixes ...string) bool {
 // scanRedactNoLogging keeps redact reporting through values and errors.
 // DHF-REQ: keel/requirement-15 keel/ac-1038
 func scanRedactNoLogging(root string, files []string) ([]string, error) {
-	var violations []string
+	// Parse the package before scanning so literal types declared in sibling
+	// files resolve just like types declared in the file being inspected.
+	type source struct {
+		path string
+		file *ast.File
+		fset *token.FileSet
+	}
+	var sources []source
+	packages := make(map[string]map[string]*ast.Object)
 	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
+		sources = append(sources, source{path, file, fset})
+		key := filepath.Dir(path) + "/" + file.Name.Name
+		if packages[key] == nil {
+			packages[key] = make(map[string]*ast.Object)
+		}
+		for name, obj := range file.Scope.Objects {
+			if obj.Kind == ast.Typ {
+				packages[key][name] = obj
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	var violations []string
+	for _, src := range sources {
+		path, file := src.path, src.file
+		types := packages[filepath.Dir(path)+"/"+file.Name.Name]
+		for _, id := range file.Unresolved {
+			if id.Obj == nil {
+				id.Obj = types[id.Name]
+			}
+		}
+	}
+	for _, src := range sources {
+		path, file, fset := src.path, src.file, src.fset
 		bindings := redactImportBindings(file)
 		fieldNames := redactFieldNames(file)
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -654,8 +688,8 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 			}
 			return true
 		})
-	})
-	return violations, err
+	}
+	return violations, nil
 }
 
 // redactFieldNames identifies names that are members rather than expression
