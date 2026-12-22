@@ -174,7 +174,7 @@ func shapeOf(record map[string]json.RawMessage, service, message string, words m
 	}
 	shape := Shape{Service: service, Message: strings.Join(parts, " "), Attributes: []Attribute{}}
 	for key, raw := range record {
-		if key == "msg" || key == "service" {
+		if key == "msg" || key == "service" || key == "ts" || key == "level" {
 			continue
 		}
 		if !words[key] {

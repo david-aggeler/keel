@@ -1,22 +1,22 @@
 Source: .logs/*.jsonl
 Regeneration command: keel-dev testdata redact-generate
-Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
+Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
 {
-  "files": 20,
-  "records": 6937,
-  "foreign": 4084,
+  "files": 30,
+  "records": 20906,
+  "foreign": 20367,
   "lengths": {
-    "count": 2853,
-    "median": 215,
-    "p95": 460,
-    "p99": 2322,
-    "maximum": 17358,
+    "count": 539,
+    "median": 223,
+    "p95": 407,
+    "p99": 436,
+    "maximum": 1550,
     "over_64_kib": 0
   },
   "shapes": [
     {
       "service": "keel-dev",
-      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> <string>",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -27,15 +27,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
@@ -43,7 +35,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
     },
     {
       "service": "keel-dev",
-      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> version",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -54,42 +46,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> ERROR keel-dev failed <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
@@ -97,7 +54,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
     },
     {
       "service": "keel-dev",
-      "message": "<string> ERROR keel-dev failed <string> command <string>",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -108,235 +65,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> ERROR keel-dev failed <string> version <string> expected <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> INFO <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 14
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> INFO build identity <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 7
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> INFO keel-dev <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 5
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> INFO keel-dev ci <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 2
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 22
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
+      "count": 11
     },
     {
       "service": "keel-dev",
@@ -351,46 +84,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> files <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
+      "count": 5
     },
     {
       "service": "keel-dev",
@@ -405,19 +103,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
-      "count": 8
+      "count": 1
     },
     {
       "service": "keel-dev",
@@ -432,42 +122,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
           "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
         }
       ],
-      "count": 9
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "version",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
+      "count": 4
     },
     {
       "service": "keel-dev",
@@ -482,42 +141,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 8
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
@@ -532,23 +156,19 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
+          "key": "event_type",
           "kind": "<string>"
         },
         {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "version",
+          "key": "stream",
           "kind": "<string>"
         }
       ],
-      "count": 1
+      "count": 2
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> command <string> <string> <string>",
+      "message": "<string> <string> <string> <string> <string> attributes",
       "attributes": [
         {
           "key": "<key>",
@@ -559,69 +179,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 16
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> expected <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
@@ -640,251 +198,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 12
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> command <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> command tree <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> output <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> output <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 5
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string>",
-      "attributes": [
-        {
-          "key": "count",
-          "kind": "<number>"
-        },
-        {
-          "key": "files",
-          "kind": "<number>"
-        },
-        {
-          "key": "foreign",
-          "kind": "<number>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "maximum",
-          "kind": "<number>"
-        },
-        {
-          "key": "median",
-          "kind": "<number>"
-        },
-        {
-          "key": "over_64_kib",
-          "kind": "<number>"
-        },
-        {
-          "key": "p95",
-          "kind": "<number>"
-        },
-        {
-          "key": "p99",
-          "kind": "<number>"
-        },
-        {
-          "key": "records",
-          "kind": "<number>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 2
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "elapsed_ms",
-          "kind": "<number>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 44
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
@@ -892,7 +206,7 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
     },
     {
       "service": "keel-dev",
-      "message": "<string> keel-dev <string> <string> <string> <string> <string> <string>",
+      "message": "<string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -903,23 +217,15 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
-      "count": 2
+      "count": 56
     },
     {
       "service": "keel-dev",
-      "message": "<string> keel-dev <string> <string> <string> command <string>",
+      "message": "<string> <string> string <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -930,119 +236,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> keel-dev <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> keel-dev ci",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
       "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> manifest",
-      "attributes": [
-        {
-          "key": "count",
-          "kind": "<number>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> version <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
     },
     {
       "service": "keel-dev",
@@ -1057,19 +255,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
           "kind": "<string>"
         }
       ],
-      "count": 38
+      "count": 42
     },
     {
       "service": "keel-dev",
@@ -1080,311 +270,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
           "key": "version",
           "kind": "<string>"
         }
       ],
-      "count": 14
-    },
-    {
-      "service": "keel-dev",
-      "message": "ci <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "ci",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate <string> <string> <string> <string> <string> <string> gate <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "version",
-          "kind": "<string>"
-        }
-      ],
-      "count": 15
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 6
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<number>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate <string> <string> version <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 15
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate passed",
-      "attributes": [
-        {
-          "key": "gate",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 44
-    },
-    {
-      "service": "keel-dev",
-      "message": "gate started",
-      "attributes": [
-        {
-          "key": "gate",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 47
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 8
+      "count": 29
     },
     {
       "service": "keel-dev",
@@ -1399,111 +289,26 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
           "key": "version",
           "kind": "<string>"
         }
       ],
-      "count": 9
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev ci",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "version",
-          "kind": "<string>"
-        }
-      ],
-      "count": 5
+      "count": 29
     },
     {
       "service": "keel-dev",
       "message": "keel-dev failed",
       "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
         {
           "key": "err",
           "kind": "<object>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
         }
       ],
-      "count": 3
-    },
-    {
-      "service": "keel-dev",
-      "message": "keel-dev failed",
-      "attributes": [
-        {
-          "key": "error",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 12
+      "count": 15
     },
     {
       "service": "keel-dev",
@@ -1534,10 +339,6 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<number>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "process_id",
           "kind": "<string>"
         },
@@ -1546,15 +347,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
           "key": "working_dir",
           "kind": "<string>"
         }
       ],
-      "count": 3
+      "count": 15
     },
     {
       "service": "keel-dev",
@@ -1581,14 +378,6 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<number>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "max_output_bytes",
-          "kind": "<number>"
-        },
-        {
           "key": "process_id",
           "kind": "<string>"
         },
@@ -1597,62 +386,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
           "key": "working_dir",
           "kind": "<string>"
         }
       ],
-      "count": 6
-    },
-    {
-      "service": "keel-dev",
-      "message": "process end",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "command_line",
-          "kind": "<string>"
-        },
-        {
-          "key": "elapsed_ms",
-          "kind": "<number>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "exit_code",
-          "kind": "<number>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "process_id",
-          "kind": "<string>"
-        },
-        {
-          "key": "program",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "working_dir",
-          "kind": "<string>"
-        }
-      ],
-      "count": 64
+      "count": 13
     },
     {
       "service": "keel-dev",
@@ -1667,10 +405,6 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "process_id",
           "kind": "<string>"
         },
@@ -1681,48 +415,9 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
         {
           "key": "stream",
           "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
         }
       ],
-      "count": 34
-    },
-    {
-      "service": "keel-dev",
-      "message": "process output",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "data",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "process_id",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 3
+      "count": 102
     },
     {
       "service": "keel-dev",
@@ -1737,58 +432,15 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "process_id",
-          "kind": "<string>"
-        },
-        {
-          "key": "program",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        }
-      ],
-      "count": 2
-    },
-    {
-      "service": "keel-dev",
-      "message": "process output",
-      "attributes": [
-        {
-          "key": "data",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
           "key": "process_id",
           "kind": "<string>"
         },
         {
           "key": "stream",
           "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
         }
       ],
-      "count": 2186
+      "count": 154
     },
     {
       "service": "keel-dev",
@@ -1803,14 +455,6 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "max_output_bytes",
-          "kind": "<number>"
-        },
-        {
           "key": "process_id",
           "kind": "<string>"
         },
@@ -1819,50 +463,11 @@ Reviewed-by: agent:codex 2026-12-20 keel/change_request-346
           "kind": "<string>"
         },
         {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
           "key": "working_dir",
           "kind": "<string>"
         }
       ],
-      "count": 6
-    },
-    {
-      "service": "keel-dev",
-      "message": "process start",
-      "attributes": [
-        {
-          "key": "command_line",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "level",
-          "kind": "<string>"
-        },
-        {
-          "key": "process_id",
-          "kind": "<string>"
-        },
-        {
-          "key": "program",
-          "kind": "<string>"
-        },
-        {
-          "key": "ts",
-          "kind": "<string>"
-        },
-        {
-          "key": "working_dir",
-          "kind": "<string>"
-        }
-      ],
-      "count": 67
+      "count": 28
     }
   ]
 }

@@ -7,3 +7,5 @@ program command_line working_dir process_id event_type stream data error err
 ts level run_id elapsed_ms exit_code max_output_bytes task hint log_file start_line
 INFO DEBUG WARN ERROR trace debug info warn error
 Reviewed-by agent codex human claude keel change_request-346
+
+change_request-356

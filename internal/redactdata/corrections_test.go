@@ -3,6 +3,7 @@ package redactdata
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -62,5 +63,13 @@ func TestGeneratedRegistrations(t *testing.T) {
 		if r.Label == "" || r.Value == "" {
 			t.Fatal("empty registration")
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-216 keel/ac-1006
+func TestCollectorOmitsSinkKeys(t *testing.T) {
+	shape := shapeOf(map[string]json.RawMessage{"ts": json.RawMessage(`"now"`), "level": json.RawMessage(`"INFO"`), "msg": json.RawMessage(`"start"`), "service": json.RawMessage(`"keel-dev"`)}, "keel-dev", "start", allowedWords())
+	if len(shape.Attributes) != 0 {
+		t.Fatal("sink-owned keys retained as attributes")
 	}
 }
