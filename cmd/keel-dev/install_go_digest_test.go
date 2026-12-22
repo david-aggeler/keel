@@ -25,10 +25,23 @@ const installGoStubCurl = `#!/bin/bash
 set -eu
 printf 'curl %s\n' "$*" >>"$STUB_CURL_LOG"
 out=""
+url=""
 while [[ $# -gt 0 ]]; do
-  if [[ "$1" == "-o" ]]; then out="$2"; shift; fi
+  case "$1" in
+    -o) out="$2"; shift ;;
+    -*) ;;
+    *) url="$1" ;;
+  esac
   shift
 done
+if [[ "$url" != "$STUB_WANT_URL" ]]; then
+  echo "stub curl: URL $url, want $STUB_WANT_URL" >&2
+  exit 22
+fi
+case "$out" in
+  "$TMPDIR"/*) ;;
+  *) echo "stub curl: -o $out is not under TMPDIR $TMPDIR" >&2; exit 23 ;;
+esac
 cp "$STUB_ARCHIVE" "$out"
 `
 
@@ -212,11 +225,7 @@ func (h *installGoHarness) scriptWithDigest(digest string) string {
 
 func readInstallGoScript(t *testing.T) string {
 	t.Helper()
-	root, err := findModuleRoot(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	body, err := os.ReadFile(filepath.Join(root, "scripts", "install_go.sh"))
+	body, err := os.ReadFile(committedInstallGoScript(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +254,7 @@ func (h *installGoHarness) run(script string) (stdout, stderr string, err error)
 		"GOPATH=" + filepath.Join(h.home, ".gopath"),
 		"STUB_ARCHIVE=" + h.archive,
 		"STUB_CURL_LOG=" + h.curlLog,
+		"STUB_WANT_URL=https://dl.google.com/go/" + h.tarball,
 	}
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
@@ -367,6 +377,12 @@ func TestInstallGoDigestMismatchLeavesGorootUnchanged(t *testing.T) {
 	assertSnapshotEqual(t, before, h.snapshot())
 	if _, err := os.Stat(h.cacheDir); err != nil {
 		t.Errorf("toolchain cache dir was pruned on a refused install: %v", err)
+	}
+	if got := h.curlCalls(); got != 1 {
+		t.Errorf("curl calls = %d, want 1", got)
+	}
+	if strings.Contains(stdout, "verified") {
+		t.Errorf("stdout claims verification on a mismatch:\n%s", stdout)
 	}
 	h.assertTmpEmpty()
 }
@@ -523,4 +539,36 @@ func TestInstallGoExtractsVerifiedArchiveAfterUnlink(t *testing.T) {
 		t.Errorf("$HOME/go/VERSION first line = %q, want go%s", first, h.pin)
 	}
 	h.assertTmpEmpty()
+}
+
+// A TMPDIR that is missing or not a directory refuses before the download,
+// with stderr naming the cause.
+// DHF-TEST: keel/requirement-221 (keel/ac-1046)
+func TestInstallGoRefusesInaccessibleTmpdir(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		make func(path string) error
+	}{
+		{"missing", func(string) error { return nil }},
+		{"regular_file", func(path string) error { return os.WriteFile(path, []byte("x"), 0o644) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newInstallGoHarness(t, "")
+			h.seedPriorGo("1.26.0")
+			h.tmpDir = filepath.Join(filepath.Dir(h.tmpDir), "tmp-"+tc.name)
+			if err := tc.make(h.tmpDir); err != nil {
+				t.Fatal(err)
+			}
+			before := h.snapshot()
+			stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+			if err == nil {
+				t.Fatalf("install_go.sh exited 0 with TMPDIR=%q\nstdout:\n%s\nstderr:\n%s", h.tmpDir, stdout, stderr)
+			}
+			if !strings.Contains(stderr, "TMPDIR") || !strings.Contains(stderr, "not an accessible directory") {
+				t.Errorf("stderr does not name the TMPDIR cause:\n%s", stderr)
+			}
+			assertSnapshotEqual(t, before, h.snapshot())
+			h.assertRefusedBeforeDownload()
+		})
+	}
 }
