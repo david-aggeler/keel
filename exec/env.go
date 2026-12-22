@@ -20,6 +20,7 @@ type Env struct{ state func() *envState }
 type envState struct {
 	inherit  []string
 	profiles []Profile
+	git      []gitCredential
 	all      bool
 	set      map[string]envValue
 	err      error
@@ -137,6 +138,9 @@ func (e *Env) resolve() ([]string, error) {
 			if !s.all && redact.Default().RedactString(v) != v {
 				return nil, fmt.Errorf("keel/exec: environment variable %s holds a credential; pass it with SetSecretURL or SetSecret", n)
 			}
+		}
+		if err := e.gitValues(values); err != nil {
+			return nil, err
 		}
 	}
 	names := make([]string, 0, len(values))
