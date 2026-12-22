@@ -117,7 +117,9 @@ func RawAccess(t testing.TB, allowed ...string) {
 						}
 					}
 					declared[place] = true
-					inspect(t, fset, d.Body, info, place, p.ImportPath, allow, used)
+					if d.Body != nil {
+						inspect(t, fset, d.Body, info, place, p.ImportPath, allow, used)
+					}
 				case *ast.GenDecl:
 					for _, spec := range d.Specs {
 						v, ok := spec.(*ast.ValueSpec)
