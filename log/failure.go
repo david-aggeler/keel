@@ -90,12 +90,32 @@ func failureCause(err error) string {
 		return failureCause(cause)
 	}
 	text := err.Error()
-	if e := firstOperationalError(errors.Unwrap(err)); e != nil {
-		if tail := failureCause(e.Unwrap()); tail != "" {
-			text += ": " + tail
-		}
+	for _, tail := range failurePrivateCauses(err) {
+		text += ": " + tail
 	}
+
 	return text
+}
+
+// failurePrivateCauses walks wrappers and joins without rendering their text again.
+func failurePrivateCauses(err error) []string {
+	if err == nil {
+		return nil
+	}
+	if e, ok := err.(*OperationalError); ok {
+		if tail := failureCause(e); tail != "" {
+			return []string{tail}
+		}
+		return nil
+	}
+	if u, ok := err.(interface{ Unwrap() []error }); ok {
+		var tails []string
+		for _, child := range u.Unwrap() {
+			tails = append(tails, failurePrivateCauses(child)...)
+		}
+		return tails
+	}
+	return failurePrivateCauses(errors.Unwrap(err))
 }
 func failureReserved(k string) bool {
 	switch k {

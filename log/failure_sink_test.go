@@ -20,7 +20,7 @@ import (
 // DHF-TEST: keel/requirement-217
 // DHF-TEST: keel/ac-1012
 func TestFailureHostSinks(t *testing.T) {
-	for _, kind := range []string{"direct", "wrapped", "nested", "plain", "no cause"} {
+	for _, kind := range []string{"direct", "wrapped", "nested", "plain", "no cause", "joined"} {
 		t.Run(kind, func(t *testing.T) {
 			var console, external bytes.Buffer
 			dir := t.TempDir()
@@ -40,6 +40,9 @@ func TestFailureHostSinks(t *testing.T) {
 			var input error = e
 			want := "pw [REDACTED:c] refused"
 			switch kind {
+			case "joined":
+				input = errors.Join(e, errors.New("other"))
+				want = "pw [REDACTED:c] refused"
 			case "wrapped":
 				input = fmt.Errorf("sync a: %w", e)
 				want = "sync a: db.down (correlation_id=req-1): pw [REDACTED:c] refused"
