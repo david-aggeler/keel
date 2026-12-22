@@ -176,15 +176,17 @@ func Generate(seed int64) (Dataset, error) {
 		{"exact", encodedSecret}, {"query", url.QueryEscape(encodedSecret)}, {"path", url.PathEscape(encodedSecret)},
 		{"json_html", string(jsonBytes[1 : len(jsonBytes)-1])}, {"json", plain[1 : len(plain)-1]},
 	}
-	for offset := range 3 {
-		input := strings.Repeat("x", offset) + encodedSecret
-		encoded := base64.StdEncoding.EncodeToString([]byte(input))
-		start, end := (offset*8+5)/6, len(input)*8/6
-		encodings = append(encodings, struct{ name, value string }{fmt.Sprintf("base64_%d", offset), encoded[start:end]})
-	}
+
 	for _, encoding := range encodings {
 		line := add("encoding/"+encoding.name, prefix, encoding.value, "\n", "[REDACTED:fixture]")
 		line.Encoding = encoding.name
+	}
+	for offset := range 3 {
+		input := strings.Repeat("x", offset) + encodedSecret + "suffix"
+		encoded := base64.StdEncoding.EncodeToString([]byte(input))
+		start, end := offset*8/6, ((offset+len(encodedSecret))*8+5)/6
+		line := add(fmt.Sprintf("encoding/base64_%d", offset), encoded[:start], encoded[start:end], encoded[end:]+"\n", "[REDACTED:fixture]")
+		line.Encoding = fmt.Sprintf("base64_%d", offset)
 	}
 	value := fixtureValue{Value: secret}
 	object := fixtureStruct{Value: secret}
