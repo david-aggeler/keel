@@ -189,7 +189,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	running = proc
 	close(ready)
 	if err != nil {
-		return nil, fmt.Errorf("keel/exec/codex: start %s: %w", bin, err)
+		return nil, fmt.Errorf("keel/exec/codex: %w", err)
 	}
 
 	processResult, waitErr := proc.Wait()

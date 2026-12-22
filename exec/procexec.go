@@ -367,7 +367,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// record. No exit_code: no process exists to have one.
 		// DHF-REQ: keel/requirement-183
 		logAt(logger, failure, "process end", endArgs(startAttrs, started, "error", err.Error())...)
-		return nil, fmt.Errorf("keel/exec: start %s: %w", req.Program, err)
+		// DHF-REQ: keel/requirement-211
+		cause := fmt.Errorf("keel/exec: start %s: %w", req.Program, err)
+		return nil, &maskedStartError{cause: cause, text: loggerRedactor(logger).RedactString(cause.Error())}
 	}
 
 	p := &Process{
@@ -1141,3 +1143,12 @@ func (w *captureWriter) byteCount() int64 {
 // RedactString protects adapter records and error text with this run's current engine.
 // DHF-REQ: keel/requirement-211
 func (p *Process) RedactString(s string) string { return loggerRedactor(p.logger).RedactString(s) }
+
+// maskedStartError protects the displayed text while retaining the original cause.
+type maskedStartError struct {
+	cause error
+	text  string
+}
+
+func (e *maskedStartError) Error() string { return e.text }
+func (e *maskedStartError) Unwrap() error { return e.cause }

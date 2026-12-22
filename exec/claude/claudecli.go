@@ -249,7 +249,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		}
 	}()
 	if startErr != nil {
-		return nil, fmt.Errorf("keel/exec/claude: start %s: %w", bin, startErr)
+		return nil, fmt.Errorf("keel/exec/claude: %w", startErr)
 	}
 	procResult, runErr := proc.Wait()
 	exitCode := procResult.ExitCode
