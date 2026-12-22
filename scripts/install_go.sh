@@ -76,7 +76,24 @@ if ! command -v sha256sum >/dev/null 2>&1; then
 	exit 1
 fi
 
-ARCHIVE="$(mktemp "${TMPDIR:-/tmp}/${TARBALL}.XXXXXX")"
+# The archive must live outside $HOME/go: the replace below deletes that tree
+# before tar reads the archive. Compare physical paths so a symlinked TMPDIR
+# cannot hide the overlap.
+# DHF-REQ: keel/requirement-221 (keel/ac-1046)
+TMP_BASE="${TMPDIR:-/tmp}"
+if ! TMP_REAL="$(cd -P -- "${TMP_BASE}" 2>/dev/null && pwd -P)"; then
+	echo "install_go.sh: TMPDIR \"${TMP_BASE}\" is not an accessible directory; refusing to install" >&2
+	exit 1
+fi
+if [[ -d "${GOROOT_DIR}" ]]; then
+	GOROOT_REAL="$(cd -P -- "${GOROOT_DIR}" && pwd -P)"
+	if [[ "${TMP_REAL}" == "${GOROOT_REAL}" || "${TMP_REAL}" == "${GOROOT_REAL}/"* ]]; then
+		echo "install_go.sh: TMPDIR \"${TMP_BASE}\" resolves inside ${GOROOT_DIR}, which the install replaces; set TMPDIR outside it" >&2
+		exit 1
+	fi
+fi
+
+ARCHIVE="$(mktemp "${TMP_REAL}/${TARBALL}.XXXXXX")"
 trap 'rm -f "${ARCHIVE}"' EXIT
 
 echo "Downloading ${TARBALL}..."
@@ -84,7 +101,9 @@ curl -fsSL "${DOWNLOAD_URL}" -o "${ARCHIVE}"
 
 # Verify the completed download before $HOME/go or the toolchain cache changes.
 # DHF-REQ: keel/requirement-221 (keel/ac-1040, keel/ac-1046)
-ACTUAL_SHA256="$(sha256sum "${ARCHIVE}")"
+# Hash stdin: with a file operand GNU sha256sum escapes a path holding a
+# backslash or newline and prefixes the digest with "\".
+ACTUAL_SHA256="$(sha256sum <"${ARCHIVE}")"
 ACTUAL_SHA256="${ACTUAL_SHA256%% *}"
 if [[ "$ACTUAL_SHA256" != "$GO_SHA256" ]]; then
 	echo "install_go.sh: SHA-256 mismatch for ${TARBALL}: expected ${GO_SHA256}, actual ${ACTUAL_SHA256}; archive deleted, ${GOROOT_DIR} unchanged" >&2

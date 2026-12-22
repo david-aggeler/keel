@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -14,9 +15,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// installGoTarball is the archive file name scripts/install_go.sh downloads for its pin.
-const installGoTarball = "go1.27.5.linux-amd64.tar.gz"
 
 // installGoTools are the external commands scripts/install_go.sh runs. Tests
 // expose them on PATH as symlinks next to the stub curl, so no real curl and no
@@ -43,21 +41,44 @@ type installGoHarness struct {
 	digest   string
 	curlLog  string
 	cacheDir string
+	// pin is the GO_VERSION literal of the committed script; tarball its archive name.
+	pin     string
+	tarball string
+}
+
+// installGoPin parses GO_VERSION and ARCH from the committed script, so a pin
+// bump never needs a test edit.
+func installGoPin(t *testing.T) (version, tarball string) {
+	t.Helper()
+	body := readInstallGoScript(t)
+	v := regexp.MustCompile(`(?m)^GO_VERSION="([^"]+)"$`).FindStringSubmatch(body)
+	a := regexp.MustCompile(`(?m)^ARCH="([^"]+)"$`).FindStringSubmatch(body)
+	if v == nil || a == nil {
+		t.Fatal("install_go.sh: no GO_VERSION=\"...\" or ARCH=\"...\" literal")
+	}
+	return v[1], fmt.Sprintf("go%s.linux-%s.tar.gz", v[1], a[1])
 }
 
 // newInstallGoHarness builds a HOME, a TMPDIR, a stub PATH and a local Go
 // archive that carries go/VERSION=archiveVersion and a stub go/bin/go.
+// An empty archiveVersion means the committed pin.
 func newInstallGoHarness(t *testing.T, archiveVersion string, omitTools ...string) *installGoHarness {
 	t.Helper()
+	pin, tarball := installGoPin(t)
+	if archiveVersion == "" {
+		archiveVersion = "go" + pin
+	}
 	base := t.TempDir()
 	h := &installGoHarness{
 		t:        t,
 		home:     filepath.Join(base, "home"),
 		tmpDir:   filepath.Join(base, "tmp"),
 		stubDir:  filepath.Join(base, "stubs"),
-		archive:  filepath.Join(base, "archive", installGoTarball),
+		archive:  filepath.Join(base, "archive", tarball),
 		curlLog:  filepath.Join(base, "curl.log"),
 		cacheDir: filepath.Join(base, "home", ".gopath", "pkg", "mod", "golang.org", "toolchain@v0.0.1-go1.26.0.linux-amd64"),
+		pin:      pin,
+		tarball:  tarball,
 	}
 	for _, dir := range []string{h.home, h.tmpDir, h.stubDir, filepath.Dir(h.archive)} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -68,26 +89,14 @@ func newInstallGoHarness(t *testing.T, archiveVersion string, omitTools ...strin
 	for _, name := range omitTools {
 		omitted[name] = true
 	}
+	var tools []string
 	for _, name := range installGoTools {
-		if omitted[name] {
-			continue
-		}
-		realPath, err := exec.LookPath(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(realPath, filepath.Join(h.stubDir, name)); err != nil {
-			t.Fatal(err)
+		if !omitted[name] {
+			tools = append(tools, name)
 		}
 	}
 	// The stub curl uses cp; it is not a tool of the script under test.
-	cpPath, err := exec.LookPath("cp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(cpPath, filepath.Join(h.stubDir, "cp")); err != nil {
-		t.Fatal(err)
-	}
+	linkHostTools(t, h.stubDir, append(tools, "cp")...)
 	if err := os.WriteFile(filepath.Join(h.stubDir, "curl"), []byte(installGoStubCurl), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -259,6 +268,9 @@ func (h *installGoHarness) curlCalls() int {
 func (h *installGoHarness) assertTmpEmpty() {
 	h.t.Helper()
 	entries, err := os.ReadDir(h.tmpDir)
+	if os.IsNotExist(err) {
+		return
+	}
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -268,6 +280,18 @@ func (h *installGoHarness) assertTmpEmpty() {
 			names = append(names, e.Name())
 		}
 		h.t.Errorf("downloaded archive left in TMPDIR: %v", names)
+	}
+}
+
+// assertRefusedBeforeDownload checks a refusal happened before curl ran and
+// before the toolchain cache prune.
+func (h *installGoHarness) assertRefusedBeforeDownload() {
+	h.t.Helper()
+	if got := h.curlCalls(); got != 0 {
+		h.t.Errorf("curl calls = %d, want 0 (refusal must precede the download)", got)
+	}
+	if _, err := os.Stat(h.cacheDir); err != nil {
+		h.t.Errorf("toolchain cache dir was pruned on a refused install: %v", err)
 	}
 }
 
@@ -291,7 +315,7 @@ func TestInstallGoInstallsArchiveWhoseDigestMatches(t *testing.T) {
 		prior string
 	}{{"fresh_home", ""}, {"replaces_other_version", "1.26.0"}} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newInstallGoHarness(t, "go1.27.5")
+			h := newInstallGoHarness(t, "")
 			if tc.prior != "" {
 				h.seedPriorGo(tc.prior)
 			}
@@ -306,8 +330,8 @@ func TestInstallGoInstallsArchiveWhoseDigestMatches(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if first := strings.SplitN(string(version), "\n", 2)[0]; first != "go1.27.5" {
-				t.Errorf("$HOME/go/VERSION first line = %q, want go1.27.5", first)
+			if first := strings.SplitN(string(version), "\n", 2)[0]; first != "go"+h.pin {
+				t.Errorf("$HOME/go/VERSION first line = %q, want go%s", first, h.pin)
 			}
 			if _, err := os.Stat(filepath.Join(h.home, "go", "SENTINEL")); !os.IsNotExist(err) {
 				t.Errorf("prior toolchain file survived the replace: %v", err)
@@ -324,7 +348,7 @@ func TestInstallGoInstallsArchiveWhoseDigestMatches(t *testing.T) {
 func TestInstallGoDigestMismatchLeavesGorootUnchanged(t *testing.T) {
 	// The committed script runs unmodified: its committed digest is the
 	// published one for the real archive, never the stub archive's digest.
-	h := newInstallGoHarness(t, "go1.27.5")
+	h := newInstallGoHarness(t, "")
 	h.seedPriorGo("1.26.0")
 	before := h.snapshot()
 	stdout, stderr, err := h.run(committedInstallGoScript(t))
@@ -335,7 +359,7 @@ func TestInstallGoDigestMismatchLeavesGorootUnchanged(t *testing.T) {
 	if expected == nil {
 		t.Fatal("install_go.sh has no committed GO_SHA256 literal")
 	}
-	for _, want := range []string{installGoTarball, expected[1], h.digest} {
+	for _, want := range []string{h.tarball, expected[1], h.digest} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr missing %q:\n%s", want, stderr)
 		}
@@ -357,7 +381,7 @@ func TestInstallGoRefusesMissingOrMalformedDigest(t *testing.T) {
 		{"non_hex", strings.Repeat("g", 64)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newInstallGoHarness(t, "go1.27.5")
+			h := newInstallGoHarness(t, "")
 			h.seedPriorGo("1.26.0")
 			before := h.snapshot()
 			stdout, stderr, err := h.run(h.scriptWithDigest(tc.digest))
@@ -368,6 +392,7 @@ func TestInstallGoRefusesMissingOrMalformedDigest(t *testing.T) {
 				t.Errorf("stderr does not name GO_SHA256 and show the value %q:\n%s", tc.digest, stderr)
 			}
 			assertSnapshotEqual(t, before, h.snapshot())
+			h.assertRefusedBeforeDownload()
 			h.assertTmpEmpty()
 		})
 	}
@@ -375,7 +400,7 @@ func TestInstallGoRefusesMissingOrMalformedDigest(t *testing.T) {
 
 // DHF-TEST: keel/requirement-221 (keel/ac-1050)
 func TestInstallGoRefusesWithoutSha256sum(t *testing.T) {
-	h := newInstallGoHarness(t, "go1.27.5", "sha256sum")
+	h := newInstallGoHarness(t, "", "sha256sum")
 	h.seedPriorGo("1.26.0")
 	before := h.snapshot()
 	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
@@ -386,13 +411,14 @@ func TestInstallGoRefusesWithoutSha256sum(t *testing.T) {
 		t.Errorf("stderr does not name sha256sum:\n%s", stderr)
 	}
 	assertSnapshotEqual(t, before, h.snapshot())
+	h.assertRefusedBeforeDownload()
 	h.assertTmpEmpty()
 }
 
 // DHF-TEST: keel/requirement-221 (keel/ac-1052)
 func TestInstallGoAlreadyPinnedSkipsDownload(t *testing.T) {
-	h := newInstallGoHarness(t, "go1.27.5")
-	h.seedPriorGo("1.27.5")
+	h := newInstallGoHarness(t, "")
+	h.seedPriorGo(h.pin)
 	before := h.snapshot()
 	stdout, stderr, err := h.run(committedInstallGoScript(t))
 	if err != nil {
@@ -403,4 +429,57 @@ func TestInstallGoAlreadyPinnedSkipsDownload(t *testing.T) {
 	}
 	assertSnapshotEqual(t, before, h.snapshot())
 	h.assertTmpEmpty()
+}
+
+// A TMPDIR whose path holds a backslash must not corrupt the computed digest:
+// a genuine archive installs.
+// DHF-TEST: keel/requirement-221 (keel/ac-1040)
+func TestInstallGoVerifiesArchiveUnderBackslashTmpdir(t *testing.T) {
+	h := newInstallGoHarness(t, "")
+	h.tmpDir = filepath.Join(filepath.Dir(h.tmpDir), `tmp\dir`)
+	if err := os.MkdirAll(h.tmpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.seedPriorGo("1.26.0")
+	stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+	if err != nil {
+		t.Fatalf("install_go.sh refused a matching archive under TMPDIR=%q: %v\nstdout:\n%s\nstderr:\n%s", h.tmpDir, err, stdout, stderr)
+	}
+	if !strings.Contains(stdout, "verified for "+h.tarball+": "+h.digest) {
+		t.Errorf("stdout does not state the verified digest %s:\n%s", h.digest, stdout)
+	}
+	h.assertTmpEmpty()
+}
+
+// A TMPDIR inside $HOME/go would put the verified archive under the tree the
+// replace deletes; the script refuses before any download or GOROOT change.
+// DHF-TEST: keel/requirement-221 (keel/ac-1046)
+func TestInstallGoRefusesTmpdirInsideGoroot(t *testing.T) {
+	for _, tc := range []struct{ name, rel string }{
+		{"subdir", filepath.Join("go", "tmp")},
+		{"goroot_itself", "go"},
+		{"via_symlink", "link"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newInstallGoHarness(t, "")
+			h.seedPriorGo("1.26.0")
+			if err := os.MkdirAll(filepath.Join(h.home, "go", "tmp"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(h.home, "go", "tmp"), filepath.Join(h.home, "link")); err != nil {
+				t.Fatal(err)
+			}
+			h.tmpDir = filepath.Join(h.home, tc.rel)
+			before := h.snapshot()
+			stdout, stderr, err := h.run(h.scriptWithDigest(h.digest))
+			if err == nil {
+				t.Fatalf("install_go.sh exited 0 with TMPDIR=%q inside $HOME/go\nstdout:\n%s\nstderr:\n%s", h.tmpDir, stdout, stderr)
+			}
+			if !strings.Contains(stderr, "TMPDIR") || !strings.Contains(stderr, filepath.Join(h.home, "go")) {
+				t.Errorf("stderr does not name TMPDIR and $HOME/go:\n%s", stderr)
+			}
+			assertSnapshotEqual(t, before, h.snapshot())
+			h.assertRefusedBeforeDownload()
+		})
+	}
 }
