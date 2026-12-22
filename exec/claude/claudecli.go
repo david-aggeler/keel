@@ -121,6 +121,8 @@ type Denial struct {
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-134
 type Result struct {
+	// Process reports the child run facts.
+	Process    procexec.Result
 	Text       string          // final result text
 	IsError    bool            // result event is_error flag
 	NumTurns   int             // agentic turns consumed
@@ -175,7 +177,7 @@ type resultEvent struct {
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-134, keel/requirement-2, openbrain/requirement-615, keel/requirement-81
 // DHF-REQ: keel/requirement-156
-func Run(ctx context.Context, req Request) (*Result, error) {
+func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/claude: empty prompt")
 	}
@@ -228,12 +230,17 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 	})
+	var procResult procexec.Result
+	defer func() {
+		if startErr == nil {
+			runError = procexec.WithResult(runError, procResult)
+		}
+	}()
 	var runErr error
 	exitCode := -1
 	if startErr != nil {
 		runErr = startErr
 	} else {
-		var procResult procexec.Result
 		procResult, runErr = proc.Wait()
 		exitCode = procResult.ExitCode
 	}
@@ -283,6 +290,7 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 		Raw:        json.RawMessage(out),
 		Denials:    ev.PermissionDenials,
 		ExitCode:   exitCode,
+		Process:    procResult,
 		Events:     stdout.Events(),
 		Limit:      limit,
 	}

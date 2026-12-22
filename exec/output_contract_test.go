@@ -125,7 +125,7 @@ func TestOutputContractHasNoAlternateDeliveryFields(t *testing.T) {
 	for i := 0; i < r.NumField(); i++ {
 		names = append(names, r.Field(i).Name)
 	}
-	if strings.Join(names, ",") != "ExitCode,Duration" {
+	if strings.Join(names, ",") != "ExitCode,Duration,KillReason,StdoutBytes,StderrBytes" {
 		t.Fatalf("Result fields = %v", names)
 	}
 	q := reflect.TypeOf(procexec.Request{})

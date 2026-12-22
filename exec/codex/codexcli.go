@@ -37,6 +37,8 @@ type Event struct {
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7
 type Result struct {
+	// Process reports the child run facts.
+	Process procexec.Result
 	// Events is every decoded event, in arrival order.
 	Events []Event
 	// ThreadID is the codex thread id from the thread.started event, when
@@ -122,7 +124,7 @@ type Request struct {
 // whatever the event stream held.
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7, openbrain/requirement-181, keel/requirement-2, keel/requirement-81
-func Run(ctx context.Context, req Request) (*Result, error) {
+func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/codex: empty prompt")
 	}
@@ -183,6 +185,8 @@ func Run(ctx context.Context, req Request) (*Result, error) {
 
 	processResult, waitErr := proc.Wait()
 	res.ExitCode = processResult.ExitCode
+	res.Process = processResult
+	defer func() { runError = procexec.WithResult(runError, processResult) }()
 	if n := len(res.Events); n > 0 {
 		res.Final = &res.Events[n-1]
 	}
