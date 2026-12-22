@@ -3,6 +3,7 @@ package exec_test
 import (
 	"bytes"
 	"context"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -81,10 +82,10 @@ func TestProcessEndCommandLineKeepsSensitiveArgumentsRedacted(t *testing.T) {
 		Writer:           &logBuf,
 	})
 	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
-		Logger:        logger,
-		Program:       "sh",
-		Args:          []string{"-c", "echo done", secret},
-		SensitiveArgs: map[int]bool{2: true},
+		Logger:  logger,
+		Program: "sh",
+		Args:    []string{"-c", "echo done", secret},
+		Env:     procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
 	})
 	if err != nil {
 		t.Fatalf("ProcessStart: %v", err)

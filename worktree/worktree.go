@@ -2,6 +2,7 @@ package worktree
 
 import (
 	"context"
+	procexec "github.com/david-aggeler/keel/exec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,7 @@ type Config struct {
 	GitBin string
 	// Env is the child git process environment as "KEY=VALUE" entries. Nil
 	// inherits this process's environment unchanged.
-	Env []string
+	Env *procexec.Env
 	// Logger receives the START/END lifecycle record of every git invocation.
 	// Nil uses keel/exec's default logger.
 	Logger Logger
@@ -160,7 +161,7 @@ type Manager struct {
 	branchPrefix string
 	base         string
 	gitBin       string
-	env          []string
+	env          *procexec.Env
 	logger       Logger
 	excludePaths []string
 }

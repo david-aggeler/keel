@@ -3,6 +3,7 @@ package worktree_test
 import (
 	"context"
 	"errors"
+	procexec "github.com/david-aggeler/keel/exec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,7 +15,7 @@ import (
 func newManager(t *testing.T, cfg worktree.Config) *worktree.Manager {
 	t.Helper()
 	if cfg.Env == nil {
-		cfg.Env = gitEnv
+		cfg.Env = procexec.NewEnv().SetEntries(gitEnv...)
 	}
 	m, err := worktree.New(cfg)
 	if err != nil {

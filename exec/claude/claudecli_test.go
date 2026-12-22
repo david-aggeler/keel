@@ -121,7 +121,7 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 }
 
 // TestRun_NilEnvLeavesParentEnvironmentIntact proves a Request with no Env
-// leaves the child with the inherited process environment.
+// gives the child only its adapter profile.
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
@@ -145,7 +145,7 @@ func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
 		t.Fatalf("read child env: %v", err)
 	}
 	got := strings.Split(strings.TrimSuffix(string(envBytes), "\n"), "\n")
-	want := []string{"inherited", ""}
+	want := []string{"", ""}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("child env = %q, want %q", got, want)
 	}

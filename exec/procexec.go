@@ -86,9 +86,6 @@ type Request struct {
 	// sink the caller did not supply. Inject a logger to get records, or
 	// [keel/log.Discard] to state the silence deliberately.
 	Logger processLogger
-	// SensitiveArgs marks argv indices whose values must be masked as [REDACTED]
-	// in the logged command line (e.g. a token passed positionally).
-	SensitiveArgs map[int]bool
 	// Configure, when non-nil, is called with the prepared [os/exec.Cmd] just
 	// before it starts — the escape hatch for setting a process group, custom
 	// Cancel, WaitDelay, or other fields keel/exec does not model directly.
@@ -277,7 +274,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	// DHF-REQ: keel/requirement-183
 	startAttrs := withProcessID([]any{
 		"program", req.Program,
-		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs, loggerRedactor(logger)),
+		"command_line", renderCommandLine(req.Program, req.Args, nil, loggerRedactor(logger)),
 		"working_dir", workingDir,
 	}, processID)
 	if req.MaxOutputBytes > 0 {
