@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/david-aggeler/keel/exec/internal/envprofile"
+	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"sort"
 	"strconv"
 	"strings"
@@ -661,14 +661,6 @@ func trimProgressDetail(s string) string {
 
 // NewEnv returns the base profile and the adapter configuration directory.
 // DHF-REQ: keel/requirement-156
-func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CLAUDE_CONFIG_DIR") }
+func NewEnv() *procexec.Env { return adapterenv.New("CLAUDE_CONFIG_DIR", true) }
 
-func versionEnv() *procexec.Env {
-	env := procexec.NewEnv().Inherit("CLAUDE_CONFIG_DIR")
-	for _, name := range strings.Fields(envprofile.Base) {
-		if !strings.HasSuffix(strings.ToLower(name), "_proxy") {
-			env.Inherit(name)
-		}
-	}
-	return env
-}
+func versionEnv() *procexec.Env { return adapterenv.New("CLAUDE_CONFIG_DIR", false) }

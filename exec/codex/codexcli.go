@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/david-aggeler/keel/exec/internal/envprofile"
+	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"os"
 	"strings"
 	"time"
@@ -619,14 +619,6 @@ func Version(ctx context.Context, bin string) (string, error) {
 
 // NewEnv returns the base profile and the adapter configuration directory.
 // DHF-REQ: keel/requirement-156
-func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CODEX_HOME") }
+func NewEnv() *procexec.Env { return adapterenv.New("CODEX_HOME", true) }
 
-func versionEnv() *procexec.Env {
-	env := procexec.NewEnv().Inherit("CODEX_HOME")
-	for _, name := range strings.Fields(envprofile.Base) {
-		if !strings.HasSuffix(strings.ToLower(name), "_proxy") {
-			env.Inherit(name)
-		}
-	}
-	return env
-}
+func versionEnv() *procexec.Env { return adapterenv.New("CODEX_HOME", false) }

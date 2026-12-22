@@ -104,15 +104,24 @@ func TestGitCredentialHostMatrix(t *testing.T) {
 	if hasSecret(string(data)) {
 		t.Fatal("secret in argv")
 	}
-	if !hasSecret(string(data) + " planted-argv=" + planted) {
-		t.Fatal("argv positive control failed")
-	}
 	control := filepath.Join(home, "positive-control")
 	if err := os.WriteFile(control, []byte(planted), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if found := scanDisk(); len(found) != 1 || found[0] != control {
 		t.Fatal("disk positive control failed")
+	}
+	controlCmd := exec.Command("git", "-c", "alias.observe=!/bin/true", "observe", planted)
+	controlCmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_TRACE=" + trace}
+	if out, err := controlCmd.CombinedOutput(); err != nil {
+		t.Fatalf("argument control: %v: %s", err, out)
+	}
+	data, err = os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasSecret(string(data)) {
+		t.Fatal("argv positive control failed")
 	}
 	for _, value := range []string{"0", "1"} {
 		e := procexec.NewEnv().SetGitCredential("https://h", "u", redact.NewSecret(planted))

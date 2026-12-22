@@ -2,6 +2,7 @@ package exec_test
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"os/exec"
 	"strings"
@@ -59,6 +60,46 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 				}
 				if out != name+"="+value+"\n" {
 					t.Fatalf("override got %q", out)
+				}
+			}
+		}
+
+		if name == "HTTPS_PROXY" {
+			raw := "http://u:password-canary-987@proxy:3128"
+			u, err := redact.ParseSecretURL(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, before := range []bool{true, false} {
+				env := procexec.NewEnv()
+				if before {
+					env.SetSecretURL(name, u)
+				}
+				env.InheritFor(profile)
+				if !before {
+					env.SetSecretURL(name, u)
+				}
+				var logs strings.Builder
+				out := procexec.NewCapture(4096)
+				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: env, Stdout: out, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = p.Wait(); err != nil {
+					t.Fatal(err)
+				}
+				if out.String() != name+"="+raw+"\n" {
+					t.Fatal("URL override changed")
+				}
+				p, err = procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' password-canary-987"}, Env: env, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = p.Wait(); err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(logs.String(), "password-canary-987") || !strings.Contains(logs.String(), "[REDACTED:HTTPS_PROXY]") {
+					t.Fatal("password-alone URL masking absent")
 				}
 			}
 		}

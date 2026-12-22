@@ -96,21 +96,81 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		logger := slog.New(slog.NewTextHandler(&logs, nil))
 		dir := t.TempDir()
 		stub := filepath.Join(dir, "stub")
-		event := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("x", 155) + canary + `"}]}}`
+		// One visible marker plus a second secret crossing the 160-byte detail boundary.
+		detail := canary + strings.Repeat("x", 155-len(canary)) + canary + strings.Repeat("x", 40)
+		event := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + detail + `"}]}}`
 		if adapter == "codex" {
-			event = `{"type":"item.completed","item":{"type":"agent_message","text":"` + canary + `"}}`
+			event = `{"type":"item.completed","item":{"type":"agent_message","text":"` + detail + `"}}`
 		}
-		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' '"+event+"'\nexit 3\n"), 0700); err != nil {
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' '"+event+"'\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		env := procexec.NewEnv().SetSecret("DB_PW", redact.NewSecret(canary))
+		var err error
+		var exit int
 		if adapter == "claude" {
-			_, _ = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			result, e := Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			err = e
+			if result != nil {
+				exit = result.ExitCode
+			} else {
+				exit = -1
+			}
 		} else {
-			_, _ = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			result, e := codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			err = e
+			if result != nil {
+				exit = result.ExitCode
+			} else {
+				exit = -1
+			}
 		}
-		if strings.Contains(logs.String(), canary[:5]) {
-			t.Fatalf("%s progress leaked", adapter)
+		facts, ok := procexec.FactsOf(err)
+		if err == nil || !ok || facts["exit_code"] != 3 || (exit != -1 && exit != 3) {
+			t.Fatalf("%s outcome: exit=%d err=%v", adapter, exit, err)
+		}
+		if !strings.Contains(err.Error(), "[REDACTED:DB_PW]") {
+			t.Fatalf("%s missing error marker", adapter)
+		}
+		text := logs.String()
+		if !strings.Contains(text, adapter+" progress") || !strings.Contains(text, "detail=") || !strings.Contains(text, "[REDACTED:DB_PW]") {
+			t.Fatalf("%s missing progress/marker", adapter)
+		}
+		for i := 0; i+4 <= len(canary); i++ {
+			if strings.Contains(text, canary[i:i+4]) || strings.Contains(err.Error(), canary[i:i+4]) {
+				t.Fatalf("%s leaked secret fragment", adapter)
+			}
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-211, keel/ac-993
+func TestAdapterNilEnvironmentRejectsProxy(t *testing.T) {
+	if os.Getenv("KEEL_PROXY_CHILD") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestAdapterNilEnvironmentRejectsProxy$")
+		cmd.Env = []string{"KEEL_PROXY_CHILD=1", "HTTPS_PROXY=http://u:proxy-canary-987@proxy:3128"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+	for _, adapter := range []string{"claude", "codex"} {
+		file := filepath.Join(t.TempDir(), "started")
+		stub := filepath.Join(t.TempDir(), "stub")
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\ntouch '"+file+"'\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		var err error
+		if adapter == "claude" {
+			_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x"})
+		} else {
+			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x"})
+		}
+		if err == nil || !strings.Contains(err.Error(), "environment variable HTTPS_PROXY holds a credential") || strings.Contains(err.Error(), "proxy-canary-987") {
+			t.Fatalf("%s: %v", adapter, err)
+		}
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatal("child ran")
 		}
 	}
 }

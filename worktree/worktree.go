@@ -50,7 +50,7 @@ type Config struct {
 	Base string
 	// GitBin is the git binary to execute. Empty resolves "git" through PATH.
 	GitBin string
-	// Env is the child git process environment as "KEY=VALUE" entries. Nil
+	// Env is the complete child git process environment. Nil
 	// inherits this process's environment unchanged.
 	Env *procexec.Env
 	// Logger receives the START/END lifecycle record of every git invocation.
