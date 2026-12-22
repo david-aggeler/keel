@@ -20,7 +20,7 @@ import (
 
 type listedPackage struct {
 	ImportPath, Dir, Export string
-	GoFiles, CgoFiles       []string
+	CompiledGoFiles         []string
 	DepOnly                 bool
 	Error                   *struct{ Err string }
 }
@@ -44,7 +44,7 @@ func RawAccess(t testing.TB, allowed ...string) {
 		t.Errorf("keel/redact/redactcheck: cannot check module: %v", err)
 		return
 	}
-	cmd = exec.Command("go", "list", "-e", "-deps", "-export", "-json", "./...")
+	cmd = exec.Command("go", "list", "-e", "-deps", "-export", "-compiled", "-json", "./...")
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -86,8 +86,12 @@ func RawAccess(t testing.TB, allowed ...string) {
 		}
 		var files []*ast.File
 		failed := false
-		for _, name := range append(p.GoFiles, p.CgoFiles...) {
-			f, err := parser.ParseFile(fset, filepath.Join(p.Dir, name), nil, 0)
+		// Compiled files include cgo translations with original source line directives.
+		for _, name := range p.CompiledGoFiles {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(p.Dir, name)
+			}
+			f, err := parser.ParseFile(fset, name, nil, 0)
 			if err != nil {
 				t.Errorf("keel/redact/redactcheck: cannot check %s: %v", p.ImportPath, err)
 				failed = true

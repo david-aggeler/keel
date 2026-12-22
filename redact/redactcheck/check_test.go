@@ -187,3 +187,47 @@ func TestInvalidModule(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 }
+
+// DHF-TEST: keel/requirement-219
+func TestCgo(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("CGO_ENABLED", "1")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module cgo.test/m\n\ngo 1.27.5\nrequire github.com/david-aggeler/keel v0.0.0\nreplace github.com/david-aggeler/keel => " + root + "\n",
+		"use.go": `package m
+/* typedef int number; */
+import "C"
+import "github.com/david-aggeler/keel/redact"
+var number C.number
+func Read() string { number = 1; return redact.NewSecret("fixture").Expose() }
+`,
+		"check_test.go": `package m
+import ("testing"; "os"; "github.com/david-aggeler/keel/redact/redactcheck")
+func TestCheck(t *testing.T) { if os.Getenv("ALLOW_CGO") == "1" { redactcheck.RawAccess(t, "cgo.test/m.Read") } else { redactcheck.RawAccess(t) } }
+`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	for _, allowed := range []string{"1", "0"} {
+		t.Setenv("ALLOW_CGO", allowed)
+		out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+		if allowed == "1" {
+			if err != nil {
+				t.Fatalf("valid cgo package: %v: %s", err, out)
+			}
+		} else if err == nil || strings.Contains(string(out), "cannot check") || strings.Count(string(out), "cgo.test/m.Read reads a raw secret with Secret.Expose") != 1 || !strings.Contains(string(out), "use.go:6:") {
+			t.Fatalf("want original-source raw use: %v: %s", err, out)
+		}
+	}
+}
