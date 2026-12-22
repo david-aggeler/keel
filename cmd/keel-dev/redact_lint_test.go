@@ -140,3 +140,34 @@ func TestLintRedactCrossFileTypes(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-15 keel/ac-1038
+func TestLintRedactGenericFieldsAndMethods(t *testing.T) {
+	for _, tc := range []struct {
+		name, source string
+		want         bool
+	}{
+		{"generic field", "type fields[T any] struct{Stdout T}; func x(){ _ = Stdin; _ = fields[int]{Stdout:1} }", false},
+		{"multiple type arguments", "type fields[T, U any] struct{Stdout T; Stderr U}; func x(){ _ = Stdin; _ = fields[int,int]{Stdout:1, Stderr:2} }", false},
+		{"generic map stream", "type streams[T comparable] map[T]int; func x(){ _ = streams[*File]{Stdout:1} }", true},
+		{"generic field stream", "type fields[T any] struct{Stdout T}; func x(){ _ = fields[*File]{Stdout:Stderr} }", true},
+		{"method names", "type value struct{}; func (value) Stdout(){}; func (*value) Stderr(){}; func x(){ _ = Stdin }", false},
+		{"method body stream", "type value struct{}; func (value) Stdout(){ _ = Stderr }", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			pkg := filepath.Join(dir, "redact")
+			if err := os.MkdirAll(pkg, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, pkg, "names.go", "package fixture\nimport . \"os\"\n"+tc.source+"\n")
+			err := runLint(dir, lintFixtureFiles(t, dir))
+			if (err != nil) != tc.want {
+				t.Fatalf("want violation %v, got %v", tc.want, err)
+			}
+			if tc.want && !strings.Contains(err.Error(), "names.go:3") {
+				t.Fatalf("missing location: %v", err)
+			}
+		})
+	}
+}

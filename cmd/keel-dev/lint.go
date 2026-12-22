@@ -698,6 +698,8 @@ func redactFieldNames(file *ast.File) map[*ast.Ident]bool {
 	names := make(map[*ast.Ident]bool)
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch node := n.(type) {
+		case *ast.FuncDecl:
+			names[node.Name] = true
 		case *ast.SelectorExpr:
 			names[node.Sel] = true
 		case *ast.Field:
@@ -728,6 +730,10 @@ func redactUnderlyingType(expr ast.Expr) ast.Expr {
 			}
 			expr = spec.Type
 		case *ast.ParenExpr:
+			expr = typ.X
+		case *ast.IndexExpr:
+			expr = typ.X
+		case *ast.IndexListExpr:
 			expr = typ.X
 		case *ast.StarExpr:
 			expr = typ.X
