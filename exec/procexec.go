@@ -78,7 +78,7 @@ type Request struct {
 	// MaxOutputBytes is an opt-in volume limit on combined bytes read from
 	// stdout and stderr, including discarded bytes. A positive N admits exactly
 	// N bytes; byte N+1 cancels the child and fails Wait with ErrOutputLimitExceeded.
-	// A non-positive value counts nothing and applies no default limit.
+	// A non-positive value applies no limit; observed streams are still counted.
 	MaxOutputBytes int
 	// Logger receives the START/END lifecycle and per-line output records, each
 	// carrying the child's process_id. Nil — including a typed nil such as a nil
@@ -155,6 +155,12 @@ type Result struct {
 	ExitCode int
 	// Duration is the wall-clock time from start to reap.
 	Duration time.Duration
+	// KillReason is writer_error, output_limit, context_cancel, or empty for a natural exit.
+	KillReason string
+	// StdoutBytes counts admitted stdout bytes; -1 means the stream was not read.
+	StdoutBytes int64
+	// StderrBytes counts admitted stderr bytes; -1 means the stream was not read.
+	StderrBytes int64
 }
 
 // Process is a started subprocess supervised by ProcessStart.
@@ -312,9 +318,11 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	cmd.Stdout, cmd.Stderr = nil, nil
 	if req.Stdout != nil || hasLogger || outputLimit != nil {
 		cmd.Stdout = stdout
+		stdout.observed = true
 	}
 	if req.Stderr != nil || hasLogger || outputLimit != nil {
 		cmd.Stderr = stderr
+		stderr.observed = true
 	}
 
 	// A typed-nil Leveler counts as no override, the same rule as Logger above:
@@ -381,7 +389,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 // DHF-REQ: keel/requirement-1, keel/requirement-24, keel/requirement-171, keel/requirement-183
 func (p *Process) Wait() (Result, error) {
 	if p == nil {
-		return Result{ExitCode: -1}, errors.New("keel/exec: nil process")
+		return Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}, errors.New("keel/exec: nil process")
 	}
 
 	p.once.Do(func() {
@@ -396,8 +404,11 @@ func (p *Process) Wait() (Result, error) {
 			exitCode = p.cmd.ProcessState.ExitCode()
 		}
 		p.result = Result{
-			ExitCode: exitCode,
-			Duration: time.Since(p.started),
+			ExitCode:    exitCode,
+			Duration:    time.Since(p.started),
+			KillReason:  p.outputFailure.Reason(),
+			StdoutBytes: p.stdout.byteCount(),
+			StderrBytes: p.stderr.byteCount(),
 		}
 		if outputErr := p.outputFailure.Err(); outputErr != nil {
 			p.waitErr = outputErr
@@ -438,14 +449,14 @@ func (p *Process) Wait() (Result, error) {
 		)...)
 	})
 
-	return p.result, p.waitErr
+	return p.result, WithResult(p.waitErr, p.result)
 }
 
 // endArgs builds the process end record's args for a started process.
 //
 // DHF-REQ: keel/requirement-183
 func (p *Process) endArgs(extra ...any) []any {
-	if reason := p.outputFailure.Reason(); reason != "" {
+	if reason := p.result.KillReason; reason != "" {
 		extra = append(extra, "kill_reason", reason)
 	}
 	return endArgs(p.startAttrs, p.started, extra...)
@@ -466,6 +477,8 @@ func endArgs(startAttrs []any, started time.Time, extra ...any) []any {
 }
 
 type captureWriter struct {
+	count          int64
+	observed       bool
 	pendingLast    byte
 	privateKey     pemstate.State
 	discardedKey   pemstate.DiscardedLine
@@ -504,6 +517,7 @@ func (w *captureWriter) Write(p []byte) (int, error) {
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.count += int64(allowed)
 
 	if w.logger != nil {
 		// os/exec does not guarantee a logical child line arrives in one Write,
@@ -1088,4 +1102,11 @@ func loggerRedactor(logger processLogger) *redaction.Engine {
 		}
 	}
 	return redaction.Default()
+}
+
+func (w *captureWriter) byteCount() int64 {
+	if !w.observed {
+		return -1
+	}
+	return w.count
 }
