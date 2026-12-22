@@ -461,8 +461,8 @@ func TestExitCodeForRedactsUsageErrorBeforeInjectedHandlers(t *testing.T) {
 	if strings.Contains(rendered, "usage-error-token") {
 		t.Fatalf("usage error leaked raw secret:\n%s", rendered)
 	}
-	if !strings.Contains(rendered, "Bearer [REDACTED]") {
-		t.Fatalf("usage error output missing redaction marker:\n%s", rendered)
+	if !strings.Contains(rendered, "correlation_id") || strings.Contains(rendered, "root_cause") {
+		t.Fatalf("usage error output must have a public id and no private cause:\n%s", rendered)
 	}
 }
 

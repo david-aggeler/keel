@@ -985,9 +985,8 @@ func worktreeExit(op string, err error) error {
 	if code == 0 {
 		code = worktree.CodeGit
 	}
-	return &logging.OperationalError{
-		Op:       "worktree " + op,
-		Err:      err,
-		ExitCode: int(code),
-	}
+	e := logging.NewOperationalError("", err)
+	e.Op = "worktree " + op
+	e.ExitCode = int(code)
+	return e
 }

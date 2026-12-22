@@ -177,19 +177,16 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 // DHF-REQ: keel/requirement-18
 func exitFor(logger *slog.Logger, err error) int {
 	if err != nil {
+		_ = logging.FromSlog(logger).Failure("keel-dev failed", err)
 		var usage cli.UsageError
 		if errors.As(err, &usage) {
-			logger.Error("keel-dev failed", "error", logging.RedactErr(err).Error())
 			return usage.ExitCode()
 		}
 		var opErr *logging.OperationalError
 		if errors.As(err, &opErr) {
-			logger.Error("keel-dev failed", slog.Any("err", opErr))
 			if opErr.ExitCode != 0 {
 				return opErr.ExitCode
 			}
-		} else {
-			logger.Error("keel-dev failed", "error", logging.RedactErr(err).Error())
 		}
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {

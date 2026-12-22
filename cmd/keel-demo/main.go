@@ -288,19 +288,17 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	)
 
 	startLine := logger.RunLogLine() + 1
-	opErr := &logging.OperationalError{
-		Op:        "keel-demo",
-		Message:   "structured failure",
-		Err:       errors.New("demo failure with Bearer demo-secret-token"),
-		Task:      "showcase",
-		LogFile:   logger.RunLogPath(),
-		StartLine: startLine,
-		ExitCode:  4,
-		Hint:      fmt.Sprintf("inspect %s from line %d", logger.RunLogPath(), startLine),
-		Metadata: map[string]any{
-			"mode":          mode,
-			"secret_detail": "Bearer demo-secret-token",
-		},
+	opErr := logging.NewOperationalError("", errors.New("demo failure with Bearer demo-secret-token"))
+	opErr.Op = "keel-demo"
+	opErr.Message = "structured failure"
+	opErr.Task = "showcase"
+	opErr.LogFile = logger.RunLogPath()
+	opErr.StartLine = startLine
+	opErr.ExitCode = 4
+	opErr.Hint = fmt.Sprintf("inspect %s from line %d", logger.RunLogPath(), startLine)
+	opErr.Metadata = map[string]any{
+		"mode":          mode,
+		"secret_detail": "Bearer demo-secret-token",
 	}
 	logger.Event("demo_failed", "structured failure", slog.Any("err", opErr))
 	return opErr
@@ -323,20 +321,18 @@ func exitCodeFor(logger *logging.Logger, err error) int {
 		defer closeLogger()
 		return exitCodeFor(logger, err)
 	}
-	// DHF-REQ: keel/requirement-18
+	// DHF-REQ: keel/requirement-217
+	_ = logger.Failure("keel-demo failed", err)
 	var usage cli.UsageError
 	if errors.As(err, &usage) {
-		logger.Error("keel-demo failed", "error", logging.RedactErr(err).Error())
 		return usage.ExitCode()
 	}
 	var opErr *logging.OperationalError
 	if errors.As(err, &opErr) {
-		logger.Error("keel-demo failed", slog.Any("err", opErr))
 		if opErr.ExitCode != 0 {
 			return opErr.ExitCode
 		}
 		return 1
 	}
-	logger.Error("keel-demo failed", "error", logging.RedactErr(err).Error())
 	return 1
 }

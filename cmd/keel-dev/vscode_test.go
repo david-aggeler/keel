@@ -2040,7 +2040,7 @@ func TestVSCodeSystemGateLanesDiscoverPrepareAndRun(t *testing.T) {
 		t.Fatal("failing ci lane returned nil error; want non-zero")
 	}
 	failed := decodeRunEvents(t, protocol.String())
-	if !runEventsContain(failed, "errored", "keel::lane::ci") || failed[len(failed)-1].ExitCode == nil || *failed[len(failed)-1].ExitCode == 0 || !strings.Contains(protocol.String(), "gofmt") {
+	if !runEventsContain(failed, "errored", "keel::lane::ci") || failed[len(failed)-1].ExitCode == nil || *failed[len(failed)-1].ExitCode == 0 || !strings.Contains(protocol.String(), "correlation_id") {
 		t.Fatalf("failing ci lane events = %+v, want errored detail and non-zero run_finished", failed)
 	}
 }

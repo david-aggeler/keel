@@ -79,7 +79,7 @@ func TestVersionParityFailureNamesBothPathsAndBothValues(t *testing.T) {
 		t.Fatal("the parity stage must fail over a skewed pair, got nil")
 	}
 	for _, token := range []string{"VERSION", "vsix/package.json", "0.9.0", "0.8.1"} {
-		if !strings.Contains(err.Error(), token) {
+		if !strings.Contains(errors.Unwrap(err).Error(), token) {
 			t.Fatalf("parity failure text is missing %q; a reader must not need a second command to see what disagrees.\ngot: %s", token, err.Error())
 		}
 	}

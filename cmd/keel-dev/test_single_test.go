@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/david-aggeler/keel/cli"
-	"log/slog"
+	logging "github.com/david-aggeler/keel/log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,9 +31,14 @@ func TestSingleContract(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var output bytes.Buffer
-			logger := slog.New(slog.NewTextHandler(&output, nil))
+			host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &output})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = host.Close() })
+			logger := host.Slog()
 			ctx := withRunState(context.Background(), logger, nil, root)
-			err := dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "unit", "./cmd/keel-dev/testdata/single", row.name})
+			err = dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "unit", "./cmd/keel-dev/testdata/single", row.name})
 			code := exitFor(logger, err)
 			if code != row.code || !strings.Contains(output.String(), row.want) || (row.absent != "" && strings.Contains(output.String(), row.absent)) {
 				t.Fatalf("code=%d output=%s", code, output.String())
@@ -92,10 +97,15 @@ func cliRuntimeForSingle() cli.RuntimeConfig { return cli.RuntimeConfig{Mode: cl
 // DHF-TEST: keel/requirement-220
 func TestSingleInvalidName(t *testing.T) {
 	var output bytes.Buffer
-	logger := slog.New(slog.NewTextHandler(&output, nil))
+	host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = host.Close() })
+	logger := host.Slog()
 	ctx := withRunState(context.Background(), logger, nil, ".")
 	for _, name := range []string{"", "TestA/", "/TestA", "TestA//child"} {
-		err := dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "unit", "./redact", name})
+		err = dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "unit", "./redact", name})
 		if code := exitFor(logger, err); code != 2 {
 			t.Fatalf("name %q: code=%d want usage error 2", name, code)
 		}
