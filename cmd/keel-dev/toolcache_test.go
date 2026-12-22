@@ -51,9 +51,10 @@ func failingGoStub(t *testing.T, dir string) {
 }
 
 // noisyFailingGoStub writes a `go` that fails after emitting on stdout, so the
-// install-failure message can be checked for the child's *stdout* — the stream
-// this call site tees into keel/log and therefore only captures because it sets
-// Request.CaptureWithTee (keel/requirement-150).
+// install-failure message can be checked for the child's stdout from a caller-held
+// procexec.Capture. The install call site sets Request.Stdout to
+// io.MultiWriter(lines, stdout), combining the line log writer and that capture
+// (keel/requirement-150).
 func noisyFailingGoStub(t *testing.T, dir string) {
 	t.Helper()
 	script := "#!/bin/sh\necho 'stub go: module lookup disabled'\necho 'stub go: install refused' >&2\nexit 1\n"
@@ -63,10 +64,10 @@ func noisyFailingGoStub(t *testing.T, dir string) {
 }
 
 // TestToolInstallFailureQuotesChildStdout: the install-failure message quotes
-// what the child said on stdout as well as stderr. The stdout tee that feeds the
-// line-wise keel/log records would otherwise suppress the Result capture, so this
-// pins the CaptureWithTee opt-in at the call site — without it the operator loses
-// the half of the diagnosis that arrives on stdout.
+// what the child said on stdout as well as stderr. The install call site sets
+// Request.Stdout to io.MultiWriter(lines, stdout), combining the line log writer
+// and a caller-held procexec.Capture. The failure message quotes stdout from that
+// capture, preserving the half of the diagnosis that arrives on stdout.
 //
 // DHF-TEST: keel/requirement-150
 func TestToolInstallFailureQuotesChildStdout(t *testing.T) {
