@@ -25,7 +25,7 @@ func TestEnvironmentProfileMatrix(t *testing.T) {
 		{procexec.ProfileDocker, "DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_CERT_PATH DOCKER_TLS_VERIFY DOCKER_BUILDKIT DOCKER_DEFAULT_PLATFORM"},
 		{procexec.ProfilePNPM, "PNPM_HOME COREPACK_HOME NODE_EXTRA_CA_CERTS"},
 	}
-	values := map[string]string{"GOMEMLIMIT": "1GiB", "GOGC": "100", "GOMAXPROCS": "2", "GOTRACEBACK": "single"}
+	values := map[string]string{"TMPDIR": "/tmp", "TMP": "/tmp", "TEMP": "/tmp", "GOMEMLIMIT": "1GiB", "GOGC": "100", "GOMAXPROCS": "2", "GOTRACEBACK": "single"}
 	value := func(name string) string {
 		if v, ok := values[name]; ok {
 			return v
