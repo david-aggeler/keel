@@ -116,11 +116,15 @@ func TestFactsPublicError(t *testing.T) {
 
 // DHF-TEST: keel/requirement-218, keel/ac-1030
 func TestFactsErrorWrapping(t *testing.T) {
-	e := io.ErrClosedPipe
+	e := &os.PathError{Op: "read", Path: "stub", Err: io.ErrClosedPipe}
 	r := procexec.Result{ExitCode: 3}
 	wrapped := procexec.WithResult(e, r)
 	if wrapped.Error() != e.Error() || !errors.Is(wrapped, e) {
 		t.Fatal(wrapped)
+	}
+	var typed *os.PathError
+	if !errors.As(wrapped, &typed) || typed != e {
+		t.Fatal("typed error lost")
 	}
 	f, ok := procexec.FactsOf(fmt.Errorf("outer: %w", wrapped))
 	if !ok || !reflect.DeepEqual(f, r.Facts()) {
@@ -188,4 +192,97 @@ type factsLimitWriter struct{}
 
 func (factsLimitWriter) Write(p []byte) (int, error) {
 	return 0, fmt.Errorf("limit: %w", procexec.ErrOutputLimitExceeded)
+}
+
+// DHF-TEST: keel/requirement-218, keel/ac-1018
+func TestFactsAdditionalCounts(t *testing.T) {
+	t.Run("logger only", func(t *testing.T) {
+		var buf bytes.Buffer
+		logger := mustLogger(t, logging.Config{Service: "facts", ConsoleVerbosity: slog.LevelDebug, Console: logging.ConsoleJSON, Writer: &buf})
+		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "printf '%0150d' 0"}, Logger: logger})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.Wait()
+		if r.StdoutBytes != 150 || r.StderrBytes != 0 {
+			t.Fatal(r)
+		}
+	})
+	t.Run("second write fails", func(t *testing.T) {
+		signal := filepath.Join(t.TempDir(), "continue")
+		w := &factsSecondWriter{signal: signal}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		p, err := procexec.ProcessStart(ctx, procexec.Request{Program: "sh", Args: []string{"-c", "printf '%050d' 0; while [ ! -f '" + signal + "' ]; do sleep 0.01; done; printf '%0100d' 0"}, Stdout: w})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.Wait()
+		if w.calls != 2 || w.second != 100 || r.StdoutBytes != int64(50+w.second) || r.KillReason != "writer_error" {
+			t.Fatal(r, w)
+		}
+	})
+	t.Run("dual stream limit", func(t *testing.T) {
+		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "printf '%080d' 0 & printf '%080d' 0 >&2 & wait"}, MaxOutputBytes: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _ := p.Wait()
+		if r.StdoutBytes+r.StderrBytes != 100 || r.KillReason != "output_limit" {
+			t.Fatal(r)
+		}
+	})
+}
+
+type factsSecondWriter struct {
+	signal        string
+	calls, second int
+}
+
+func (w *factsSecondWriter) Write(p []byte) (int, error) {
+	w.calls++
+	if w.calls == 1 {
+		if len(p) != 50 {
+			return 0, fmt.Errorf("first read = %d", len(p))
+		}
+		return len(p), os.WriteFile(w.signal, nil, 0600)
+	}
+	w.second = len(p)
+	return 0, io.ErrClosedPipe
+}
+
+// DHF-TEST: keel/requirement-218, keel/ac-1017
+func TestFactsCallerCancellation(t *testing.T) {
+	var buf bytes.Buffer
+	logger := mustLogger(t, logging.Config{Service: "facts", ConsoleVerbosity: slog.LevelDebug, Console: logging.ConsoleJSON, Writer: &buf})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := make(chan struct{}, 1)
+	p, err := procexec.ProcessStart(ctx, procexec.Request{Program: "sh", Args: []string{"-c", "printf ready; while :; do sleep 1; done"}, Stdout: factsReadyWriter{ready}, Logger: logger, Configure: procexec.KillProcessGroupOnCancel(time.Millisecond)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		cancel()
+		_, _ = p.Wait()
+		t.Fatal("child did not start writing")
+	}
+	cancel()
+	r, _ := p.Wait()
+	ends := recordsWithEvent(parseJSONLogRecords(t, buf.String()), "process_end")
+	if r.KillReason != "context_cancel" || len(ends) != 1 || ends[0]["kill_reason"] != r.KillReason {
+		t.Fatal(r, ends)
+	}
+}
+
+type factsReadyWriter struct{ ready chan struct{} }
+
+func (w factsReadyWriter) Write(p []byte) (int, error) {
+	select {
+	case w.ready <- struct{}{}:
+	default:
+	}
+	return len(p), nil
 }
