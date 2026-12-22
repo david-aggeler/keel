@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // runLint executes keel's in-process lint policies over the module rooted at
@@ -645,7 +647,7 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 		key := filepath.Dir(src.path) + "/" + src.file.Name.Name
 		packageFiles[key] = append(packageFiles[key], src.file)
 	}
-	loader := importer.Default()
+	loader := redactSourceImporter(root, files)
 	for key, files := range packageFiles {
 		info := &types.Info{Types: literalTypes}
 		config := types.Config{Importer: loader, Error: func(error) {}}
@@ -707,6 +709,65 @@ func scanRedactNoLogging(root string, files []string) ([]string, error) {
 		})
 	}
 	return violations, nil
+}
+
+// redactImporterFunc adapts a recursive source loader to go/types.
+type redactImporterFunc func(string) (*types.Package, error)
+
+func (load redactImporterFunc) Import(path string) (*types.Package, error) {
+	return load(path)
+}
+
+// redactSourceImporter resolves module-local imports from the lint input set.
+// External imports retain the standard compiler importer; no dependency resolve
+// or subprocess is needed to classify literal fields.
+func redactSourceImporter(root string, files []string) types.Importer {
+	manifest, _ := os.ReadFile(filepath.Join(root, "go.mod"))
+	module := modfile.ModulePath(manifest)
+	fallback := importer.Default()
+	cache := make(map[string]*types.Package)
+	loading := make(map[string]bool)
+	var load redactImporterFunc
+	load = func(path string) (*types.Package, error) {
+		if module == "" || !strings.HasPrefix(path, module+"/") {
+			return fallback.Import(path)
+		}
+		if pkg := cache[path]; pkg != nil {
+			return pkg, nil
+		}
+		if loading[path] {
+			return nil, fmt.Errorf("lint: import cycle at %s", path)
+		}
+		loading[path] = true
+		defer delete(loading, path)
+		dir := strings.TrimPrefix(path, module+"/")
+		var parsed []*ast.File
+		var fset *token.FileSet
+		var inputs []string
+		for _, file := range files {
+			if filepath.ToSlash(filepath.Dir(file)) == dir {
+				inputs = append(inputs, file)
+			}
+		}
+		err := visitGoFiles(root, inputs, func(_ string, file *ast.File, fs *token.FileSet) {
+			parsed = append(parsed, file)
+			fset = fs
+		})
+		if err != nil {
+			return nil, err
+		}
+		if len(parsed) == 0 {
+			return nil, fmt.Errorf("lint: no source for import %s", path)
+		}
+		config := types.Config{Importer: load, Error: func(error) {}}
+		pkg, err := config.Check(path, fset, parsed, nil)
+		if pkg != nil {
+			cache[path] = pkg
+			return pkg, nil
+		}
+		return nil, err
+	}
+	return load
 }
 
 // redactFieldNames identifies names that are members rather than expression
