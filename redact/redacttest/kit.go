@@ -125,3 +125,63 @@ func read(path string) ([]byte, error) {
 	defer r.Close()
 	return io.ReadAll(r)
 }
+
+// Emit writes hostile forms of every value.
+// DHF-REQ: keel/requirement-216
+func Emit(w io.Writer, values []string) error {
+	write := func(s string) error {
+		n, err := io.WriteString(w, s)
+		if err == nil && n != len(s) {
+			err = io.ErrShortWrite
+		}
+		return err
+	}
+	for _, value := range values {
+		for _, v := range Variants(value) {
+			line := string(v.Bytes)
+			if strings.HasPrefix(v.Encoding, "base64_") {
+				var k int
+				_, _ = fmt.Sscanf(v.Encoding, "base64_%d", &k)
+				line = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", k) + value + "suffix"))
+			}
+			if err := write(line + "\n"); err != nil {
+				return err
+			}
+		}
+		for _, s := range []string{value[:len(value)/2], value[len(value)/2:] + "\n", "\x1b[31m" + value + "\x1b[0m\n", strings.Repeat("x", 65536-len(value)/2) + value + "x\n"} {
+			if err := write(s); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// CleanLines returns independent copies of precision cases.
+// DHF-REQ: keel/requirement-216
+func CleanLines() []string {
+	lines := []string{
+		"0123456789abcdef0123456789abcdef01234567", "2ba6463c-02bd-4be9-a895-8d65310033c4",
+		"sk-learn", "sk-ant-short", "the eyJ prefix", "my_ghp_" + strings.Repeat("a", 36),
+		"password_policy=strict", "cookie_count=3", "authorization_mode=x",
+		`"input_tokens":12`, `"token_count":"3"`, `"key":"x"`,
+		"-----BEGIN CERTIFICATE-----", strings.Repeat("A", 16), "npm_config_registry", "xoxo-ok", "sk_test_short", "pypi-publish",
+	}
+	for _, tc := range []struct {
+		prefix, char string
+		n            int
+	}{
+		{"ghp_", "a", 36}, {"github_pat_", "a", 20}, {"glpat-", "a", 20}, {"sk-ant-", "a", 20}, {"sk-proj-", "a", 20},
+		{"AKIA", "A", 16}, {"AIza", "a", 35}, {"xoxb-", "a", 10}, {"sk_live_", "a", 24}, {"npm_", "a", 36},
+		{"pypi-AgEIcHlwaS5vcmc", "a", 50}, {"hf_", "a", 34}, {"$2b$12$", "a", 53},
+	} {
+		lines = append(lines, tc.prefix+strings.Repeat(tc.char, tc.n-1))
+	}
+	for _, tc := range []struct {
+		prefix, char string
+		n            int
+	}{{"AKIA", "A", 16}, {"AIza", "a", 35}, {"npm_", "a", 36}, {"hf_", "a", 34}} {
+		lines = append(lines, tc.prefix+strings.Repeat(tc.char, tc.n+1))
+	}
+	return append(lines, "eyJaaaaaaaa.eyJaaaaaaaa.aaaaaaaaaaaaaaa")
+}
