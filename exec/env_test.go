@@ -82,3 +82,32 @@ func TestRequestEnvironment(t *testing.T) {
 		t.Fatalf("Configure conflict: %v", err)
 	}
 }
+
+// DHF-TEST: keel/requirement-211, keel/ac-992, keel/ac-993
+func TestEnvProfiles(t *testing.T) {
+	if os.Getenv("KEEL_ENV_PROFILE_CHILD") == "1" {
+		env := NewEnv().InheritFor(ProfileGo)
+		_, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env})
+		want := "keel/exec: environment variable HTTPS_PROXY holds a credential; pass it with SetSecretURL or SetSecret"
+		if err == nil || err.Error() != want {
+			t.Fatalf("got %v want %s", err, want)
+		}
+		out := NewCapture(65536)
+		p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env.Set("HTTPS_PROXY", "http://proxy:3128"), Stdout: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = p.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != "GOCACHE=/cache\nHOME=/h\nHTTPS_PROXY=http://proxy:3128\nPATH=/bin\n" {
+			t.Fatalf("unexpected environment: %s", out.String())
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestEnvProfiles$")
+	cmd.Env = []string{"KEEL_ENV_PROFILE_CHILD=1", "HOME=/h", "PATH=/bin", "GOCACHE=/cache", "GOFLAGS=-evil", "CANARY=hidden", "HTTPS_PROXY=http://u:canary-7f3a9c@proxy:3128"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}

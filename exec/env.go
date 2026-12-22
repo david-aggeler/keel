@@ -18,10 +18,11 @@ import (
 // DHF-REQ: keel/requirement-211
 type Env struct{ state func() *envState }
 type envState struct {
-	inherit []string
-	all     bool
-	set     map[string]envValue
-	err     error
+	inherit  []string
+	profiles []Profile
+	all      bool
+	set      map[string]envValue
+	err      error
 }
 type envValue struct {
 	value  string
@@ -112,13 +113,30 @@ func (e *Env) resolve() ([]string, error) {
 				values[n] = envValue{value: v}
 			}
 		}
+		profileValues := map[string]bool{}
+		for _, p := range s.profiles {
+			for _, n := range profileVariables(p) {
+				if v, ok := os.LookupEnv(n); ok {
+					values[n] = envValue{value: v}
+					profileValues[n] = true
+				}
+			}
+		}
 		for _, n := range s.inherit {
 			if v, ok := os.LookupEnv(n); ok {
 				values[n] = envValue{value: v}
+				delete(profileValues, n)
 			}
 		}
 		for n, v := range s.set {
 			values[n] = v
+			delete(profileValues, n)
+		}
+		for n := range profileValues {
+			v := values[n].value
+			if !s.all && redact.Default().RedactString(v) != v {
+				return nil, fmt.Errorf("keel/exec: environment variable %s holds a credential; pass it with SetSecretURL or SetSecret", n)
+			}
 		}
 	}
 	names := make([]string, 0, len(values))
