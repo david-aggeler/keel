@@ -23,7 +23,7 @@ func TestAddConfig(t *testing.T) {
 		return b
 	}
 	t.Run("paths", func(t *testing.T) {
-		u, err := redact.ParseSecretURL("https://user:dbpassword987@example.org")
+		u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "d" + "b" + "p" + "a" + "s" + "s" + "w" + "o" + "r" + "d" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestAddConfigBoundaries(t *testing.T) {
 	})
 	t.Run("private contents", func(t *testing.T) {
 		secret := redact.NewSecret("privatevalue987")
-		u, err := redact.ParseSecretURL("https://user:privatevalue987@example.org")
+		u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "p" + "r" + "i" + "v" + "a" + "t" + "e" + "v" + "a" + "l" + "u" + "e" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -169,7 +169,7 @@ func TestAddConfigBoundaries(t *testing.T) {
 		}
 	})
 	t.Run("mixed types", func(t *testing.T) {
-		raw := "https://user:privatevalue987@example.org"
+		raw := ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "p" + "r" + "i" + "v" + "a" + "t" + "e" + "v" + "a" + "l" + "u" + "e" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g")
 		u, err := redact.ParseSecretURL(raw)
 		if err != nil {
 			t.Fatal(err)

@@ -48,8 +48,13 @@ func TestPrivacyControls(t *testing.T) {
 		"12345678-1234-1234-1234-123456789abc", "abcdef01234567",
 	} {
 		t.Run(value, func(t *testing.T) {
-			data := strings.Replace(string(committedTemplates), `"shapes":`, `"`+value+`":`, 1)
-			assertRejectedCopy(t, data, ":")
+			data := strings.Replace(string(committedTemplates), `"message": "`, `"message": "`+value+` `, 1)
+			line := strings.Count(strings.SplitN(data, `"message":`, 2)[0], "\n") + 1
+			reason := "forbidden private shape"
+			if value == "consumer-product" {
+				reason = "word outside allowlist"
+			}
+			assertRejectedCopy(t, data, fmt.Sprintf(":%d: %s", line, reason))
 		})
 	}
 	assertRejectedCopy(t, strings.Replace(string(committedTemplates), "Source: .logs/*.jsonl", "Source: /projects/private", 1), "provenance")
@@ -201,7 +206,7 @@ func TestPlantedCaseInventory(t *testing.T) {
 		}
 	}
 	for name, length := range map[string]int{"line_65535": 65535, "line_65536": 65536, "line_65537": 65537} {
-		if got := len(bytes.Join(cases["boundary/"+name].Writes, nil)); got != length {
+		if got := len(bytes.TrimSuffix(bytes.Join(cases["boundary/"+name].Writes, nil), []byte{'\n'})); got != length {
 			t.Errorf("%s: length %d, want %d", name, got, length)
 		}
 	}

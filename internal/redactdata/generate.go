@@ -30,16 +30,24 @@ type ChildLine struct {
 	Spans                              []Span
 	// Attribute carries the actual Go value for attribute-kind cases. The
 	// span refers to the text in Writes, before sink-specific serialization.
-	Attribute any
+	Attribute    any
+	Destinations []string
 }
 
 type Record struct {
 	Service, Message string
+	Kind             string
+	Expected         any
 	Attributes       []slog.Attr
 	Spans            []Span // message positions
+	ControlValues    []string
+	Destinations     []string
 }
 
+type RegisteredValue struct{ Label, Value string }
+
 type Dataset struct {
+	Registered []RegisteredValue
 	Records    []Record
 	ChildLines []ChildLine
 }
@@ -71,6 +79,7 @@ func Generate(seed int64) (Dataset, error) {
 	}
 	secret := "canary" + random(24)
 	var data Dataset
+	data.Registered = append(data.Registered, RegisteredValue{"fixture", secret})
 	for _, shape := range report.Shapes {
 		message := strings.ReplaceAll(shape.Message, "<string>", "synthetic") + " " + secret
 		record := Record{Service: shape.Service, Message: message,
@@ -137,8 +146,12 @@ func Generate(seed int64) (Dataset, error) {
 		{"json_member", `{"password":"`, secret, "\"}\n", ""},
 		{"private_key", "", "-----BEGIN PRIVATE KEY-----\n" + random(64) + "\n-----END PRIVATE KEY-----", "\n", ""},
 	}
+	password := random(24)
 	var private string
 	for _, rule := range rules {
+		if rule.id == "url_token_user" {
+			rule.after = ":" + password + "@example.test\n"
+		}
 		marker := rule.marker
 		if marker == "" {
 			marker = "[REDACTED:" + rule.id + "]"
@@ -153,11 +166,16 @@ func Generate(seed int64) (Dataset, error) {
 		}
 		line := add("rule/"+rule.id, before, rule.value, rule.after, marker)
 		line.Rule = rule.id
+		if rule.id == "url_token_user" {
+			start := line.Spans[0].End + 1
+			line.Spans = append(line.Spans, Span{Start: start, End: start + len(password), Value: password, Marker: "***"})
+		}
 	}
 	// Encodings have one synthetic registered value, including characters
 	// which distinguish URL and JSON encodings. Base64 keeps only characters
 	// independent of bytes preceding or following the value.
 	encodedSecret := "p&s/\"<w> " + random(24)
+	data.Registered = append(data.Registered, RegisteredValue{"fixture", encodedSecret})
 	jsonBytes, _ := json.Marshal(encodedSecret)
 	var plainJSON bytes.Buffer
 	enc := json.NewEncoder(&plainJSON)
@@ -168,15 +186,17 @@ func Generate(seed int64) (Dataset, error) {
 		{"exact", encodedSecret}, {"query", url.QueryEscape(encodedSecret)}, {"path", url.PathEscape(encodedSecret)},
 		{"json_html", string(jsonBytes[1 : len(jsonBytes)-1])}, {"json", plain[1 : len(plain)-1]},
 	}
-	for offset := range 3 {
-		input := strings.Repeat("x", offset) + encodedSecret
-		encoded := base64.StdEncoding.EncodeToString([]byte(input))
-		start, end := (offset*8+5)/6, len(input)*8/6
-		encodings = append(encodings, struct{ name, value string }{fmt.Sprintf("base64_%d", offset), encoded[start:end]})
-	}
+
 	for _, encoding := range encodings {
 		line := add("encoding/"+encoding.name, prefix, encoding.value, "\n", "[REDACTED:fixture]")
 		line.Encoding = encoding.name
+	}
+	for offset := range 3 {
+		input := strings.Repeat("x", offset) + encodedSecret + "suffix"
+		encoded := base64.StdEncoding.EncodeToString([]byte(input))
+		start, end := offset*8/6, ((offset+len(encodedSecret))*8+5)/6
+		line := add(fmt.Sprintf("encoding/base64_%d", offset), encoded[:start], encoded[start:end], encoded[end:]+"\n", "[REDACTED:fixture]")
+		line.Encoding = fmt.Sprintf("base64_%d", offset)
 	}
 	value := fixtureValue{Value: secret}
 	object := fixtureStruct{Value: secret}
@@ -192,11 +212,31 @@ func Generate(seed int64) (Dataset, error) {
 	}
 	for _, attr := range attributes {
 		marker := "[REDACTED:fixture]"
-		if attr.kind == "credential" {
-			marker = "[REDACTED]"
-		}
+
 		line := add("kind/"+attr.kind, prefix, secret, "\n", marker)
 		line.Kind, line.Attribute = attr.kind, attr.value
+		key := "value"
+		expected := any("[REDACTED:fixture]")
+		switch attr.kind {
+		case "credential":
+			key = "password"
+			expected = "[REDACTED]"
+		case "number", "bool", "time", "duration":
+			expected = attr.value
+		case "group":
+			expected = map[string]any{"value": "[REDACTED:fixture]"}
+		case "struct", "map", "pointer":
+			expected = `{"Value":"[REDACTED:fixture]"}`
+			if attr.kind == "map" {
+				expected = `{"value":"[REDACTED:fixture]"}`
+			}
+		case "render_error":
+			expected = "[REDACTED:render_error]"
+		}
+		data.Records = append(data.Records, Record{Service: "keel-dev", Message: "synthetic", Kind: attr.kind, Attributes: []slog.Attr{slog.Any(key, attr.value)}, Expected: expected})
+		if attr.kind == "number" || attr.kind == "bool" || attr.kind == "time" || attr.kind == "duration" {
+			data.Records = append(data.Records, Record{Service: "keel-dev", Message: "synthetic", Kind: attr.kind + "/credential", Attributes: []slog.Attr{slog.Any("password", attr.value)}, Expected: expected})
+		}
 	}
 	for _, split := range []struct {
 		name  string
@@ -214,7 +254,7 @@ func Generate(seed int64) (Dataset, error) {
 		line.Writes = append(line.Writes, all[previous:])
 	}
 	for _, length := range []int{65535, 65536, 65537} {
-		add(fmt.Sprintf("boundary/line_%d", length), strings.Repeat("x", length-len(secret)-2)+" ", secret, "\n", "[REDACTED:fixture]")
+		add(fmt.Sprintf("boundary/line_%d", length), strings.Repeat("x", length-len(secret)-1)+" ", secret, "\n", "[REDACTED:fixture]")
 	}
 	add("boundary/across_65536", strings.Repeat("x", 65530)+" ", secret, "\n", "[REDACTED:fixture]")
 	add("boundary/private_multiline", "", private, "\n", strings.Repeat("[REDACTED:private_key]\n", 2)+"[REDACTED:private_key]")
@@ -224,8 +264,35 @@ func Generate(seed int64) (Dataset, error) {
 	for _, stream := range []string{"stdout", "stderr"} {
 		line := add("boundary/"+stream, prefix, "canary"+random(24), "\n", "[REDACTED:fixture]")
 		line.Stream = stream // Consumers schedule these two cases concurrently.
+		data.Registered = append(data.Registered, RegisteredValue{"fixture", line.Spans[0].Value})
 	}
 	add("boundary/existing_markers", "*** [REDACTED] [REDACTED:db] ", secret, "\n", "[REDACTED:fixture]")
+	// DHF-REQ: keel/requirement-216 keel/ac-1008
+	// Destination declarations describe unredacted serialization, independently
+	// of engine behavior. Raw always retains child bytes, including long lines.
+	for i := range data.ChildLines {
+		line := &data.ChildLines[i]
+		line.Destinations = []string{"raw", "console", "text", "json"}
+		for _, part := range bytes.Split(bytes.Join(line.Writes, nil), []byte{'\n'}) {
+			if len(part) > 65536 {
+				line.Destinations = []string{"raw"}
+			}
+		}
+	}
+	for i := range data.Records {
+		record := &data.Records[i]
+		record.Destinations = []string{"console", "text", "json"}
+		for _, span := range record.Spans {
+			record.ControlValues = append(record.ControlValues, span.Value)
+		}
+		switch record.Kind {
+		case "credential", "string", "message", "group", "logvaluer", "error", "struct", "map", "pointer":
+			record.ControlValues = append(record.ControlValues, secret)
+		case "bytes":
+			record.ControlValues = append(record.ControlValues, secret)
+			record.Destinations = []string{"console", "json"}
+		}
+	}
 	return data, nil
 }
 
@@ -242,3 +309,5 @@ func (v fixtureValue) LogValue() slog.Value { return slog.StringValue(v.Value) }
 type panicValue struct{}
 
 func (panicValue) String() string { panic("fixture render failure") }
+
+func (panicValue) MarshalJSON() ([]byte, error) { panic("fixture render failure") }

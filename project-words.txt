@@ -277,3 +277,5 @@ ASKPASS
 adapterenv
 
 redactcheck
+
+redacttest
