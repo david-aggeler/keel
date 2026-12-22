@@ -1,0 +1,59 @@
+package exec
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/david-aggeler/keel/redact"
+)
+
+// DHF-TEST: keel/requirement-211, keel/ac-967, keel/ac-968
+func TestEnvExplicitChild(t *testing.T) {
+	if os.Getenv("KEEL_ENV_TEST_CHILD") == "1" {
+		fmt.Print(strings.Join(os.Environ(), "\n"))
+		os.Exit(0)
+	}
+	cases := []struct {
+		env  *Env
+		want []string
+	}{
+		{NewEnv(), []string{}},
+		{&Env{}, []string{}},
+		{NewEnv().SetEntries("A=1", "B=x=y", "A=2"), []string{"A=2", "B=x=y"}},
+		{NewEnv().SetSecret("TOKEN", redact.NewSecret("canary-7f3a9c")), []string{"TOKEN=canary-7f3a9c"}},
+	}
+	for _, tc := range cases {
+		entries, err := tc.env.resolve()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(entries, tc.want) {
+			t.Fatalf("environment mismatch")
+		}
+		cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=^TestEnvExplicitChild$")
+		cmd.Env = append(entries, "KEEL_ENV_TEST_CHILD=1")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := append(append([]string{}, tc.want...), "KEEL_ENV_TEST_CHILD=1")
+		if string(out) != strings.Join(want, "\n") {
+			t.Fatal("child environment mismatch")
+		}
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q"} {
+			if strings.Contains(fmt.Sprintf(verb, tc.env), "canary") {
+				t.Fatal("opaque value leaked")
+			}
+		}
+	}
+	for _, env := range []*Env{NewEnv().Set("TOKEN=canary", "bad"), NewEnv().Inherit("a\n"), NewEnv().SetEntries("TOKEN")} {
+		if _, err := env.resolve(); err == nil || err.Error() != "keel/exec: invalid environment variable name" {
+			t.Fatalf("invalid entry: %v", err)
+		}
+	}
+}
