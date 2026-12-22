@@ -3,13 +3,17 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/importer"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // runLint executes keel's in-process lint policies over the module rooted at
@@ -80,6 +84,12 @@ func runLint(dir string, files []string) error {
 	violations = append(violations, v...)
 
 	v, err = scanNoRawStdoutStream(dir, files)
+	if err != nil {
+		return err
+	}
+	violations = append(violations, v...)
+
+	v, err = scanRedactNoLogging(dir, files)
 	if err != nil {
 		return err
 	}
@@ -599,4 +609,257 @@ func hasAnyPathPrefix(file string, prefixes ...string) bool {
 		}
 	}
 	return false
+}
+
+// scanRedactNoLogging keeps redact reporting through values and errors.
+// DHF-REQ: keel/requirement-15 keel/ac-1038
+func scanRedactNoLogging(root string, files []string) ([]string, error) {
+	// Parse the package before scanning so literal types declared in sibling
+	// files resolve just like types declared in the file being inspected.
+	type source struct {
+		path string
+		file *ast.File
+		fset *token.FileSet
+	}
+	var sources []source
+	packages := make(map[string]map[string]*ast.Ident)
+	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
+		sources = append(sources, source{path, file, fset})
+		key := filepath.Dir(path) + "/" + file.Name.Name
+		if packages[key] == nil {
+			packages[key] = make(map[string]*ast.Ident)
+		}
+		for name, obj := range file.Scope.Objects {
+			if obj.Kind == ast.Typ {
+				packages[key][name] = obj.Decl.(*ast.TypeSpec).Name
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	// Type information classifies literal keys even for imported structs and
+	// instantiated generic containers. Ignore type errors: lint fixtures may
+	// deliberately contain invalid calls, and the compiler reports those errors.
+	literalTypes := make(map[ast.Expr]types.TypeAndValue)
+	packageFiles := make(map[string][]*ast.File)
+	for _, src := range sources {
+		key := filepath.Dir(src.path) + "/" + src.file.Name.Name
+		packageFiles[key] = append(packageFiles[key], src.file)
+	}
+	loader := redactSourceImporter(root, files)
+	for key, files := range packageFiles {
+		info := &types.Info{Types: literalTypes}
+		config := types.Config{Importer: loader, Error: func(error) {}}
+		_, _ = config.Check(key, sources[0].fset, files, info)
+	}
+	var violations []string
+	for _, src := range sources {
+		path, file := src.path, src.file
+		types := packages[filepath.Dir(path)+"/"+file.Name.Name]
+		for _, id := range file.Unresolved {
+			if decl := types[id.Name]; id.Obj == nil && decl != nil {
+				id.Obj = decl.Obj
+			}
+		}
+	}
+	for _, src := range sources {
+		path, file, fset := src.path, src.file, src.fset
+		bindings := redactImportBindings(file)
+		fieldNames := redactFieldNames(file, literalTypes)
+		ast.Inspect(file, func(n ast.Node) bool {
+			var expr ast.Expr
+			switch node := n.(type) {
+			case *ast.CallExpr:
+				expr = node.Fun
+			case *ast.SelectorExpr:
+				pkg, name := redactImportedName(node, bindings)
+				if pkg == "os" && (name == "Stdout" || name == "Stderr") {
+					expr = node
+				}
+			case *ast.Ident:
+				if fieldNames[node] {
+					return true
+				}
+				pkg, name := redactImportedName(node, bindings)
+				if pkg == "os" && (name == "Stdout" || name == "Stderr") {
+					expr = node
+				}
+			}
+			if expr == nil {
+				return true
+			}
+			pkg, name := redactImportedName(expr, bindings)
+			banned := pkg == "os" && (name == "Stdout" || name == "Stderr")
+			if pkg == "fmt" {
+				banned = rawFmtFuncs[name]
+			}
+			if pkg == "log/slog" {
+				switch name {
+				case "New", "NewTextHandler", "NewJSONHandler", "Default", "SetDefault",
+					"Info", "Warn", "Error", "Debug", "Log", "LogAttrs",
+					"InfoContext", "WarnContext", "ErrorContext", "DebugContext":
+					banned = true
+				}
+			}
+			if banned {
+				violations = append(violations, fmt.Sprintf("  redact-no-logging: %s:%d references %s.%s — report through return values and errors", path, fset.Position(expr.Pos()).Line, pkg, name))
+			}
+			return true
+		})
+	}
+	return violations, nil
+}
+
+// redactImporterFunc adapts a recursive source loader to go/types.
+type redactImporterFunc func(string) (*types.Package, error)
+
+func (load redactImporterFunc) Import(path string) (*types.Package, error) {
+	return load(path)
+}
+
+// redactSourceImporter resolves module-local imports from the lint input set.
+// External imports retain the standard compiler importer; no dependency resolve
+// or subprocess is needed to classify literal fields.
+func redactSourceImporter(root string, files []string) types.Importer {
+	manifest, _ := os.ReadFile(filepath.Join(root, "go.mod"))
+	module := modfile.ModulePath(manifest)
+	fallback := importer.Default()
+	cache := make(map[string]*types.Package)
+	loading := make(map[string]bool)
+	var load redactImporterFunc
+	load = func(path string) (*types.Package, error) {
+		if module == "" || (path != module && !strings.HasPrefix(path, module+"/")) {
+			return fallback.Import(path)
+		}
+		if pkg := cache[path]; pkg != nil {
+			return pkg, nil
+		}
+		if loading[path] {
+			return nil, fmt.Errorf("lint: import cycle at %s", path)
+		}
+		loading[path] = true
+		defer delete(loading, path)
+		dir := strings.TrimPrefix(path, module+"/")
+		if path == module {
+			dir = "."
+		}
+		var parsed []*ast.File
+		var fset *token.FileSet
+		var inputs []string
+		for _, file := range files {
+			if filepath.ToSlash(filepath.Dir(file)) == dir {
+				inputs = append(inputs, file)
+			}
+		}
+		err := visitGoFiles(root, inputs, func(_ string, file *ast.File, fs *token.FileSet) {
+			parsed = append(parsed, file)
+			fset = fs
+		})
+		if err != nil {
+			return nil, err
+		}
+		if len(parsed) == 0 {
+			return nil, fmt.Errorf("lint: no source for import %s", path)
+		}
+		config := types.Config{Importer: load, Error: func(error) {}}
+		pkg, err := config.Check(path, fset, parsed, nil)
+		if pkg != nil {
+			cache[path] = pkg
+			return pkg, nil
+		}
+		return nil, err
+	}
+	return load
+}
+
+// redactFieldNames identifies names that are members rather than expression
+// references. Map literal keys remain expressions and must still be scanned.
+func redactFieldNames(file *ast.File, literalTypes map[ast.Expr]types.TypeAndValue) map[*ast.Ident]bool {
+	names := make(map[*ast.Ident]bool)
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch node := n.(type) {
+		case *ast.FuncDecl:
+			names[node.Name] = true
+		case *ast.SelectorExpr:
+			names[node.Sel] = true
+		case *ast.Field:
+			for _, name := range node.Names {
+				names[name] = true
+			}
+		case *ast.CompositeLit:
+			if tv, ok := literalTypes[node]; ok && tv.Type != nil {
+				typ := tv.Type
+				if pointer, ok := typ.(*types.Pointer); ok {
+					typ = pointer.Elem()
+				}
+				if _, ok := typ.Underlying().(*types.Struct); ok {
+					for _, elt := range node.Elts {
+						if pair, ok := elt.(*ast.KeyValueExpr); ok {
+							if id, ok := pair.Key.(*ast.Ident); ok {
+								names[id] = true
+							}
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+	return names
+}
+
+// redactImportBindings maps file-local import names to their package paths.
+// Dot imports are recorded by exported name, limited to the policy's packages.
+func redactImportBindings(file *ast.File) map[string]string {
+	bindings := make(map[string]string)
+	for _, imp := range file.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || (path != "fmt" && path != "os" && path != "log/slog") {
+			continue
+		}
+		name := filepath.Base(path)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		if name == "." {
+			var names []string
+			switch path {
+			case "fmt":
+				for name := range rawFmtFuncs {
+					names = append(names, name)
+				}
+			case "os":
+				names = []string{"Stdout", "Stderr"}
+			case "log/slog":
+				names = []string{"New", "NewTextHandler", "NewJSONHandler", "Default", "SetDefault",
+					"Info", "Warn", "Error", "Debug", "Log", "LogAttrs",
+					"InfoContext", "WarnContext", "ErrorContext", "DebugContext"}
+			}
+			for _, name := range names {
+				bindings["."+name] = path
+			}
+		} else if name != "_" {
+			bindings[name] = path
+		}
+	}
+	return bindings
+}
+
+// Parser object resolution distinguishes lexical declarations from imports:
+// local and package declarations have Obj set; imported identifiers do not.
+func redactImportedName(expr ast.Expr, bindings map[string]string) (string, string) {
+	switch expr := expr.(type) {
+	case *ast.SelectorExpr:
+		if id, ok := expr.X.(*ast.Ident); ok && id.Obj == nil {
+			return bindings[id.Name], expr.Sel.Name
+		}
+	case *ast.Ident:
+		if expr.Obj == nil {
+			return bindings["."+expr.Name], expr.Name
+		}
+	case *ast.ParenExpr:
+		return redactImportedName(expr.X, bindings)
+	}
+	return "", ""
 }
