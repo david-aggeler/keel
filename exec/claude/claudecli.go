@@ -248,14 +248,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 			runError = procexec.WithResult(runError, procResult)
 		}
 	}()
-	var runErr error
-	exitCode := -1
 	if startErr != nil {
 		return nil, fmt.Errorf("keel/exec/claude: start %s: %w", bin, startErr)
-	} else {
-		procResult, runErr = proc.Wait()
-		exitCode = procResult.ExitCode
 	}
+	procResult, runErr := proc.Wait()
+	exitCode := procResult.ExitCode
 
 	// The output ceiling is an infrastructure verdict about the run: keel/exec
 	// killed the child for overrunning it, so it outranks the outcome policy
