@@ -7,12 +7,18 @@
 #
 # Staged swap: the archive is extracted into a staging directory under $HOME
 # (same filesystem as $HOME/go) and validated (VERSION and `go version` must
-# both report go$GO_VERSION). Only then is the prior $HOME/go renamed to a
-# backup and the staged tree renamed into place; if that rename fails, the
-# backup is renamed back. A failed extract, validate or swap step exits
-# non-zero, names the step, and leaves $HOME/go as it was before the run (or
-# absent, on a first install). The staging directory, and the backup on
-# success, are removed on every exit path.
+# both report go$GO_VERSION; `go version` runs with GOROOT, GOFLAGS and the
+# go.env file ignored, so the caller's Go environment cannot fail a valid
+# tree). Only then is the prior $HOME/go renamed to a backup and the staged
+# tree renamed into place. If the second rename fails, or SIGHUP, SIGINT or
+# SIGTERM arrives between the two renames, the EXIT trap renames the backup
+# back. A failed extract, validate or swap step exits non-zero, names the
+# step, and leaves $HOME/go as it was before the run (or absent, on a first
+# install). The staging directory, and the backup on success, are removed on
+# every exit path, with one exception: when the backup cannot be renamed back,
+# the staging directory is kept and stderr names the backup path. A staging
+# directory that is left behind (that case, SIGKILL, power loss, or a failed
+# removal) is reported by the next run.
 #
 # GOROOT is $HOME/go and GOPATH is separate at $HOME/.gopath (per the operator's
 # ~/.claude/CLAUDE.md convention), so no sudo is needed: everything written here
@@ -59,6 +65,17 @@ installed_version() {
 		echo ""
 	fi
 }
+
+# Report staging directories an earlier run left behind. A go.prior inside one
+# is a prior GOROOT that was never restored.
+for leftover in "${INSTALL_DIR}"/.go-install.*; do
+	[[ -e "${leftover}" || -L "${leftover}" ]] || continue
+	if [[ -e "${leftover}/go.prior" || -L "${leftover}/go.prior" ]]; then
+		echo "install_go.sh: warning: leftover staging directory ${leftover} holds a prior GOROOT at ${leftover}/go.prior; restore or remove it by hand" >&2
+	else
+		echo "install_go.sh: warning: leftover staging directory ${leftover}; remove it by hand" >&2
+	fi
+done
 
 CURRENT="$(installed_version)"
 if [[ "$CURRENT" == "$GO_VERSION" ]]; then
@@ -108,15 +125,49 @@ fi
 
 ARCHIVE=""
 STAGE=""
+BACKUP_DIR=""
 KEEP_STAGE=""
+# Set before the prior GOROOT moves to the backup; cleared after the staged
+# tree is in place. While set, the EXIT trap restores the backup.
+SWAP_PENDING=""
+
+# restore_prior renames the backup back to $HOME/go after an incomplete swap.
+# DHF-REQ: keel/requirement-222 (keel/ac-1047, keel/ac-1063)
+restore_prior() {
+	if [[ ! -e "${BACKUP_DIR}" && ! -L "${BACKUP_DIR}" ]]; then
+		return 0
+	fi
+	if [[ -e "${GOROOT_DIR}" || -L "${GOROOT_DIR}" ]]; then
+		# The staged tree landed before the interrupt; the install is complete.
+		return 0
+	fi
+	if mv -T -- "${BACKUP_DIR}" "${GOROOT_DIR}"; then
+		echo "install_go.sh: prior GOROOT restored to ${GOROOT_DIR}" >&2
+	else
+		KEEP_STAGE=1
+		echo "install_go.sh: cannot restore the prior GOROOT; it is kept at ${BACKUP_DIR}" >&2
+	fi
+}
+
+# cleanup never changes the exit status: a completed install whose staging
+# directory cannot be removed still exits 0, and stderr names the leftover.
 cleanup() {
-	[[ -z "${ARCHIVE}" ]] || rm -f -- "${ARCHIVE}"
+	[[ -z "${ARCHIVE}" ]] || rm -f -- "${ARCHIVE}" || true
+	if [[ -n "${SWAP_PENDING}" ]]; then
+		restore_prior
+	fi
 	if [[ -n "${STAGE}" && -z "${KEEP_STAGE}" ]]; then
 		chmod -R u+w "${STAGE}" 2>/dev/null || true
-		rm -rf -- "${STAGE}"
+		if ! rm -rf -- "${STAGE}"; then
+			echo "install_go.sh: warning: cannot remove staging directory ${STAGE}; remove it by hand" >&2
+		fi
 	fi
 }
 trap cleanup EXIT
+# Exit through the EXIT trap on a signal, so an interrupted swap is restored.
+trap 'echo "install_go.sh: interrupted by SIGHUP" >&2; exit 129' HUP
+trap 'echo "install_go.sh: interrupted by SIGINT" >&2; exit 130' INT
+trap 'echo "install_go.sh: interrupted by SIGTERM" >&2; exit 143' TERM
 ARCHIVE="$(mktemp "${TMP_REAL}/${TARBALL}.XXXXXX")"
 
 echo "Downloading ${TARBALL}..."
@@ -160,16 +211,23 @@ fi
 exec 4<&-
 
 # Validate the staged tree against the pin before $HOME/go changes.
-STAGED_VERSION=""
-if [[ -r "${STAGED_ROOT}/VERSION" ]]; then
-	STAGED_VERSION="$(head -n1 "${STAGED_ROOT}/VERSION")"
+if [[ ! -r "${STAGED_ROOT}/VERSION" ]]; then
+	echo "install_go.sh: validate step failed: ${STAGED_ROOT}/VERSION is missing or unreadable, expected first line \"go${GO_VERSION}\"; ${GOROOT_DIR} unchanged" >&2
+	exit 1
 fi
+STAGED_VERSION="$(head -n1 "${STAGED_ROOT}/VERSION")"
 if [[ "${STAGED_VERSION}" != "go${GO_VERSION}" ]]; then
 	echo "install_go.sh: validate step failed: staged VERSION is \"${STAGED_VERSION}\", expected \"go${GO_VERSION}\"; ${GOROOT_DIR} unchanged" >&2
 	exit 1
 fi
+# The staged binary finds its own GOROOT from its path. An exported GOROOT
+# (for example $HOME/go, absent on a first install), GOFLAGS or a go.env file
+# belong to the caller, not to the tree under test, so the check ignores them.
 STAGED_RC=0
-STAGED_OUT="$(GOTOOLCHAIN=local "${STAGED_ROOT}/bin/go" version 2>&1)" || STAGED_RC=$?
+STAGED_OUT="$(
+	unset GOROOT GOFLAGS
+	GOENV=off GOTOOLCHAIN=local "${STAGED_ROOT}/bin/go" version 2>&1
+)" || STAGED_RC=$?
 read -r _ _ STAGED_REPORTED _ <<<"${STAGED_OUT}" || true
 if [[ "${STAGED_RC}" -ne 0 || "${STAGED_REPORTED:-}" != "go${GO_VERSION}" ]]; then
 	echo "install_go.sh: validate step failed: staged \`go version\` exited ${STAGED_RC} and reported \"${STAGED_OUT}\", expected \"go${GO_VERSION}\"; ${GOROOT_DIR} unchanged" >&2
@@ -181,6 +239,9 @@ fi
 # stray GOPATH-default cache ever landed under $HOME/go, chmod the tree
 # writable first so removing the backup is self-healing.
 # DHF-REQ: keel/requirement-222
+# The EXIT trap restores the backup while SWAP_PENDING is set (restore_prior).
+# DHF-REQ: keel/requirement-222 (keel/ac-1047, keel/ac-1063)
+SWAP_PENDING=1
 if [[ -e "${GOROOT_DIR}" || -L "${GOROOT_DIR}" ]]; then
 	if [[ -d "${GOROOT_DIR}" ]]; then
 		chmod -R u+w "${GOROOT_DIR}" 2>/dev/null || true
@@ -191,18 +252,10 @@ if [[ -e "${GOROOT_DIR}" || -L "${GOROOT_DIR}" ]]; then
 	fi
 fi
 if ! mv -T -- "${STAGED_ROOT}" "${GOROOT_DIR}"; then
-	if [[ -e "${BACKUP_DIR}" || -L "${BACKUP_DIR}" ]]; then
-		if ! mv -T -- "${BACKUP_DIR}" "${GOROOT_DIR}"; then
-			KEEP_STAGE=1
-			echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}, and cannot restore the prior GOROOT; it is kept at ${BACKUP_DIR}" >&2
-			exit 1
-		fi
-		echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}; prior GOROOT restored" >&2
-	else
-		echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}; no prior GOROOT existed" >&2
-	fi
+	echo "install_go.sh: swap step failed: cannot move ${STAGED_ROOT} to ${GOROOT_DIR}" >&2
 	exit 1
 fi
+SWAP_PENDING=""
 
 # Prune any auto-downloaded toolchains from previous installs so GOTOOLCHAIN=auto
 # falls back to the newly installed binary first. GOPATH here is $HOME/.gopath

@@ -59,6 +59,8 @@ type installGoHarness struct {
 	// pin is the GO_VERSION literal of the committed script; tarball its archive name.
 	pin     string
 	tarball string
+	// env holds extra NAME=value entries for the script's environment.
+	env []string
 }
 
 // installGoPin parses GO_VERSION and ARCH from the committed script, so a pin
@@ -115,7 +117,7 @@ func newInstallGoHarness(t *testing.T, archiveVersion string, omitTools ...strin
 	if err := os.WriteFile(filepath.Join(h.stubDir, "curl"), []byte(installGoStubCurl), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	data := buildGoArchive(t, archiveVersion)
+	data := buildGoArchive(t, archiveVersion, goVersionBody(archiveVersion))
 	if err := os.WriteFile(h.archive, data, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +126,9 @@ func newInstallGoHarness(t *testing.T, archiveVersion string, omitTools ...strin
 	return h
 }
 
-func buildGoArchive(t *testing.T, version string) []byte {
+// buildGoArchive builds a gzip tar of go/VERSION (first line version) and
+// go/bin/go with the given shell body.
+func buildGoArchive(t *testing.T, version, goBody string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -134,7 +138,7 @@ func buildGoArchive(t *testing.T, version string) []byte {
 		mode       int64
 	}{
 		{"go/VERSION", version + "\ntime 2026-01-01T00:00:00Z\n", 0o644},
-		{"go/bin/go", "#!/bin/sh\necho \"go version " + version + " linux/amd64\"\n", 0o755},
+		{"go/bin/go", goBody, 0o755},
 	}
 	for _, dir := range []string{"go/", "go/bin/"} {
 		if err := tw.WriteHeader(&tar.Header{Name: dir, Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
@@ -259,6 +263,7 @@ func (h *installGoHarness) run(script string) (stdout, stderr string, err error)
 		"STUB_WANT_URL=https://dl.google.com/go/" + h.tarball,
 		"STUB_CHMOD_MARKER=" + h.chmodMarker(),
 	}
+	cmd.Env = append(cmd.Env, h.env...)
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
