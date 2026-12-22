@@ -1,0 +1,181 @@
+package redactcheck_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/david-aggeler/keel/redact/redactcheck"
+)
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1020
+func TestUses(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir("testdata/uses")
+	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err == nil || strings.Count(string(out), "reads a raw secret with") != 7 {
+		t.Fatalf("want seven findings, err=%v: %s", err, out)
+	}
+	for _, want := range []string{"m.initial reads", "m.Uses reads", "Secret.Reader", "SecretURL.Expose"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %q: %s", want, out)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1021
+func TestAllowed(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir("testdata/uses")
+	t.Setenv("ALLOWED", "example.test/m.Uses,example.test/m.initial")
+	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	t.Setenv("ALLOWED", "example.test/m,example.test/m.Close")
+	out, err = exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "allowed place example.test/m.Close reads no raw secret") {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1022
+func TestBrokenModule(t *testing.T) {
+	dir := t.TempDir()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod":        "module broken.test/m\n\ngo 1.27.5\nrequire github.com/david-aggeler/keel v0.0.0\nreplace github.com/david-aggeler/keel => " + root + "\n",
+		"check_test.go": "package m\nimport (\"testing\"; \"github.com/david-aggeler/keel/redact/redactcheck\")\nfunc TestCheck(t *testing.T) { redactcheck.RawAccess(t) }\n",
+		"bad/bad.go":    "package bad\nvar x int = \"wrong\"\n",
+	}
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(dir)
+	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "keel/redact/redactcheck: cannot check broken.test/m/bad:") {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1023
+func TestKeel(t *testing.T) {
+	redactcheck.RawAccess(t,
+		"github.com/david-aggeler/keel/redact.Secret.Equal",
+		"github.com/david-aggeler/keel/redact.Secret.ApplyBearer",
+		"github.com/david-aggeler/keel/redact.Secret.ApplyBasic",
+		"github.com/david-aggeler/keel/redact.Secret.Reader",
+		"github.com/david-aggeler/keel/redact.Pseudonym",
+		"github.com/david-aggeler/keel/redact.Builder.AddSecret",
+		"github.com/david-aggeler/keel/redact.Builder.AddBasic",
+		"github.com/david-aggeler/keel/redact.Builder.AddURL",
+		"github.com/david-aggeler/keel/redact.configWalk.walk",
+		"github.com/david-aggeler/keel/exec.Env.SetSecret",
+		"github.com/david-aggeler/keel/exec.Env.SetSecretURL",
+		"github.com/david-aggeler/keel/exec.Env.SetGitCredential",
+		"github.com/david-aggeler/keel/exec.Env.gitValues",
+		"github.com/david-aggeler/keel/exec.environmentLogger",
+	)
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1020
+func TestNested(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir("testdata/uses/nested/deeper")
+	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+	if err == nil || strings.Count(string(out), "reads a raw secret with") != 7 {
+		t.Fatalf("want seven findings, err=%v: %s", err, out)
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1023
+func TestDependencies(t *testing.T) {
+	out, err := exec.Command("go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "github.com/david-aggeler/keel/redact/redactcheck").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		if !strings.HasPrefix(dep, "github.com/david-aggeler/keel/") {
+			t.Errorf("external dependency %s", dep)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1021
+func TestAllowedMatrix(t *testing.T) {
+	t.Chdir("testdata/allowed")
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	base := "example.test/m/db.Open,example.test/m/db.Pool.Connect,example.test/m/db.dsn,example.test/m/mail"
+	for _, tc := range []struct{ name, allowed, tags, want string }{
+		{"all", base, "", ""},
+		{"missing", strings.TrimPrefix(base, "example.test/m/db.Open,"), "", "example.test/m/db.Open reads a raw secret"},
+		{"stale", base + ",example.test/m/db.Close", "", "allowed place example.test/m/db.Close reads no raw secret"},
+		{"excluded", base + ",example.test/m/db.Sync", "", ""},
+		{"included", base, "special", "example.test/m/db.Sync reads a raw secret"},
+		{"includedAllowed", base + ",example.test/m/db.Sync", "special", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ALLOWED", tc.allowed)
+			t.Setenv("GOFLAGS", "-mod=mod -tags="+tc.tags)
+			args := []string{"test", "-count=1"}
+			if tc.tags != "" {
+				args = append(args, "-tags", tc.tags)
+			}
+			args = append(args, ".")
+			out, err := exec.Command("go", args...).CombinedOutput()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("%v: %s", err, out)
+				}
+			} else if err == nil || !strings.Contains(string(out), tc.want) || strings.Count(string(out), "reads ") != 1 {
+				t.Fatalf("%v: %s", err, out)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1022
+func TestInvalidModule(t *testing.T) {
+	if os.Getenv("REDACTCHECK_INVALID_HELPER") == "1" {
+		redactcheck.RawAccess(t)
+		return
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("invalid go.mod"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("REDACTCHECK_INVALID_HELPER", "1")
+	t.Setenv("GOWORK", "off")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestInvalidModule$")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || strings.Count(string(out), "keel/redact/redactcheck: cannot check module:") != 1 || !strings.Contains(string(out), "go.mod") {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
