@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -89,21 +90,28 @@ const fixtureResult = `{"type":"result","is_error":false,"result":"HELLO-WORLD-S
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvExportsAssignmentsToChild$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
-
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 
 	_, err := Run(context.Background(), Request{
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env: []string{
+		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request-before",
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
 			"KEEL_CLAUDE_TEST_FRESH=fresh",
-		},
+		),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -121,15 +129,22 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 }
 
 // TestRun_NilEnvLeavesParentEnvironmentIntact proves a Request with no Env
-// leaves the child with the inherited process environment.
+// gives the child only its adapter profile.
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_NilEnvLeavesParentEnvironmentIntact$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
-
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 
 	_, err := Run(context.Background(), Request{
 		Prompt: "x",
@@ -145,7 +160,7 @@ func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
 		t.Fatalf("read child env: %v", err)
 	}
 	got := strings.Split(strings.TrimSuffix(string(envBytes), "\n"), "\n")
-	want := []string{"inherited", ""}
+	want := []string{"", ""}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("child env = %q, want %q", got, want)
 	}
@@ -156,11 +171,19 @@ func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-156
 func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvDoesNotMutateCallerEnvironment$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "KEEL_CLAUDE_TEST_OVERRIDE=inherited")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "env.txt")
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
 
-	t.Setenv("KEEL_CLAUDE_TEST_OVERRIDE", "inherited")
 	before := os.Environ()
 	if containsEnvKey(before, "KEEL_CLAUDE_TEST_FRESH") {
 		t.Fatal("test precondition failed: KEEL_CLAUDE_TEST_FRESH is already set in the caller")
@@ -170,10 +193,10 @@ func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env: []string{
+		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
 			"KEEL_CLAUDE_TEST_FRESH=fresh",
-		},
+		),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -190,7 +213,7 @@ func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-156
 func TestRequestEnvFieldShapeMatchesCodex(t *testing.T) {
-	envType := reflect.TypeOf([]string{})
+	envType := reflect.TypeOf((*procexec.Env)(nil))
 	for name, typ := range map[string]reflect.Type{
 		"claude.Request": reflect.TypeOf(Request{}),
 		"codex.Request":  reflect.TypeOf(codex.Request{}),

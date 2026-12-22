@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"os"
 	"strings"
 	"time"
@@ -88,16 +89,10 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
-	// Env are additional "KEY=VALUE" environment assignments layered on top of
-	// the parent process environment for the codex child (and thus its own
-	// children, e.g. the merge-gate build). Later entries win over earlier ones
-	// and over the inherited value for the same key. Nil leaves the child with
-	// the unmodified parent environment. openbrain-client uses this to export a
-	// provisioned TMPDIR/GOTMPDIR so the CGO link does not OOM on a small /tmp
-	// (openbrain/requirement-181).
-	//
+	// Env is the complete child environment when non-nil. Nil gives only
+	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
-	Env []string
+	Env *procexec.Env
 	// OnEvent, if non-nil, is called once per decoded event in arrival order,
 	// before Run returns.
 	OnEvent func(Event)
@@ -125,6 +120,9 @@ type Request struct {
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7, openbrain/requirement-181, keel/requirement-2, keel/requirement-81
 func Run(ctx context.Context, req Request) (result *Result, runError error) {
+	if req.Env == nil {
+		req.Env = NewEnv()
+	}
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/codex: empty prompt")
 	}
@@ -160,14 +158,23 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	res := &Result{}
 	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger, budget: budget}
 
+	ready := make(chan struct{})
+	var running *procexec.Process
+	stdout.redact = func(text string) string {
+		<-ready
+		if running != nil {
+			return running.RedactString(text)
+		}
+		return text
+	}
+
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
-		// Layer caller-supplied assignments on top of the inherited environment;
-		// exec uses the last value for a duplicate key, so appending lets Env
-		// override an inherited TMPDIR (openbrain/requirement-181).
-		Env:    append(os.Environ(), req.Env...),
+		// Env is the complete child environment, resolved above to the
+		// adapter profile when the caller supplies nil.
+		Env:    req.Env,
 		Stdin:  devNull,
 		Stdout: stdout,
 		Stderr: &retention.CaptureWriter{Budget: budget, Capture: stderr},
@@ -179,14 +186,18 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-190
 		Configure: procexec.KillProcessGroupOnCancel(5 * time.Second),
 	})
+	running = proc
+	close(ready)
 	if err != nil {
-		return nil, fmt.Errorf("keel/exec/codex: start %s: %w", bin, err)
+		return nil, fmt.Errorf("keel/exec/codex: %w", err)
 	}
 
 	processResult, waitErr := proc.Wait()
 	res.ExitCode = processResult.ExitCode
 	res.Process = processResult
-	defer func() { runError = procexec.WithResult(runError, processResult) }()
+	defer func() {
+		runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), processResult)
+	}()
 	if n := len(res.Events); n > 0 {
 		res.Final = &res.Events[n-1]
 	}
@@ -367,6 +378,7 @@ func terminalEventFailed(final *Event) bool {
 }
 
 type eventStreamWriter struct {
+	redact  func(string) string
 	res     *Result
 	onEvent func(Event)
 	logger  processLogger
@@ -443,7 +455,7 @@ func (w *eventStreamWriter) consumeLine(line []byte) error {
 }
 
 func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
-	if detail := codexProgressDetail(line); detail != "" {
+	if detail := codexProgressDetailRedacted(line, w.redact); detail != "" {
 		log := w.logger
 		if logsink.Absent(log) {
 			// A library handed no sink stays silent: reaching for slog.Default()
@@ -459,7 +471,11 @@ func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
 }
 
 // DHF-REQ: keel/requirement-2
-func codexProgressDetail(line []byte) string {
+func codexProgressDetail(line []byte) string { return codexProgressDetailRedacted(line, nil) }
+func codexProgressDetailRedacted(line []byte, redact func(string) string) string {
+	if redact == nil {
+		redact = func(s string) string { return s }
+	}
 	var ev map[string]any
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return ""
@@ -469,7 +485,7 @@ func codexProgressDetail(line []byte) string {
 			continue
 		}
 		for _, key := range []string{"text", "summary", "result"} {
-			if s := trimProgressDetail(stringValue(src[key])); s != "" {
+			if s := trimProgressDetail(redact(stringValue(src[key]))); s != "" {
 				return s
 			}
 		}
@@ -588,6 +604,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
+		Env:     versionEnv(),
 		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
@@ -600,3 +617,9 @@ func Version(ctx context.Context, bin string) (string, error) {
 	}
 	return strings.TrimSpace(out.String()), nil
 }
+
+// NewEnv returns the base profile and the adapter configuration directory.
+// DHF-REQ: keel/requirement-156
+func NewEnv() *procexec.Env { return adapterenv.New("CODEX_HOME", true) }
+
+func versionEnv() *procexec.Env { return adapterenv.New("CODEX_HOME", false) }

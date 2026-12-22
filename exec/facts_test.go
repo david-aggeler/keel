@@ -83,7 +83,7 @@ func TestFactsPublicError(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Dir: dir, Program: "sh", Args: []string{"-c", "printf outputCanary; printf outputCanary >&2; exit 3", "argumentCanary"}, Env: []string{"FACTS_CANARY=environmentCanary"}, Stdout: io.Discard, Stderr: io.Discard})
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Dir: dir, Program: "sh", Args: []string{"-c", "printf outputCanary; printf outputCanary >&2; exit 3", "argumentCanary"}, Env: procexec.NewEnv().Set("FACTS_CANARY", "environmentCanary"), Stdout: io.Discard, Stderr: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	keel "github.com/david-aggeler/keel"
 	"github.com/david-aggeler/keel/cli"
@@ -264,12 +265,12 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	stdout := procexec.NewCapture(1024 * 1024)
 	stderr := procexec.NewCapture(1024 * 1024)
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
-		Stdout:        stdout,
-		Stderr:        stderr,
-		Program:       "sh",
-		Args:          []string{"-c", "printf 'child stdout line\\n'; printf 'child stderr line\\n' >&2", "demo-secret-token"},
-		Logger:        logger,
-		SensitiveArgs: map[int]bool{2: true},
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Program: "sh",
+		Args:    []string{"-c", "printf 'child stdout line\\n'; printf 'child stderr line\\n' >&2"},
+		Logger:  logger,
+		Stdin:   strings.NewReader("demo-secret-token"),
 	})
 	if err != nil {
 		return err

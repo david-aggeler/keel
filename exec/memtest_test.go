@@ -146,7 +146,7 @@ func TestExecMemtestStream(t *testing.T) {
 						defer cancel()
 						p, err := procexec.ProcessStart(ctx, procexec.Request{
 							Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
-							Env: memtestChildEnv(n, "stream"), Stdout: shape.writer,
+							Env: procexec.NewEnv().SetEntries(memtestChildEnv(n, "stream")...), Stdout: shape.writer,
 							Logger: slog.New(h), MaxOutputBytes: 0,
 						})
 						if err != nil {
@@ -198,7 +198,7 @@ func TestExecMemtestStreamBoundaries(t *testing.T) {
 			defer cancel()
 			p, err := procexec.ProcessStart(ctx, procexec.Request{
 				Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
-				Env: memtestChildEnv(tc.volume, "stream"), Stdout: &output,
+				Env: procexec.NewEnv().SetEntries(memtestChildEnv(tc.volume, "stream")...), Stdout: &output,
 				Logger: slog.New(h), MaxOutputBytes: 0,
 			})
 			if err != nil {
@@ -242,7 +242,7 @@ func TestExecMemtestCapture(t *testing.T) {
 		defer cancel()
 		p, err := procexec.ProcessStart(ctx, procexec.Request{
 			Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
-			Env: memtestChildEnv(volume, "stream"), Stdout: capture,
+			Env: procexec.NewEnv().SetEntries(memtestChildEnv(volume, "stream")...), Stdout: capture,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -276,11 +276,11 @@ func TestExecMemtestAdapters(t *testing.T) {
 		run  func(context.Context, []string) (bool, error)
 	}{
 		{"claude", func(ctx context.Context, env []string) (bool, error) {
-			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: env})
+			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 		{"codex", func(ctx context.Context, env []string) (bool, error) {
-			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: env})
+			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 	} {

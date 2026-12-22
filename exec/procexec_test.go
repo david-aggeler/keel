@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -146,7 +147,7 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 			longArg,
 			secret,
 		},
-		SensitiveArgs: map[int]bool{3: true},
+		Env: procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
 	})
 	if err != nil {
 		t.Fatalf("ProcessStart returned error: %v", err)

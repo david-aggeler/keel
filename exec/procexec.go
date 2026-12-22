@@ -53,9 +53,9 @@ type Request struct {
 	// Dir is the child's working directory. Empty means the current process
 	// working directory.
 	Dir string
-	// Env is the child's full environment as "KEY=VALUE" entries. Nil inherits
+	// Env is the child's complete environment. Nil inherits
 	// the parent process environment unchanged.
-	Env []string
+	Env *Env
 	// Stdin, when non-nil, is connected to the child's standard input. For a
 	// reader other than *os.File, os/exec copies in a goroutine and Wait waits
 	// for that copy. A caller holding an io.Pipe writer must close it or call
@@ -86,9 +86,6 @@ type Request struct {
 	// sink the caller did not supply. Inject a logger to get records, or
 	// [keel/log.Discard] to state the silence deliberately.
 	Logger processLogger
-	// SensitiveArgs marks argv indices whose values must be masked as [REDACTED]
-	// in the logged command line (e.g. a token passed positionally).
-	SensitiveArgs map[int]bool
 	// Configure, when non-nil, is called with the prepared [os/exec.Cmd] just
 	// before it starts — the escape hatch for setting a process group, custom
 	// Cancel, WaitDelay, or other fields keel/exec does not model directly.
@@ -216,14 +213,23 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
-	if req.Env != nil {
-		cmd.Env = req.Env
-	}
 	if req.Stdin != nil {
 		cmd.Stdin = req.Stdin
 	}
 	if req.Configure != nil {
 		req.Configure(cmd)
+	}
+	if req.Env != nil {
+		if cmd.Env != nil {
+			cancelCommand()
+			return nil, errors.New("keel/exec: Configure set cmd.Env while Request.Env is set")
+		}
+		values, err := req.Env.resolve()
+		if err != nil {
+			cancelCommand()
+			return nil, err
+		}
+		cmd.Env = values
 	}
 
 	// DHF-REQ: keel/requirement-192
@@ -236,6 +242,10 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
+	_, secretStdin := req.Stdin.(interface{ RedactionSecret() redaction.Secret })
+	if req.Env != nil || secretStdin {
+		logger = environmentLogger(logger, req.Env, cmd.Env, req.Stdin)
+	}
 	workingDir := req.Dir
 	if workingDir == "" {
 		if cwd, err := os.Getwd(); err == nil {
@@ -243,12 +253,29 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		}
 	}
 	processID := newProcessID()
+	if hasLogger {
+		if req.Env != nil {
+			names := make([]string, 0, len(cmd.Env))
+			for _, v := range cmd.Env {
+				n, _, _ := strings.Cut(v, "=")
+				names = append(names, n)
+			}
+			logger.Debug("process environment", "names", names, "process_id", processID)
+		}
+		engine := loggerRedactor(logger)
+		base := loggerRedactor(req.Logger)
+		skipped := engine.Skipped()
+		for _, skip := range skipped[len(base.Skipped()):] {
+			logAt(logger, slog.LevelWarn, "process secret not masked", "label", skip.Label, "reason", skip.Reason, "process_id", processID)
+		}
+	}
+
 	// The start attribute set is canonical: built once here, logged on process
 	// start, and repeated on process end, so end is a superset by construction.
 	// DHF-REQ: keel/requirement-183
 	startAttrs := withProcessID([]any{
 		"program", req.Program,
-		"command_line", renderCommandLine(req.Program, req.Args, req.SensitiveArgs, loggerRedactor(logger)),
+		"command_line", renderCommandLine(req.Program, req.Args, nil, loggerRedactor(logger)),
 		"working_dir", workingDir,
 	}, processID)
 	if req.MaxOutputBytes > 0 {
@@ -340,7 +367,9 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 		// record. No exit_code: no process exists to have one.
 		// DHF-REQ: keel/requirement-183
 		logAt(logger, failure, "process end", endArgs(startAttrs, started, "error", err.Error())...)
-		return nil, fmt.Errorf("keel/exec: start %s: %w", req.Program, err)
+		// DHF-REQ: keel/requirement-211
+		cause := fmt.Errorf("keel/exec: start %s: %w", req.Program, err)
+		return nil, &maskedStartError{cause: cause, text: loggerRedactor(logger).RedactString(cause.Error())}
 	}
 
 	p := &Process{
@@ -1110,3 +1139,16 @@ func (w *captureWriter) byteCount() int64 {
 	}
 	return w.count
 }
+
+// RedactString protects adapter records and error text with this run's current engine.
+// DHF-REQ: keel/requirement-211
+func (p *Process) RedactString(s string) string { return loggerRedactor(p.logger).RedactString(s) }
+
+// maskedStartError protects the displayed text while retaining the original cause.
+type maskedStartError struct {
+	cause error
+	text  string
+}
+
+func (e *maskedStartError) Error() string { return e.text }
+func (e *maskedStartError) Unwrap() error { return e.cause }

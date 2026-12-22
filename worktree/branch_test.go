@@ -2,6 +2,7 @@ package worktree_test
 
 import (
 	"context"
+	procexec "github.com/david-aggeler/keel/exec"
 	"os"
 	"path/filepath"
 	"strings"
@@ -283,7 +284,7 @@ func TestNewValidatesConfig(t *testing.T) {
 	}
 
 	t.Chdir(root)
-	m, err := worktree.New(worktree.Config{Env: gitEnv})
+	m, err := worktree.New(worktree.Config{Env: procexec.NewEnv().SetEntries(gitEnv...)})
 	if err != nil {
 		t.Fatalf("New from inside a repository: %v", err)
 	}
@@ -292,7 +293,7 @@ func TestNewValidatesConfig(t *testing.T) {
 	}
 
 	t.Chdir(t.TempDir())
-	if _, err := worktree.New(worktree.Config{Env: gitEnv}); !isCode(err, worktree.CodeNotInRepository) {
+	if _, err := worktree.New(worktree.Config{Env: procexec.NewEnv().SetEntries(gitEnv...)}); !isCode(err, worktree.CodeNotInRepository) {
 		t.Errorf("New outside a repository = %v, want CodeNotInRepository", err)
 	}
 }
@@ -382,7 +383,7 @@ func TestBranchExistsAnswersTruthfullyWithoutMutating(t *testing.T) {
 	// a caller must be able to tell the two apart.
 	broken := newManager(t, worktree.Config{
 		RepoRoot: root, Base: "main",
-		GitBin: stubGit(t), Env: stubEnv("KEEL_STUB_OK="),
+		GitBin: stubGit(t), Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=")...),
 	})
 	brokenExists, err := broken.BranchExists(ctx, "unit-1")
 	if !isCode(err, worktree.CodeGit) {

@@ -48,7 +48,7 @@
 // are independent of the caller's writer. Wait is idempotent: subsequent calls return the
 // same result/error and do not emit another "process end" record. Cancelling
 // the context passed to ProcessStart kills the child. [Request] carries the
-// launch parameters; its SensitiveArgs map marks argv positions to mask in the
+// launch parameters; typed environment secrets are masked in the
 // logged command line, and Configure is an escape hatch for adjusting the
 // underlying [os/exec.Cmd] (process group, cancel behavior) before it starts.
 //

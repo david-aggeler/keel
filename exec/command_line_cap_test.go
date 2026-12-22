@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strings"
 	"testing"
@@ -150,9 +151,9 @@ func TestCommandLineRedactionPrecedesCap(t *testing.T) {
 	secret := strings.Repeat("secret-value-", 200)
 	args := []string{strings.Repeat("a", 1900), secret, strings.Repeat("b", 300)}
 	start, _, _ := runCommandLine(t, procexec.Request{
-		Program:       "true",
-		Args:          args,
-		SensitiveArgs: map[int]bool{1: true},
+		Program: "true",
+		Args:    args,
+		Env:     procexec.NewEnv().SetSecret("MASK", redact.NewSecret(secret)),
 	})
 	got := start["command_line"].(string)
 	for i := 0; i+4 <= len(secret); i++ {

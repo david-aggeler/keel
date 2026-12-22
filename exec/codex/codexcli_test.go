@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -740,13 +741,12 @@ func TestRun_StreamsEventsBeforeProcessExit(t *testing.T) {
 		[]string{`{"type":"result"}`},
 	)
 
-	t.Setenv("CODEX_STUB_SENTINEL", sentinel)
-
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	var gotTypes []string
 	res, err := Run(ctx, Request{
+		Env:     NewEnv().Set("CODEX_STUB_SENTINEL", sentinel),
 		Prompt:  "x",
 		Dir:     dir,
 		Bin:     stub,
@@ -915,6 +915,15 @@ func TestRun_TruncatedOverLongLineReturnsError(t *testing.T) {
 //
 // DHF-TEST: openbrain/requirement-181
 func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
+	if os.Getenv("KEEL_ENV_FIXTURE") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRun_EnvExportsAssignmentsToChild$")
+		cmd.Env = append(os.Environ(), "KEEL_ENV_FIXTURE=1", "TMPDIR="+t.TempDir())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		return
+	}
+
 	dir := t.TempDir()
 	tmpFile := filepath.Join(dir, "child-tmpdir.txt")
 	gotmpFile := filepath.Join(dir, "child-gotmpdir.txt")
@@ -928,14 +937,13 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 
 	// Seed an inherited TMPDIR the child would see WITHOUT Env, so the test
 	// proves Env overrides the inherited value, not merely that it is present.
-	t.Setenv("TMPDIR", filepath.Join(dir, "inherited-should-be-overridden"))
 
 	want := filepath.Join(dir, "provisioned")
 	_, err := Run(context.Background(), Request{
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
-		Env:    []string{"TMPDIR=" + want, "GOTMPDIR=" + want},
+		Env:    procexec.NewEnv().SetEntries("TMPDIR="+want, "GOTMPDIR="+want),
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -1011,6 +1019,12 @@ func TestRun_LiveSmoke(t *testing.T) {
 	if os.Getenv("CODEXCLI_LIVE_SMOKE") == "" {
 		t.Skip("set CODEXCLI_LIVE_SMOKE=1 to run the live codex smoke test")
 	}
+
+	version, versionErr := Version(context.Background(), "")
+	if versionErr != nil || strings.TrimSpace(version) == "" {
+		t.Fatalf("live Version: %q: %v", version, versionErr)
+	}
+	t.Logf("adapter profile Version: %s; nil Env uses profile configuration, no provider key explicitly supplied", version)
 
 	var events int
 	// Bin empty → "codex" resolved via PATH (the real binary).

@@ -3,6 +3,7 @@ package worktree_test
 import (
 	"context"
 	"fmt"
+	procexec "github.com/david-aggeler/keel/exec"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,7 +27,7 @@ func Example_abandonedBranch() {
 	m, err := worktree.New(worktree.Config{
 		RepoRoot: repo,
 		Base:     "main",
-		Env:      exampleEnv,
+		Env:      procexec.NewEnv().SetEntries(exampleEnv...),
 		Logger:   logging.Discard(),
 	})
 	if err != nil {

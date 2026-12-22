@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,13 +57,10 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-81
 	MaxOutputBytes int
-	// Env are additional "KEY=VALUE" environment assignments layered on top of
-	// the parent process environment for the claude child. Later entries win
-	// over earlier ones and over the inherited value for the same key. Nil
-	// leaves the child with the unmodified parent environment.
-	//
+	// Env is the complete child environment when non-nil. Nil gives only
+	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
-	Env []string
+	Env *procexec.Env
 	// Logger receives the shared process lifecycle and curated claude progress
 	// records. Nil produces no output at all: a library handed no sink stays
 	// silent rather than emitting outside the caller's formatter, file sinks,
@@ -178,6 +175,9 @@ type resultEvent struct {
 // DHF-REQ: keel/requirement-135, keel/requirement-134, keel/requirement-2, openbrain/requirement-615, keel/requirement-81
 // DHF-REQ: keel/requirement-156
 func Run(ctx context.Context, req Request) (result *Result, runError error) {
+	if req.Env == nil {
+		req.Env = NewEnv()
+	}
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/claude: empty prompt")
 	}
@@ -219,31 +219,40 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
+	ready := make(chan struct{})
+	var running *procexec.Process
+	stdout.redact = func(text string) string {
+		<-ready
+		if running != nil {
+			return running.RedactString(text)
+		}
+		return text
+	}
+
 	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
-		Env:     append(os.Environ(), req.Env...),
+		Env:     req.Env,
 		Stdout:  stdout,
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 	})
+	running = proc
+	close(ready)
 	var procResult procexec.Result
 	defer func() {
 		if startErr == nil {
-			runError = procexec.WithResult(runError, procResult)
+			runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), procResult)
 		}
 	}()
-	var runErr error
-	exitCode := -1
 	if startErr != nil {
-		runErr = startErr
-	} else {
-		procResult, runErr = proc.Wait()
-		exitCode = procResult.ExitCode
+		return nil, fmt.Errorf("keel/exec/claude: %w", startErr)
 	}
+	procResult, runErr := proc.Wait()
+	exitCode := procResult.ExitCode
 
 	// The output ceiling is an infrastructure verdict about the run: keel/exec
 	// killed the child for overrunning it, so it outranks the outcome policy
@@ -257,11 +266,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	runErr = budget.Verdict(runErr)
 	if errors.Is(runErr, procexec.ErrOutputLimitExceeded) {
 		return nil, fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s",
-			bin, runErr, bytes.TrimSpace(stderr.Bytes()))
+			bin, runErr, string(bytes.TrimSpace(stderr.Bytes())))
 	}
 
 	if err := scanErr; err != nil {
-		return nil, fmt.Errorf("keel/exec/claude: read stdout: %w — stderr: %s", err, bytes.TrimSpace(stderr.Bytes()))
+		return nil, fmt.Errorf("keel/exec/claude: read stdout: %w — stderr: %s", err, string(bytes.TrimSpace(stderr.Bytes())))
 	}
 
 	limit := stdout.Limit()
@@ -273,7 +282,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 			// exactly the shape a quota-exhausted executor takes, so the
 			// attribution has to reach this branch too — not only the outcome
 			// contract below.
-			return nil, attributeQuota(fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s", bin, runErr, bytes.TrimSpace(stderr.Bytes())), limit)
+			return nil, attributeQuota(fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s", bin, runErr, string(bytes.TrimSpace(stderr.Bytes()))), limit)
 		}
 		return nil, fmt.Errorf("keel/exec/claude: empty stdout from %s", bin)
 	}
@@ -303,7 +312,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// DHF-REQ: keel/requirement-134
 	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError, len(ev.PermissionDenials)); outcome.Failed {
 		return res, attributeQuota(fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
-			bin, outcome.Reason, bytes.TrimSpace(stderr.Bytes())), res.Limit)
+			bin, outcome.Reason, string(bytes.TrimSpace(stderr.Bytes()))), res.Limit)
 	}
 
 	// A wait error the exit code did not express (an I/O failure while reaping,
@@ -311,7 +320,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// contract. Reporting it keeps it from passing silently.
 	if runErr != nil {
 		return res, fmt.Errorf("keel/exec/claude: %s wait: %w — stderr: %s",
-			bin, runErr, bytes.TrimSpace(stderr.Bytes()))
+			bin, runErr, string(bytes.TrimSpace(stderr.Bytes())))
 	}
 	return res, nil
 }
@@ -446,6 +455,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
+		Env:     versionEnv(),
 		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		Logger:  logging.Discard(),
@@ -467,6 +477,7 @@ func truncateBytes(b []byte, n int) string {
 }
 
 type claudeStreamWriter struct {
+	redact      func(string) string
 	logger      processLogger
 	lines       retention.Lines
 	budget      *retention.Budget
@@ -565,7 +576,7 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 		w.resultBytes, w.result, w.resultRaw = size, result, raw
 		return nil
 	}
-	if detail := claudeProgressDetail(ev); detail != "" {
+	if detail := claudeProgressDetailRedacted(ev, w.redact); detail != "" {
 		log := w.logger
 		if logsink.Absent(log) {
 			// Same silence rule as the Run entry point: this per-line path
@@ -587,18 +598,22 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 // claude-specific presentation choices no other adapter inherits.
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-2
-func claudeProgressDetail(ev map[string]any) string {
+func claudeProgressDetail(ev map[string]any) string { return claudeProgressDetailRedacted(ev, nil) }
+func claudeProgressDetailRedacted(ev map[string]any, redact func(string) string) string {
+	if redact == nil {
+		redact = func(s string) string { return s }
+	}
 	for _, src := range []map[string]any{progressObj(ev["message"]), ev} {
 		if src == nil {
 			continue
 		}
 		for _, key := range []string{"text", "summary", "result"} {
 			if s := stringValue(src[key]); s != "" {
-				return trimProgressDetail(s)
+				return trimProgressDetail(redact(s))
 			}
 		}
 		if s := firstClaudeContentText(src["content"]); s != "" {
-			return trimProgressDetail(s)
+			return trimProgressDetail(redact(s))
 		}
 	}
 	return ""
@@ -643,3 +658,9 @@ func trimProgressDetail(s string) string {
 	}
 	return s[:progressDetailLimit] + "..."
 }
+
+// NewEnv returns the base profile and the adapter configuration directory.
+// DHF-REQ: keel/requirement-156
+func NewEnv() *procexec.Env { return adapterenv.New("CLAUDE_CONFIG_DIR", true) }
+
+func versionEnv() *procexec.Env { return adapterenv.New("CLAUDE_CONFIG_DIR", false) }

@@ -2,6 +2,7 @@ package worktree_test
 
 import (
 	"context"
+	procexec "github.com/david-aggeler/keel/exec"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -50,7 +51,7 @@ func stubEnv(extra ...string) []string {
 // DHF-TEST: keel/requirement-113 (keel/ac-399)
 func TestGitFailuresPropagateAsTypedErrors(t *testing.T) {
 	root := newRepo(t)
-	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: stubGit(t), Env: stubEnv("KEEL_STUB_OK=")})
+	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: stubGit(t), Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=")...)})
 	ctx := context.Background()
 
 	if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
@@ -89,7 +90,7 @@ func TestInspectionFailuresBecomeBlockers(t *testing.T) {
 		RepoRoot: root,
 		Base:     "main",
 		GitBin:   stubGit(t, "worktree"),
-		Env:      stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST="+list),
+		Env:      procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST="+list)...),
 	})
 
 	_, err := m.Down(context.Background(), "unit-1", worktree.DownOptions{})
@@ -122,7 +123,7 @@ func TestCompareFailsClosed(t *testing.T) {
 	t.Run("base unresolvable and status unreadable", func(t *testing.T) {
 		m := newManager(t, worktree.Config{
 			RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree"),
-			Env: stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST="+list),
+			Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST="+list)...),
 		})
 		comparison, err := m.Compare(ctx, "unit-1")
 		if err != nil {
@@ -138,7 +139,7 @@ func TestCompareFailsClosed(t *testing.T) {
 	t.Run("counts unreadable", func(t *testing.T) {
 		m := newManager(t, worktree.Config{
 			RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree", "rev-parse", "rev-list"),
-			Env: stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=not-a-count"),
+			Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=not-a-count")...),
 		})
 		comparison, err := m.Compare(ctx, "unit-1")
 		if err != nil {
@@ -152,7 +153,7 @@ func TestCompareFailsClosed(t *testing.T) {
 	t.Run("unregistered path", func(t *testing.T) {
 		m := newManager(t, worktree.Config{
 			RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree"),
-			Env: stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST="),
+			Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST=")...),
 		})
 		if _, err := m.Compare(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
 			t.Errorf("compare of an unregistered path = %v, want CodeConflict", err)
@@ -173,7 +174,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 
 	unreadableCounts := newManager(t, worktree.Config{
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree", "rev-parse", "rev-list"),
-		Env: stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=not-a-count"),
+		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=not-a-count")...),
 	})
 	if _, err := unreadableCounts.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("reset with unreadable counts = %v, want CodeGit", err)
@@ -181,7 +182,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 
 	resetFails := newManager(t, worktree.Config{
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree", "rev-parse", "rev-list"),
-		Env: stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=0"),
+		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=0")...),
 	})
 	if _, err := resetFails.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("reset whose git reset fails = %v, want CodeGit", err)
@@ -189,7 +190,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 
 	branchMismatch := newManager(t, worktree.Config{
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree"),
-		Env: stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST=worktree "+path+"\nbranch refs/heads/other\n\n"),
+		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST=worktree "+path+"\nbranch refs/heads/other\n\n")...),
 	})
 	if _, err := branchMismatch.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
 		t.Errorf("reset of a checkout on another branch = %v, want CodeConflict", err)

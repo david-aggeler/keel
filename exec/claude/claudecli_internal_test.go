@@ -76,6 +76,12 @@ func TestRun_LiveSmoke(t *testing.T) {
 		t.Skip("set CLAUDECLI_LIVE_SMOKE=1 to run the live claude smoke test")
 	}
 
+	version, versionErr := Version(context.Background(), "")
+	if versionErr != nil || strings.TrimSpace(version) == "" {
+		t.Fatalf("live Version: %q: %v", version, versionErr)
+	}
+	t.Logf("adapter profile Version: %s; nil Env uses profile configuration, no provider key explicitly supplied", version)
+
 	res, err := Run(context.Background(), Request{
 		Prompt:          "Reply with exactly the word: PONG",
 		Timeout:         3 * time.Minute,
