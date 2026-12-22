@@ -2,6 +2,7 @@ package exec_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -69,5 +70,44 @@ func TestEnvironmentWarnings(t *testing.T) {
 			}
 			l.Close()
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-211, keel/ac-996
+func TestEnvironmentDebugNames(t *testing.T) {
+	capture := logtest.NewCapture()
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", redact.NewSecret("canary-7f3a9c")), Logger: l})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, r := range capture.AllJSON() {
+		if r["msg"] != "process environment" {
+			continue
+		}
+		count++
+		if r["level"] != "DEBUG" || r["process_id"] == nil {
+			t.Fatalf("invalid metadata: %v", r)
+		}
+		names, ok := r["names"].([]interface{})
+		if !ok || len(names) != 2 || names[0] != "A" || names[1] != "B" {
+			t.Fatalf("invalid names: %v", r)
+		}
+		for _, v := range r {
+			if strings.Contains(fmt.Sprint(v), "vb") || strings.Contains(fmt.Sprint(v), "canary-7f3a9c") {
+				t.Fatal("environment value in debug record")
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("environment records: %d", count)
 	}
 }
