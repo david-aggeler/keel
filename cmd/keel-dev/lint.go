@@ -671,25 +671,73 @@ func redactFieldNames(file *ast.File) map[*ast.Ident]bool {
 				names[name] = true
 			}
 		case *ast.CompositeLit:
-			typ := node.Type
-			if id, ok := typ.(*ast.Ident); ok && id.Obj != nil {
-				if spec, ok := id.Obj.Decl.(*ast.TypeSpec); ok {
-					typ = spec.Type
-				}
-			}
-			if _, ok := typ.(*ast.StructType); ok {
-				for _, elt := range node.Elts {
-					if kv, ok := elt.(*ast.KeyValueExpr); ok {
-						if id, ok := kv.Key.(*ast.Ident); ok {
-							names[id] = true
-						}
-					}
-				}
-			}
+			redactLiteralFields(node, node.Type, names)
 		}
 		return true
 	})
 	return names
+}
+
+// redactUnderlyingType follows local type declarations without looping on cycles.
+func redactUnderlyingType(expr ast.Expr) ast.Expr {
+	seen := make(map[*ast.Object]bool)
+	for {
+		switch typ := expr.(type) {
+		case *ast.Ident:
+			if typ.Obj == nil || seen[typ.Obj] {
+				return expr
+			}
+			seen[typ.Obj] = true
+			spec, ok := typ.Obj.Decl.(*ast.TypeSpec)
+			if !ok {
+				return expr
+			}
+			expr = spec.Type
+		case *ast.ParenExpr:
+			expr = typ.X
+		case *ast.StarExpr:
+			expr = typ.X
+		default:
+			return expr
+		}
+	}
+}
+
+// redactLiteralFields propagates element types into literals with elided types.
+// Only struct keys are names; map keys and all values remain expressions.
+func redactLiteralFields(lit *ast.CompositeLit, expected ast.Expr, names map[*ast.Ident]bool) {
+	if lit.Type != nil {
+		expected = lit.Type
+	}
+	typ := redactUnderlyingType(expected)
+	for _, elt := range lit.Elts {
+		keyValue, keyed := elt.(*ast.KeyValueExpr)
+		switch container := typ.(type) {
+		case *ast.StructType:
+			if keyed {
+				if id, ok := keyValue.Key.(*ast.Ident); ok {
+					names[id] = true
+				}
+			}
+		case *ast.ArrayType:
+			value := elt
+			if keyed {
+				value = keyValue.Value
+			}
+			if child, ok := value.(*ast.CompositeLit); ok {
+				redactLiteralFields(child, container.Elt, names)
+			}
+		case *ast.MapType:
+			if keyed {
+				if child, ok := keyValue.Key.(*ast.CompositeLit); ok {
+					redactLiteralFields(child, container.Key, names)
+				}
+				if child, ok := keyValue.Value.(*ast.CompositeLit); ok {
+					redactLiteralFields(child, container.Value, names)
+				}
+			}
+		}
+	}
 }
 
 // redactImportBindings maps file-local import names to their package paths.
