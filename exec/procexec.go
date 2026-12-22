@@ -154,9 +154,12 @@ type Result struct {
 	// ExitCode is the child's exit status (-1 if it never produced one).
 	ExitCode int
 	// Duration is the wall-clock time from start to reap.
-	Duration    time.Duration
-	KillReason  string
+	Duration time.Duration
+	// KillReason is writer_error, output_limit, context_cancel, or empty for a natural exit.
+	KillReason string
+	// StdoutBytes counts admitted stdout bytes; -1 means the stream was not read.
 	StdoutBytes int64
+	// StderrBytes counts admitted stderr bytes; -1 means the stream was not read.
 	StderrBytes int64
 }
 
