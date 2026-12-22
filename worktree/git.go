@@ -52,7 +52,7 @@ func (m *Manager) runAt(ctx context.Context, op, dir string, failureLevel slog.L
 		Program:      m.gitBin,
 		Args:         args,
 		Dir:          dir,
-		Env:          m.env,
+		Env:          procexec.NewEnv().SetEntries(m.env...),
 		FailureLevel: failureLevel,
 		// A cancel must reach git's descendants too (hooks, credential helpers),
 		// or one holding the capture pipes keeps the call past its deadline.

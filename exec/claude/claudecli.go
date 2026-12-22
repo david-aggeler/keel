@@ -223,7 +223,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
-		Env:     append(os.Environ(), req.Env...),
+		Env:     procexec.NewEnv().SetEntries(append(os.Environ(), req.Env...)...),
 		Stdout:  stdout,
 		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)

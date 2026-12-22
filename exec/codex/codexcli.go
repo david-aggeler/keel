@@ -167,7 +167,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// Layer caller-supplied assignments on top of the inherited environment;
 		// exec uses the last value for a duplicate key, so appending lets Env
 		// override an inherited TMPDIR (openbrain/requirement-181).
-		Env:    append(os.Environ(), req.Env...),
+		Env:    procexec.NewEnv().SetEntries(append(os.Environ(), req.Env...)...),
 		Stdin:  devNull,
 		Stdout: stdout,
 		Stderr: &retention.CaptureWriter{Budget: budget, Capture: stderr},

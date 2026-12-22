@@ -53,9 +53,9 @@ type Request struct {
 	// Dir is the child's working directory. Empty means the current process
 	// working directory.
 	Dir string
-	// Env is the child's full environment as "KEY=VALUE" entries. Nil inherits
+	// Env is the child's complete environment. Nil inherits
 	// the parent process environment unchanged.
-	Env []string
+	Env *Env
 	// Stdin, when non-nil, is connected to the child's standard input. For a
 	// reader other than *os.File, os/exec copies in a goroutine and Wait waits
 	// for that copy. A caller holding an io.Pipe writer must close it or call
@@ -216,14 +216,23 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
-	if req.Env != nil {
-		cmd.Env = req.Env
-	}
 	if req.Stdin != nil {
 		cmd.Stdin = req.Stdin
 	}
 	if req.Configure != nil {
 		req.Configure(cmd)
+	}
+	if req.Env != nil {
+		if cmd.Env != nil {
+			cancelCommand()
+			return nil, errors.New("keel/exec: Configure set cmd.Env while Request.Env is set")
+		}
+		values, err := req.Env.resolve()
+		if err != nil {
+			cancelCommand()
+			return nil, err
+		}
+		cmd.Env = values
 	}
 
 	// DHF-REQ: keel/requirement-192

@@ -208,7 +208,7 @@ func installGoToolIntoCache(ctx context.Context, logger *slog.Logger, pin toolPi
 		// Installed from a neutral directory with the workspace disabled, so the
 		// caller's module or go.work cannot change what lands in the cache.
 		Dir: os.TempDir(),
-		Env: goInstallEnv(staging),
+		Env: procexec.NewEnv().SetEntries(goInstallEnv(staging)...),
 		// DHF-REQ: keel/requirement-205 (keel/ac-940)
 		// Stream progress and retain separate bounded streams for error text.
 		Stdout: io.MultiWriter(lines, stdout),

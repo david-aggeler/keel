@@ -57,3 +57,28 @@ func TestEnvExplicitChild(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-211, keel/ac-967, keel/ac-968
+func TestRequestEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		env  *Env
+		want string
+	}{{NewEnv().Set("A", "1"), "A=1\n"}, {NewEnv(), ""}} {
+		out := NewCapture(1024)
+		p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: tc.env, Stdout: out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = p.Wait(); err != nil {
+			t.Fatal(err)
+		}
+		if out.String() != tc.want {
+			t.Fatalf("got %q want %q", out.String(), tc.want)
+		}
+	}
+	started := false
+	_, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: NewEnv(), Configure: func(c *exec.Cmd) { c.Env = []string{"A=1"}; started = true }})
+	if !started || err == nil || err.Error() != "keel/exec: Configure set cmd.Env while Request.Env is set" {
+		t.Fatalf("Configure conflict: %v", err)
+	}
+}

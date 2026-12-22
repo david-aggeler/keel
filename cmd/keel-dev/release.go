@@ -402,6 +402,10 @@ func captureEnv(ctx context.Context, logger *slog.Logger, dir string, env []stri
 
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func captureEnvWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, env []string, maxOutputBytes int, program string, args ...string) (string, string, error) {
+	var childEnv *procexec.Env
+	if env != nil {
+		childEnv = procexec.NewEnv().SetEntries(env...)
+	}
 	limit := maxOutputBytes
 	if limit <= 0 {
 		limit = procexec.DefaultMaxOutputBytes
@@ -414,7 +418,7 @@ func captureEnvWithMaxOutput(ctx context.Context, logger *slog.Logger, dir strin
 		Program:        program,
 		Args:           args,
 		Dir:            dir,
-		Env:            env,
+		Env:            childEnv,
 		Logger:         logger,
 		MaxOutputBytes: maxOutputBytes,
 	})
