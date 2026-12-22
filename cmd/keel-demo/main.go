@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 
 	keel "github.com/david-aggeler/keel"
 	"github.com/david-aggeler/keel/cli"
