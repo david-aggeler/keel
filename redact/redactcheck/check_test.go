@@ -194,6 +194,7 @@ func TestCgo(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("CGO_ENABLED", "1")
+	requireGoProgram(t, "cgo compiler and execution", "package main\nimport \"C\"\nfunc main() {}\n")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -239,6 +240,7 @@ func TestTargetSizes(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	t.Setenv("GOARCH", "386")
 	t.Setenv("CGO_ENABLED", "0")
+	requireGoProgram(t, "386 execution", "package main\nfunc main() {}\n")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -265,5 +267,19 @@ func TestCheck(t *testing.T) { redactcheck.RawAccess(t) }
 	out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
 	if err == nil || strings.Contains(string(out), "cannot check") || strings.Count(string(out), "sizes.test/m.Read reads a raw secret with Secret.Expose") != 1 {
 		t.Fatalf("want raw-use finding on 386: %v: %s", err, out)
+	}
+}
+
+// requireGoProgram checks optional host prerequisites independently of the regression
+// fixture, so a checker failure cannot be mistaken for an unavailable prerequisite.
+func requireGoProgram(t *testing.T, prerequisite, source string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "main.go")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("go", "run", path).CombinedOutput()
+	if err != nil {
+		t.Skipf("%s unavailable: %v: %s", prerequisite, err, out)
 	}
 }
