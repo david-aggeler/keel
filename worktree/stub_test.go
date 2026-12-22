@@ -51,7 +51,7 @@ func stubEnv(extra ...string) []string {
 // DHF-TEST: keel/requirement-113 (keel/ac-399)
 func TestGitFailuresPropagateAsTypedErrors(t *testing.T) {
 	root := newRepo(t)
-	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: stubGit(t), Env: stubEnv("KEEL_STUB_OK=")})
+	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: stubGit(t), Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=")...)})
 	ctx := context.Background()
 
 	if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {

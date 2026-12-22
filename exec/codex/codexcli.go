@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/david-aggeler/keel/exec/internal/envprofile"
 	"os"
 	"strings"
 	"time"
@@ -157,6 +158,16 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	res := &Result{}
 	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger, budget: budget}
 
+	ready := make(chan struct{})
+	var running *procexec.Process
+	stdout.redact = func(text string) string {
+		<-ready
+		if running != nil {
+			return running.RedactString(text)
+		}
+		return text
+	}
+
 	proc, err := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
@@ -176,6 +187,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-190
 		Configure: procexec.KillProcessGroupOnCancel(5 * time.Second),
 	})
+	running = proc
+	close(ready)
 	if err != nil {
 		return nil, fmt.Errorf("keel/exec/codex: start %s: %w", bin, err)
 	}
@@ -364,6 +377,7 @@ func terminalEventFailed(final *Event) bool {
 }
 
 type eventStreamWriter struct {
+	redact  func(string) string
 	res     *Result
 	onEvent func(Event)
 	logger  processLogger
@@ -440,7 +454,7 @@ func (w *eventStreamWriter) consumeLine(line []byte) error {
 }
 
 func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
-	if detail := codexProgressDetail(line); detail != "" {
+	if detail := codexProgressDetailRedacted(line, w.redact); detail != "" {
 		log := w.logger
 		if logsink.Absent(log) {
 			// A library handed no sink stays silent: reaching for slog.Default()
@@ -456,7 +470,11 @@ func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
 }
 
 // DHF-REQ: keel/requirement-2
-func codexProgressDetail(line []byte) string {
+func codexProgressDetail(line []byte) string { return codexProgressDetailRedacted(line, nil) }
+func codexProgressDetailRedacted(line []byte, redact func(string) string) string {
+	if redact == nil {
+		redact = func(s string) string { return s }
+	}
 	var ev map[string]any
 	if err := json.Unmarshal(line, &ev); err != nil {
 		return ""
@@ -466,7 +484,7 @@ func codexProgressDetail(line []byte) string {
 			continue
 		}
 		for _, key := range []string{"text", "summary", "result"} {
-			if s := trimProgressDetail(stringValue(src[key])); s != "" {
+			if s := trimProgressDetail(redact(stringValue(src[key]))); s != "" {
 				return s
 			}
 		}
@@ -604,5 +622,11 @@ func Version(ctx context.Context, bin string) (string, error) {
 func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CODEX_HOME") }
 
 func versionEnv() *procexec.Env {
-	return NewEnv().Set("HTTP_PROXY", "").Set("HTTPS_PROXY", "").Set("NO_PROXY", "").Set("ALL_PROXY", "").Set("http_proxy", "").Set("https_proxy", "").Set("no_proxy", "").Set("all_proxy", "")
+	env := procexec.NewEnv().Inherit("CODEX_HOME")
+	for _, name := range strings.Fields(envprofile.Base) {
+		if !strings.HasSuffix(strings.ToLower(name), "_proxy") {
+			env.Inherit(name)
+		}
+	}
+	return env
 }

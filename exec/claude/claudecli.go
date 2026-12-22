@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/david-aggeler/keel/exec/internal/envprofile"
 	"sort"
 	"strconv"
 	"strings"
@@ -218,6 +219,16 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
+	ready := make(chan struct{})
+	var running *procexec.Process
+	stdout.redact = func(text string) string {
+		<-ready
+		if running != nil {
+			return running.RedactString(text)
+		}
+		return text
+	}
+
 	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
@@ -229,6 +240,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 	})
+	running = proc
+	close(ready)
 	var procResult procexec.Result
 	defer func() {
 		if startErr == nil {
@@ -467,6 +480,7 @@ func truncateBytes(b []byte, n int) string {
 }
 
 type claudeStreamWriter struct {
+	redact      func(string) string
 	logger      processLogger
 	lines       retention.Lines
 	budget      *retention.Budget
@@ -565,7 +579,7 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 		w.resultBytes, w.result, w.resultRaw = size, result, raw
 		return nil
 	}
-	if detail := claudeProgressDetail(ev); detail != "" {
+	if detail := claudeProgressDetailRedacted(ev, w.redact); detail != "" {
 		log := w.logger
 		if logsink.Absent(log) {
 			// Same silence rule as the Run entry point: this per-line path
@@ -587,18 +601,22 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 // claude-specific presentation choices no other adapter inherits.
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-2
-func claudeProgressDetail(ev map[string]any) string {
+func claudeProgressDetail(ev map[string]any) string { return claudeProgressDetailRedacted(ev, nil) }
+func claudeProgressDetailRedacted(ev map[string]any, redact func(string) string) string {
+	if redact == nil {
+		redact = func(s string) string { return s }
+	}
 	for _, src := range []map[string]any{progressObj(ev["message"]), ev} {
 		if src == nil {
 			continue
 		}
 		for _, key := range []string{"text", "summary", "result"} {
 			if s := stringValue(src[key]); s != "" {
-				return trimProgressDetail(s)
+				return trimProgressDetail(redact(s))
 			}
 		}
 		if s := firstClaudeContentText(src["content"]); s != "" {
-			return trimProgressDetail(s)
+			return trimProgressDetail(redact(s))
 		}
 	}
 	return ""
@@ -649,5 +667,11 @@ func trimProgressDetail(s string) string {
 func NewEnv() *procexec.Env { return procexec.NewEnv().InheritFor().Inherit("CLAUDE_CONFIG_DIR") }
 
 func versionEnv() *procexec.Env {
-	return NewEnv().Set("HTTP_PROXY", "").Set("HTTPS_PROXY", "").Set("NO_PROXY", "").Set("ALL_PROXY", "").Set("http_proxy", "").Set("https_proxy", "").Set("no_proxy", "").Set("all_proxy", "")
+	env := procexec.NewEnv().Inherit("CLAUDE_CONFIG_DIR")
+	for _, name := range strings.Fields(envprofile.Base) {
+		if !strings.HasSuffix(strings.ToLower(name), "_proxy") {
+			env.Inherit(name)
+		}
+	}
+	return env
 }

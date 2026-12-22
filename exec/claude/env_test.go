@@ -5,6 +5,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/codex"
 	"github.com/david-aggeler/keel/redact"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -83,6 +84,33 @@ func TestAdapterSecretErrors(t *testing.T) {
 		}
 		if err == nil || strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), "[REDACTED:DB_PW]") {
 			t.Fatalf("%s secret error: %v", adapter, err)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-211, keel/ac-995
+func TestAdapterProgressSecrets(t *testing.T) {
+	const canary = "canary-7f3a9c"
+	for _, adapter := range []string{"claude", "codex"} {
+		var logs strings.Builder
+		logger := slog.New(slog.NewTextHandler(&logs, nil))
+		dir := t.TempDir()
+		stub := filepath.Join(dir, "stub")
+		event := `{"type":"assistant","message":{"content":[{"type":"text","text":"` + strings.Repeat("x", 155) + canary + `"}]}}`
+		if adapter == "codex" {
+			event = `{"type":"item.completed","item":{"type":"agent_message","text":"` + canary + `"}}`
+		}
+		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' '"+event+"'\nexit 3\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		env := procexec.NewEnv().SetSecret("DB_PW", redact.NewSecret(canary))
+		if adapter == "claude" {
+			_, _ = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+		} else {
+			_, _ = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+		}
+		if strings.Contains(logs.String(), "canar") {
+			t.Fatalf("%s progress leaked", adapter)
 		}
 	}
 }
