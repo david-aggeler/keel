@@ -85,6 +85,12 @@ func runLint(dir string, files []string) error {
 	}
 	violations = append(violations, v...)
 
+	v, err = scanRedactNoLogging(dir, files)
+	if err != nil {
+		return err
+	}
+	violations = append(violations, v...)
+
 	v, err = scanNoUndocumentedExports(dir, files)
 	if err != nil {
 		return err
@@ -305,7 +311,7 @@ var rawFmtFuncs = map[string]bool{
 // it, so a binary added later is covered without joining a list (keel/ac-698).
 const binariesDir = "cmd"
 
-var rawFmtDirs = []string{binariesDir, "log", "exec"}
+var rawFmtDirs = []string{binariesDir, "log", "exec", "redact"}
 
 // rawFmtAllowlist names the only (module-relative file, function) pairs
 // permitted a fmt print: keel-dev's run, whose pre-logger usage refusal is
@@ -599,4 +605,36 @@ func hasAnyPathPrefix(file string, prefixes ...string) bool {
 		}
 	}
 	return false
+}
+
+// scanRedactNoLogging keeps redact reporting through values and errors.
+// DHF-REQ: keel/requirement-15 keel/ac-1038
+func scanRedactNoLogging(root string, files []string) ([]string, error) {
+	var violations []string
+	err := visitGoFiles(root, filesWithPrefix(files, "redact"), func(path string, file *ast.File, fset *token.FileSet) {
+		ast.Inspect(file, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			banned := pkg.Name == "os" && (sel.Sel.Name == "Stdout" || sel.Sel.Name == "Stderr")
+			if pkg.Name == "slog" {
+				switch sel.Sel.Name {
+				case "New", "NewTextHandler", "NewJSONHandler", "Default", "SetDefault",
+					"Info", "Warn", "Error", "Debug", "Log", "LogAttrs",
+					"InfoContext", "WarnContext", "ErrorContext", "DebugContext":
+					banned = true
+				}
+			}
+			if banned {
+				violations = append(violations, fmt.Sprintf("  redact-no-logging: %s:%d references %s.%s — report through return values and errors", path, fset.Position(sel.Pos()).Line, pkg.Name, sel.Sel.Name))
+			}
+			return true
+		})
+	})
+	return violations, err
 }
