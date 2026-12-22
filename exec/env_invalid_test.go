@@ -36,7 +36,7 @@ func TestEnvironmentInvalidEntries(t *testing.T) {
 		env  *Env
 		want string
 	}{NewEnv().SetSecret("A", redact.Secret{}), "keel/exec: secret for environment variable A is not set"})
-	for _, url := range []string{"https://h/p", "https://u@h", "https://h?q", "https://h#f", "https://", "ssh://h"} {
+	for _, url := range []string{"https://h/p", "https://u@h", "https://h?q", "https://h#f", "https://", "ssh://h", "https://*.example.com", "https://a*.example.com", "http://*.example.com:8443"} {
 		cases = append(cases, struct {
 			env  *Env
 			want string

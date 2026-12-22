@@ -22,6 +22,11 @@ func (e *Env) SetGitCredential(raw, user string, s redact.Secret) *Env {
 		e.data().err = fmt.Errorf("keel/exec: invalid git credential URL")
 		return e
 	}
+	// Git treats '*' in credential URL hosts as a pattern, not a literal host.
+	if strings.Contains(u.Hostname(), "*") {
+		e.data().err = fmt.Errorf("keel/exec: invalid git credential URL")
+		return e
+	}
 	host := strings.ToLower(u.Hostname())
 	port := u.Port()
 	if port != "" {
