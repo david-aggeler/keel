@@ -35,6 +35,23 @@ type listedPackage struct {
 // DHF-REQ: keel/requirement-219
 func RawAccess(t testing.TB, allowed ...string) {
 	t.Helper()
+	RawAccessIn(t, []string{"./..."}, allowed...)
+}
+
+// RawAccessIn runs the RawAccess check over exactly the given package patterns
+// of the module containing the working directory. Patterns are resolved from
+// the module root, as go list takes them (for example "./cmd/tool" or
+// "./..."). A raw use or a package error in an unlisted package is not
+// reported. An empty package list fails the test. Use it when the caller owns
+// its package set, for example a gate that checks only tracked packages.
+//
+// DHF-REQ: keel/requirement-219 (keel/ac-1064)
+func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
+	t.Helper()
+	if len(patterns) == 0 {
+		t.Errorf("keel/redact/redactcheck: cannot check: the package list is empty")
+		return
+	}
 	cmd := exec.Command("go", "env", "GOMOD")
 	mod, err := cmd.CombinedOutput()
 	if err != nil {
@@ -54,7 +71,7 @@ func RawAccess(t testing.TB, allowed ...string) {
 			}
 		}
 	}
-	args = append(args, "./...")
+	args = append(args, patterns...)
 	cmd = exec.Command("go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer

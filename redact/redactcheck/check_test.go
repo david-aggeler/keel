@@ -105,6 +105,49 @@ func TestKeel(t *testing.T) {
 	)
 }
 
+// TestPackageSubset proves RawAccessIn checks exactly the listed patterns. The
+// fixture module holds package a with a raw use, package b that does not
+// compile, and a clean package c whose test calls the check. The "./..."
+// case is the positive control: it shows a and b are visible to the check, so
+// their absence from the "./c" output is not an artefact of the fixture.
+//
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1064
+func TestPackageSubset(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir("testdata/subset/c")
+	run := func(packages string) (string, error) {
+		t.Helper()
+		t.Setenv("PACKAGES", packages)
+		out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+		return string(out), err
+	}
+
+	out, err := run("./...")
+	if err == nil ||
+		!strings.Contains(out, "example.test/subset/a.Read reads a raw secret with Secret.Expose") ||
+		!strings.Contains(out, "keel/redact/redactcheck: cannot check example.test/subset/b:") {
+		t.Fatalf("positive control: ./... must report a and b: %v: %s", err, out)
+	}
+
+	out, err = run("./c")
+	if err != nil {
+		t.Fatalf("./c must pass: %v: %s", err, out)
+	}
+	for _, unlisted := range []string{"example.test/subset/a", "example.test/subset/b"} {
+		if strings.Contains(out, unlisted) {
+			t.Errorf("./c output names unlisted package %s: %s", unlisted, out)
+		}
+	}
+
+	out, err = run("")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: the package list is empty") {
+		t.Fatalf("an empty package list must fail: %v: %s", err, out)
+	}
+}
+
 // DHF-TEST: keel/requirement-219
 // DHF-TEST: keel/ac-1020
 func TestNested(t *testing.T) {
