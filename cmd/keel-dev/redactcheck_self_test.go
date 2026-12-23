@@ -156,8 +156,8 @@ func TestAllowedEntryPackage(t *testing.T) {
 		}
 	}
 	for _, entry := range []string{
-		"github.com/david-aggeler/keell/redact.Secret.Expose",
-		"github.com/david-aggeler/keelx.F",
+		"github.com/other/keel/redact.Secret.Expose",
+		"github.com/david-aggeler/keel-fork/redact.F",
 		"example.com/x.F",
 		"github.com/david-aggeler/keel/",
 	} {
