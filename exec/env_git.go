@@ -134,8 +134,8 @@ func (e *Env) gitPipes() ([]*os.File, error) {
 			return nil, fmt.Errorf("keel/exec: git credential pipe: %w", err)
 		}
 		_, err = io.WriteString(w, "username="+g.user+"\npassword="+g.secret.Expose()+"\n")
-		if cerr := w.Close(); err == nil {
-			err = cerr
+		if closeErr := w.Close(); err == nil {
+			err = closeErr
 		}
 		if err != nil {
 			_ = r.Close()
