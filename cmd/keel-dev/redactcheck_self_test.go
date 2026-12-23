@@ -50,7 +50,24 @@ func rawAccessOnTrackedPackages(t testing.TB, root string, allowed ...string) {
 //
 // DHF-TEST: keel/requirement-219 (keel/ac-1023), keel/requirement-85 (keel/ac-501)
 func TestKeelRawAccessOnTrackedPackages(t *testing.T) {
-	rawAccessOnTrackedPackages(t, repoRootForTest(t), keelRawAccessAllowed...)
+	root := repoRootForTest(t)
+	// RawAccessIn ignores allowed entries for unlisted packages, so a package
+	// that drops out of the tracked set would hide its stale entries.
+	packages, err := trackedGoPackages(t.Context(), logging.Discard(), root)
+	if err != nil {
+		t.Fatalf("select tracked packages: %v", err)
+	}
+	tracked := map[string]bool{}
+	for _, p := range packages {
+		tracked[p] = true
+	}
+	for _, entry := range keelRawAccessAllowed {
+		rel, _, _ := strings.Cut(strings.TrimPrefix(entry, "github.com/david-aggeler/keel/"), ".")
+		if !tracked["./"+rel] {
+			t.Errorf("allowed entry %s names package ./%s, which is not in the tracked set %v", entry, rel, packages)
+		}
+	}
+	rawAccessOnTrackedPackages(t, root, keelRawAccessAllowed...)
 }
 
 // errorRecorder captures Errorf calls so a test can assert on what the check

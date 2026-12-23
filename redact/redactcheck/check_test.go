@@ -89,7 +89,8 @@ func TestBrokenModule(t *testing.T) {
 // compile, and a clean package c whose test calls the check. The "./..."
 // case is the positive control: it shows a and b are visible to the check, so
 // their absence from the "./c" output is not an artefact of the fixture. An
-// empty list and a pattern that matches no package both fail.
+// empty list fails, and so does each pattern that matches no package, also
+// when another pattern matches one.
 //
 // DHF-TEST: keel/requirement-219
 // DHF-TEST: keel/ac-1064
@@ -131,6 +132,16 @@ func TestPackageSubset(t *testing.T) {
 	out, err = run("./nomatch/...")
 	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
 		t.Fatalf("a pattern that matches no package must fail: %v: %s", err, out)
+	}
+
+	// Each pattern must match a package: a zero-match pattern next to a
+	// matching one is not hidden by the other's match.
+	out, err = run("./c,./nomatch/...")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("a zero-match pattern next to a matching one must fail: %v: %s", err, out)
+	}
+	if strings.Contains(out, "[./c") {
+		t.Errorf("the matching pattern ./c must not be reported: %s", out)
 	}
 }
 
