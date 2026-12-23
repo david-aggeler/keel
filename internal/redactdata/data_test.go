@@ -185,7 +185,7 @@ func TestPlantedCaseInventory(t *testing.T) {
 	for _, line := range data.ChildLines {
 		cases[line.Name] = line
 	}
-	for _, id := range strings.Fields("url_password url_token_user url_token password_param token_param bearer github_token github_pat gitlab_token anthropic_key openai_key aws_access_key_id google_api_key slack_token stripe_key npm_token pypi_token huggingface_token jwt bcrypt authorization cookie json_member private_key") {
+	for _, id := range strings.Fields("url_password url_token_user url_token password_param token_param bearer github_token github_pat gitlab_token anthropic_key openai_key aws_access_key_id google_api_key slack_token stripe_key npm_token pypi_token huggingface_token jwt bcrypt authorization cookie json_member private_key api_key_param") {
 		if line, ok := cases["rule/"+id]; !ok || line.Rule != id {
 			t.Errorf("missing planted rule %s", id)
 		}

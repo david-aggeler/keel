@@ -236,7 +236,9 @@ func (r secretReader) Read(p []byte) (int, error) { return r.read(p) }
 type SecretURL struct{ value func() (raw, masked string) }
 
 // ParseSecretURL validates raw once, retaining its original bytes. Empty input
-// returns an unset URL. Parse errors never repeat input.
+// returns an unset URL. Input without a scheme followed by "://" is refused,
+// so a libpq keyword DSN or a relative path is never a SecretURL. Parse errors
+// never repeat input.
 // DHF-REQ: keel/requirement-207
 func ParseSecretURL(raw string) (SecretURL, error) {
 	if secretMarker(raw) {
@@ -245,41 +247,114 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 	if raw == "" {
 		return SecretURL{}, nil
 	}
-	parsed, err := url.Parse(raw)
+	c, err := parseURLCredentials(raw)
 	if err != nil {
-		return SecretURL{}, errSecretURL
+		return SecretURL{}, err
 	}
 	masked := raw
-	if parsed.User != nil {
-		// Userinfo exists only in a hierarchical authority. Locate its raw
-		// bounds rather than reserializing the URL, which normalizes bytes.
-		start := 2
-		if parsed.Scheme != "" {
-			start += len(parsed.Scheme) + 1
-		}
-		end := len(raw)
-		if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
-			end = start + i
-		}
-		// net/url accepts literal @ bytes inside userinfo; only the last @
-		// terminates it. Apply the default credential policy to that entire
-		// span, retaining the original username and the remaining URL bytes.
-		end = start + strings.LastIndexByte(raw[start:end], '@')
-		userinfo := raw[start:end]
-		credential := "***"
-		if colon := strings.IndexByte(userinfo, ':'); colon >= 0 {
-			user := userinfo[:colon]
-			if tokenUserRegex.MatchString(parsed.User.Username()) {
-				user = "***"
-			}
-			credential = user + ":"
-			if colon+1 < len(userinfo) {
-				credential = user + ":***"
-			}
-		}
-		masked = raw[:start] + credential + raw[end:]
+	// Replace from the end so earlier offsets stay valid.
+	for i := len(c.masks) - 1; i >= 0; i-- {
+		m := c.masks[i]
+		masked = masked[:m[0]] + "***" + masked[m[1]:]
 	}
 	return SecretURL{value: func() (string, string) { return raw, masked }}, nil
+}
+
+// oauthBasicPassword is the constant password of the GitHub and Gitea token
+// form user:x-oauth-basic, in which the user is the token.
+const oauthBasicPassword = "x-oauth-basic"
+
+// credentialQueryKeys is the URL credential key set of the default rules
+// password_param, token_param and api_key_param (keel/requirement-207).
+var credentialQueryKeys = map[string]bool{
+	"password": true, "sslpassword": true, "token": true, "access_token": true,
+	"api_key": true, "api-key": true, "apikey": true,
+}
+
+// urlCredentials holds the credential parts of one URL: byte ranges of raw to
+// mask, and the values to register, each with its raw spelling.
+type urlCredentials struct {
+	parsed *url.URL
+	masks  [][2]int
+	values []urlValue
+}
+
+type urlValue struct{ value, spelling string }
+
+// parseURLCredentials locates userinfo and credential query values in raw. It
+// works on the raw bytes rather than reserializing the URL, which normalizes.
+func parseURLCredentials(raw string) (urlCredentials, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme == "" || !strings.HasPrefix(raw[len(parsed.Scheme)+1:], "//") {
+		return urlCredentials{}, errSecretURL
+	}
+	c := urlCredentials{parsed: parsed}
+	start := len(parsed.Scheme) + 3
+	authorityEnd := len(raw)
+	if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
+		authorityEnd = start + i
+	}
+	if parsed.User != nil {
+		// net/url accepts literal @ bytes inside userinfo; only the last @
+		// terminates it.
+		end := start + strings.LastIndexByte(raw[start:authorityEnd], '@')
+		userinfo := raw[start:end]
+		user := parsed.User.Username()
+		password, hasPassword := parsed.User.Password()
+		colon := strings.IndexByte(userinfo, ':')
+		oauth := hasPassword && strings.EqualFold(password, oauthBasicPassword)
+		switch {
+		case colon < 0:
+			// Token-only userinfo: the user is the credential.
+			c.masks = append(c.masks, [2]int{start, end})
+			c.values = append(c.values, urlValue{user, userinfo})
+		default:
+			if tokenUserRegex.MatchString(user) || oauth {
+				c.masks = append(c.masks, [2]int{start, start + colon})
+				c.values = append(c.values, urlValue{user, userinfo[:colon]})
+			}
+			if colon+1 < len(userinfo) {
+				c.masks = append(c.masks, [2]int{start + colon + 1, end})
+				if !oauth {
+					c.values = append(c.values, urlValue{password, userinfo[colon+1:]})
+				}
+			}
+		}
+	}
+	// The query runs from the first '?' after the authority to '#'.
+	q := strings.IndexByte(raw[authorityEnd:], '?')
+	if q < 0 {
+		return c, nil
+	}
+	qStart := authorityEnd + q + 1
+	qEnd := len(raw)
+	if i := strings.IndexByte(raw[qStart:], '#'); i >= 0 {
+		qEnd = qStart + i
+	}
+	for at := qStart; at <= qEnd; {
+		partEnd := qEnd
+		if i := strings.IndexByte(raw[at:qEnd], '&'); i >= 0 {
+			partEnd = at + i
+		}
+		part := raw[at:partEnd]
+		if key, value, ok := strings.Cut(part, "="); ok && value != "" {
+			decodedKey, err := url.QueryUnescape(key)
+			if err != nil {
+				decodedKey = key
+			}
+			if credentialQueryKeys[strings.ToLower(decodedKey)] {
+				valueStart := at + len(key) + 1
+				c.masks = append(c.masks, [2]int{valueStart, partEnd})
+				decoded, err := url.QueryUnescape(value)
+				if err != nil {
+					decoded = value
+				}
+				c.values = append(c.values, urlValue{decoded, value})
+			}
+		}
+		at = partEnd + 1
+	}
+	return c, nil
 }
 
 // Expose returns the original URL, including credentials.

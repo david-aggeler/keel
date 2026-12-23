@@ -60,35 +60,23 @@ func (b *Builder) AddBasic(label, user string, s Secret) *Builder {
 	return b
 }
 
-// AddURL registers URL credentials, including token usernames and Basic auth.
+// AddURL registers URL credentials: the password, a token user (token
+// prefix, token-only userinfo or user:x-oauth-basic), the Basic-auth form, and
+// the values of credential query parameters.
+// DHF-REQ: keel/requirement-207, keel/requirement-209
 func (b *Builder) AddURL(label string, u SecretURL) *Builder {
-	parsed, err := url.Parse(u.Expose())
-	if err != nil || parsed.User == nil {
+	c, err := parseURLCredentials(u.Expose())
+	if err != nil {
 		return b
 	}
-	user := parsed.User.Username()
-	password, hasPassword := parsed.User.Password()
-	raw := u.Expose()
-	start := 2
-	if parsed.Scheme != "" {
-		start += len(parsed.Scheme) + 1
+	r := b.registryState()
+	for _, v := range c.values {
+		r.added = append(r.added, registration{label: label, value: v.value, spelling: v.spelling})
 	}
-	end := len(raw)
-	if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
-		end = start + i
-	}
-	end = start + strings.LastIndexByte(raw[start:end], '@')
-	rawUser, rawPassword, _ := strings.Cut(raw[start:end], ":")
-	add := func(value, spelling string) {
-		r := b.registryState()
-		r.added = append(r.added, registration{label: label, value: value, spelling: spelling})
-	}
-	if hasPassword {
-		add(password, rawPassword)
-		b.AddBasic(label, user, NewSecret(password))
-	}
-	if !hasPassword || tokenUserRegex.MatchString(user) {
-		add(user, rawUser)
+	if c.parsed.User != nil {
+		if password, ok := c.parsed.User.Password(); ok {
+			b.AddBasic(label, c.parsed.User.Username(), NewSecret(password))
+		}
 	}
 	return b
 }

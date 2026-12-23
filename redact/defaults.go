@@ -1,6 +1,9 @@
 package redact
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // The first six rules preserve the v0.19.0 markers. Each rule's literal
 // trigger is necessary, not sufficient, for a match.
@@ -20,6 +23,7 @@ var (
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
 	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
+	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:api_key|api-key|apikey)[ \t]*=[ \t]*(` + parameterValue + `)`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 	bearerAnchored     = regexp.MustCompile(`^(?:` + bearerRegex.String() + `)`)
@@ -33,7 +37,7 @@ var defaultRules = []compiledRule{
 	}},
 	{id: "url_token_user", trigger: "://", re: dsnRegex, replacement: func(match string) string {
 		parts := dsnRegex.FindStringSubmatch(match)
-		if tokenUserRegex.MatchString(parts[1]) {
+		if tokenUserRegex.MatchString(parts[1]) || strings.EqualFold(parts[2], oauthBasicPassword) {
 			return "://***:" + parts[2] + "@"
 		}
 		return match
@@ -60,6 +64,8 @@ var defaultRules = []compiledRule{
 	{id: "cookie", trigger: "cookie:", find: cookieSpans},
 	{id: "json_member", trigger: `"`, find: jsonMemberSpans},
 	{id: "private_key", trigger: "private key-----", find: privateKeySpans},
+	// DHF-REQ: keel/requirement-213 (keel/issue-312)
+	{id: "api_key_param", trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
 }
 
 const upperDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

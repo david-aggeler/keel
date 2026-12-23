@@ -243,7 +243,7 @@ func TestDefaultRulesAgainstCommittedTemplates(t *testing.T) {
 			t.Errorf("fixture %s: got %q, want %q", line.Name, got, expected)
 		}
 	}
-	if count != 24 {
-		t.Fatalf("fixture rules = %d, want 24", count)
+	if count != 25 {
+		t.Fatalf("fixture rules = %d, want 25", count)
 	}
 }
