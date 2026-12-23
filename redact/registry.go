@@ -254,6 +254,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 		(*observer)(s)
 	}
 	var spans []registrySpan
+	markers := newMarkerIndex(s)
 	for index, r := range e.state().rules {
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
@@ -266,7 +267,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			priority = index
 		}
 		add := func(start, end int, marker string) {
-			if (start < end || start == end && r.id == "private_key") && !insideMarker(s, start, end) {
+			if (start < end || start == end && r.id == "private_key") && !markers.inside(start, end) {
 				spans = append(spans, registrySpan{start: start, end: end, marker: marker, name: r.id, priority: priority, mapStart: start, mapEnd: end})
 			}
 		}
@@ -317,7 +318,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			}
 		}
 		for _, m := range matches {
-			if insideMarker(s, m[0], m[1]) {
+			if markers.inside(m[0], m[1]) {
 				continue
 			}
 			spans = append(spans, registrySpan{start: m[0], end: m[1], marker: "[REDACTED:" + v.label + "]", name: "value:" + v.label, priority: len(defaultRules), mapStart: m[0], mapEnd: m[1]})
@@ -351,7 +352,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			merged = append(merged, span)
 		}
 	}
-	merged = append(merged, aliasSpans(s, e.state().aliases, merged)...)
+	merged = append(merged, aliasSpans(s, e.state().aliases, merged, markers)...)
 	sort.Slice(merged, func(i, j int) bool { return merged[i].start < merged[j].start })
 	return merged
 }
@@ -382,21 +383,74 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 	return s, mapped
 }
 
-// Existing redaction markers are terminal output.
-func insideMarker(s string, start, end int) bool {
-	left := strings.LastIndexByte(s[:min(start+1, len(s))], '[')
-	if left < 0 {
+// markerIndex answers "is this span inside an existing redaction marker" for
+// one input. It indexes '[' and ']' once, on the first query, so each query
+// costs O(log n) instead of a scan over the prefix (keel/issue-313). The
+// verdict matches the scan it replaces: the last '[' at or before start, the
+// first ']' after it, and that bracket pair must cover end and be a marker.
+//
+// DHF-REQ: keel/requirement-206
+type markerIndex struct {
+	s       string
+	built   bool
+	opens   []int
+	closes  []int
+	verdict map[int]bool
+}
+
+func newMarkerIndex(s string) *markerIndex { return &markerIndex{s: s} }
+
+func (m *markerIndex) build() {
+	m.built = true
+	for i := 0; i < len(m.s); {
+		j := strings.IndexAny(m.s[i:], "[]")
+		if j < 0 {
+			break
+		}
+		i += j
+		if m.s[i] == '[' {
+			m.opens = append(m.opens, i)
+		} else {
+			m.closes = append(m.closes, i)
+		}
+		i++
+	}
+}
+
+// maxMarkerLen bounds a marker: "[REDACTED:" + a 64-byte label + "]".
+const maxMarkerLen = len("[REDACTED:") + 64 + 1
+
+func (m *markerIndex) inside(start, end int) bool {
+	if !m.built {
+		m.build()
+	}
+	if len(m.opens) == 0 {
 		return false
 	}
-	right := strings.IndexByte(s[left:], ']')
-	if right < 0 || left+right < end {
+	limit := min(start, len(m.s)-1)
+	i := sort.SearchInts(m.opens, limit+1) - 1
+	if i < 0 {
 		return false
 	}
-	marker := s[left : left+right+1]
-	if marker == "[REDACTED]" {
-		return true
+	left := m.opens[i]
+	j := sort.SearchInts(m.closes, left)
+	if j == len(m.closes) || m.closes[j] < end {
+		return false
 	}
-	return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+	right := m.closes[j]
+	if v, ok := m.verdict[left]; ok {
+		return v
+	}
+	v := false
+	if right-left+1 <= maxMarkerLen {
+		marker := m.s[left : right+1]
+		v = marker == "[REDACTED]" || strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+	}
+	if m.verdict == nil {
+		m.verdict = map[int]bool{}
+	}
+	m.verdict[left] = v
+	return v
 }
 
 func cloneExclusions(values map[string]bool) map[string]bool {

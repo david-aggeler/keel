@@ -18,6 +18,7 @@ var (
 	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
+	bearerAnchored     = regexp.MustCompile(`^(?:` + bearerRegex.String() + `)`)
 )
 
 // DHF-REQ: keel/requirement-206, keel/requirement-213
@@ -34,9 +35,9 @@ var defaultRules = []compiledRule{
 		return match
 	}},
 	{id: "url_token", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
-	{id: "password_param", trigger: "password", unicodeFold: true, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
-	{id: "token_param", trigger: "token", unicodeFold: true, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
-	{id: "bearer", trigger: "bearer", re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
+	{id: "password_param", trigger: "password", unicodeFold: true, window: windowLine, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "token_param", trigger: "token", unicodeFold: true, window: windowLine, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "bearer", trigger: "bearer", window: windowAnchored, anchored: bearerAnchored, re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
 	tokenShape("github_token", "gh", `gh[pousr]_[A-Za-z0-9]{36,}`, ""),
 	tokenShape("github_pat", "github_pat_", `github_pat_[A-Za-z0-9_]{20,}`, ""),
 	tokenShape("gitlab_token", "glpat-", `glpat-[A-Za-z0-9_-]{20,}`, ""),

@@ -11,13 +11,17 @@ import (
 var authorizationHeader = regexp.MustCompile(`(?i)\b(?:proxy-)?authorization:[ \t]*`)
 var cookieHeader = regexp.MustCompile(`(?i)\b(?:set-)?cookie:[ \t]*`)
 
-func authorizationSpans(s string) [][]int { return headerSpans(s, authorizationHeader, true) }
-func cookieSpans(s string) [][]int        { return headerSpans(s, cookieHeader, false) }
+func authorizationSpans(s string) [][]int {
+	return headerSpans(s, lineMatches(s, "authorization:", authorizationHeader, false), true)
+}
+func cookieSpans(s string) [][]int {
+	return headerSpans(s, lineMatches(s, "cookie:", cookieHeader, false), false)
+}
 
 // DHF-REQ: keel/requirement-213
-func headerSpans(s string, re *regexp.Regexp, authorization bool) [][]int {
+func headerSpans(s string, matches [][]int, authorization bool) [][]int {
 	var spans [][]int
-	for _, m := range re.FindAllStringIndex(s, -1) {
+	for _, m := range matches {
 		if m[0] > 0 && (tokenWord(s[m[0]-1]) || s[m[0]-1] == '-') {
 			continue
 		}

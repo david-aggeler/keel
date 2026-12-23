@@ -132,7 +132,18 @@ type compiledRule struct {
 	find        func(string) [][]int
 	boundary    bool
 	exactClass  string
+	// window selects literal-first matching (keel/issue-313): windowLine for
+	// a regexp whose matches stay on one line, windowAnchored for a regexp
+	// that starts with \b and the trigger, matched with anchored.
+	window   int
+	anchored *regexp.Regexp
 }
+
+const (
+	windowNone = iota
+	windowLine
+	windowAnchored
+)
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}})
@@ -188,33 +199,7 @@ func (e *Engine) RedactStringWithOffsets(s string, offsets []int) (string, []int
 }
 
 func containsFold[T ~string | ~[]byte](s T, trigger string, unicodeFold bool) bool {
-	for i := 0; i+len(trigger) <= len(s); i++ {
-		if lower(s[i]) != trigger[0] && !(unicodeFold && s[i] >= 0x80) {
-			continue
-		}
-		j, pos := 0, i
-	match:
-		for j < len(trigger) && pos < len(s) {
-			switch {
-			case lower(s[pos]) == trigger[j]:
-				pos++
-			// Long s and Kelvin sign are the only non-ASCII runes in
-			// Unicode simple-fold cycles containing ASCII letters. Default
-			// (?i) regexps accept them; consumer triggers stay ASCII-only.
-			case unicodeFold && trigger[j] == 's' && pos+1 < len(s) && s[pos] == 0xc5 && s[pos+1] == 0xbf:
-				pos += 2
-			case unicodeFold && trigger[j] == 'k' && pos+2 < len(s) && s[pos] == 0xe2 && s[pos+1] == 0x84 && s[pos+2] == 0xaa:
-				pos += 3
-			default:
-				break match
-			}
-			j++
-		}
-		if j == len(trigger) {
-			return true
-		}
-	}
-	return false
+	return indexFold(s, 0, trigger, unicodeFold) >= 0
 }
 
 func lower(b byte) byte {
@@ -237,7 +222,15 @@ func ruleMatchSpans(s string, r compiledRule) [][]int {
 	if r.find != nil {
 		return r.find(s)
 	}
-	matches := r.re.FindAllStringSubmatchIndex(s, -1)
+	var matches [][]int
+	switch r.window {
+	case windowLine:
+		matches = lineMatches(s, r.trigger, r.re, true)
+	case windowAnchored:
+		matches = anchoredMatches(s, r.trigger, r.anchored)
+	default:
+		matches = r.re.FindAllStringSubmatchIndex(s, -1)
+	}
 	spans := make([][]int, 0, len(matches))
 	for _, m := range matches {
 		span := m[:2]
