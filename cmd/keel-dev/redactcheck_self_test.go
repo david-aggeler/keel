@@ -62,12 +62,23 @@ func TestKeelRawAccessOnTrackedPackages(t *testing.T) {
 		tracked[p] = true
 	}
 	for _, entry := range keelRawAccessAllowed {
-		rel, _, _ := strings.Cut(strings.TrimPrefix(entry, "github.com/david-aggeler/keel/"), ".")
-		if !tracked["./"+rel] {
-			t.Errorf("allowed entry %s names package ./%s, which is not in the tracked set %v", entry, rel, packages)
+		if !tracked[allowedEntryPackage(entry)] {
+			t.Errorf("allowed entry %s names package %s, which is not in the tracked set %v", entry, allowedEntryPackage(entry), packages)
 		}
 	}
 	rawAccessOnTrackedPackages(t, root, keelRawAccessAllowed...)
+}
+
+// allowedEntryPackage returns the tracked-set pattern of the keel package an
+// allowed entry names: "./redact" for "github.com/david-aggeler/keel/redact.X"
+// and "." for an entry in the module root package.
+func allowedEntryPackage(entry string) string {
+	const module = "github.com/david-aggeler/keel"
+	if rest, ok := strings.CutPrefix(entry, module+"/"); ok {
+		rel, _, _ := strings.Cut(rest, ".")
+		return "./" + rel
+	}
+	return "."
 }
 
 // errorRecorder captures Errorf calls so a test can assert on what the check
@@ -108,5 +119,19 @@ func TestRawAccessSelfCheckIgnoresGitignoredPackages(t *testing.T) {
 	rawAccessOnTrackedPackages(tracked, root)
 	if len(tracked.errors) != 0 {
 		t.Fatalf("the tracked-set self-check must not see gitignored packages, got %q", tracked.errors)
+	}
+}
+
+// TestAllowedEntryPackage maps an allowed entry to its tracked-set pattern,
+// including an entry in the module root package.
+func TestAllowedEntryPackage(t *testing.T) {
+	for entry, want := range map[string]string{
+		"github.com/david-aggeler/keel/redact.Secret.Expose": "./redact",
+		"github.com/david-aggeler/keel/exec/codex.Run":       "./exec/codex",
+		"github.com/david-aggeler/keel.Foo":                  ".",
+	} {
+		if got := allowedEntryPackage(entry); got != want {
+			t.Errorf("allowedEntryPackage(%q) = %q, want %q", entry, got, want)
+		}
 	}
 }
