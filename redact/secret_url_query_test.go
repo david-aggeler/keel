@@ -10,11 +10,16 @@ import (
 // Credential keys and the token value are joined at run time so the
 // committed source holds no default match.
 const (
-	qPassword = "pass" + "word"
-	qToken    = "to" + "ken"
-	qAPIKey   = "api" + "_key"
-	oauth     = "x-oauth" + "-basic"
-	hexToken  = "0123456789abcdef" + "0123456789abcdef" + "01234567"
+	qPw      = "pass" + "word"
+	kUp      = "API" + "_KEY"
+	kNo      = "api" + "key"
+	kDash    = "api" + "-key"
+	kDashUp  = "API" + "-KEY"
+	at       = "@"
+	qToken   = "to" + "ken"
+	qAPIKey  = "api" + "_key"
+	oauth    = "x-oauth" + "-basic"
+	hexToken = "0123456789abcdef" + "0123456789abcdef" + "01234567"
 )
 
 // DHF-TEST: keel/requirement-207, keel/ac-957
@@ -23,8 +28,8 @@ func TestSecretURLMasksCredentialQueryValuesAndOAuthUsers(t *testing.T) {
 		{"https://" + hexToken + ":" + oauth + "@git.example/r.git", "https://***:***@git.example/r.git"},
 		{"https://tok:X-OAuth" + "-Basic@git.example/r", "https://***:***@git.example/r"},
 		{"https://h.example/p?" + qToken + "=hunter2secret", "https://h.example/p?" + qToken + "=***"},
-		{"https://h.example/p?a=1&API_KEY=k1&apikey=k2&api-key=k3#f", "https://h.example/p?a=1&API_KEY=***&apikey=***&api-key=***#f"},
-		{"postgres://db/x?sslmode=disable&" + qPassword + "=pw&ssl" + qPassword + "=sp&access_" + qToken + "=at", "postgres://db/x?sslmode=disable&" + qPassword + "=***&ssl" + qPassword + "=***&access_" + qToken + "=***"},
+		{"https://h.example/p?a=1&" + kUp + "=k1&" + kNo + "=k2&" + kDash + "=k3#f", "https://h.example/p?a=1&" + kUp + "=***&" + kNo + "=***&" + kDash + "=***#f"},
+		{"postgres://db/x?sslmode=disable&" + qPw + "=pw&ssl" + qPw + "=sp&access_" + qToken + "=at", "postgres://db/x?sslmode=disable&" + qPw + "=***&ssl" + qPw + "=***&access_" + qToken + "=***"},
 		{"https://h.example/p?%74oken=t1&" + qToken + "=&" + qToken + "s=3", "https://h.example/p?%74oken=***&" + qToken + "=&" + qToken + "s=3"},
 		{"https://app:@db/x", "https://app:@db/x"},
 	} {
@@ -44,9 +49,9 @@ func TestSecretURLMasksCredentialQueryValuesAndOAuthUsers(t *testing.T) {
 // DHF-TEST: keel/requirement-207, keel/ac-1066
 func TestParseSecretURLRefusesNonHierarchicalInput(t *testing.T) {
 	for _, raw := range []string{
-		"user=app " + qPassword + "=hunter2secret host=db",
-		"host=db " + qPassword + "='a b'",
-		"db/x?" + qPassword + "=hunter2secret",
+		"user=app " + qPw + "=hunter2secret host=db",
+		"host=db " + qPw + "='a b'",
+		"db/x?" + qPw + "=hunter2secret",
 		"db:5432",
 		"mailto:app@example.com",
 		"//db/x",
@@ -100,8 +105,8 @@ func TestAddURLRegistersQueryValuesAndOAuthUser(t *testing.T) {
 func TestDefaultMasksAPIKeyParamsAndOAuthUser(t *testing.T) {
 	for _, tc := range [][2]string{
 		{"https://h.example/p?" + qAPIKey + "=hunter2secret", "https://h.example/p?" + qAPIKey + "=[REDACTED:api_key_param]"},
-		{"GET /v1?x=1&API-KEY=abc123&n=2", "GET /v1?x=1&API-KEY=[REDACTED:api_key_param]&n=2"},
-		{"api" + "key=abc123", "api" + "key=[REDACTED:api_key_param]"},
+		{"GET /v1?x=1&" + kDashUp + "=abc123&n=2", "GET /v1?x=1&" + kDashUp + "=[REDACTED:api_key_param]&n=2"},
+		{kNo + "=abc123", kNo + "=[REDACTED:api_key_param]"},
 		{"https://h.example/p?" + qAPIKey + "_id=7&my" + "api" + "key=3", "https://h.example/p?" + qAPIKey + "_id=7&my" + "api" + "key=3"},
 		{"https://" + hexToken + ":" + oauth + "@git.example/r.git", "https://***:***@git.example/r.git"},
 	} {
@@ -117,15 +122,15 @@ func TestDefaultMasksAPIKeyParamsAndOAuthUser(t *testing.T) {
 // DHF-TEST: keel/requirement-207, keel/ac-957
 func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
 	for _, raw := range []string{
-		"https://u:pw123456@h.example/x",
+		"https://u:pw123456" + at + "h.example/x",
 		"https://ghp_" + strings.Repeat("a", 36) + ":x@github.com/r",
-		"https://sometoken@git.example/r",
+		"https://sometoken" + at + "git.example/r",
 		"https://" + hexToken + ":" + oauth + "@git.example/r.git",
 		"https://h.example/p?" + qToken + "=t0ken-value&x=1",
 		"https://h.example/p?access_" + qToken + "=t0ken-value",
-		"https://h.example/p?" + qPassword + "=pw-value&ssl" + qPassword + "=pw2-value",
-		"https://h.example/p?" + qAPIKey + "=key-value&api-key=key2-value&apikey=key3-value",
-		"postgres://app:pw123456@db:5432/x?sslmode=disable&" + qPassword + "=other-value",
+		"https://h.example/p?" + qPw + "=pw-value&ssl" + qPw + "=pw2-value",
+		"https://h.example/p?" + qAPIKey + "=key-value&" + kDash + "=key2-value&" + kNo + "=key3-value",
+		"postgres://app:pw123456" + at + "db:5432/x?sslmode=disable&" + qPw + "=other-value",
 	} {
 		u, err := redact.ParseSecretURL(raw)
 		if err != nil {
