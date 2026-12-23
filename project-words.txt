@@ -118,6 +118,7 @@ mydb
 netrc
 nodejs
 nolint
+nomatch
 npx
 objectname
 openbrain

@@ -13,18 +13,49 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strings"
 	"testing"
 )
 
 type listedPackage struct {
 	ImportPath, Dir, Export string
 	CompiledGoFiles         []string
+	Match                   []string
 	DepOnly                 bool
 	Error                   *struct{ Err string }
+}
+
+// cleanPattern returns pattern in the form go list writes to a package's
+// Match field. It copies cmd/go/internal/search.CleanPatterns (go1.27.5):
+// a non-absolute pattern has "\" rewritten to "/" on every OS, then its path
+// is cleaned with a leading "./" kept. So "./c/", ".//c", "./c/../c", "./c\"
+// and ".\c" all become "./c". After a toolchain bump, compare this copy with
+// CleanPatterns; TestCleanPatternMatchesGoList checks it against go list.
+func cleanPattern(pattern string) string {
+	if filepath.IsAbs(pattern) {
+		return filepath.Clean(pattern)
+	}
+	p, version := pattern, ""
+	if !strings.HasPrefix(p, "./") && !strings.HasPrefix(p, "../") && p != "." && p != ".." {
+		if i := strings.IndexByte(p, '@'); i >= 0 {
+			p, version = p[:i], p[i:]
+		}
+	}
+	p = strings.ReplaceAll(p, `\`, "/")
+	if strings.HasPrefix(p, "./") {
+		p = "./" + path.Clean(p)
+		if p == "./." {
+			p = "."
+		}
+	} else {
+		p = path.Clean(p)
+	}
+	return p + version
 }
 
 // RawAccess checks the non-test files in the module containing the working
@@ -35,6 +66,26 @@ type listedPackage struct {
 // DHF-REQ: keel/requirement-219
 func RawAccess(t testing.TB, allowed ...string) {
 	t.Helper()
+	RawAccessIn(t, []string{"./..."}, allowed...)
+}
+
+// RawAccessIn runs the RawAccess check over exactly the given package patterns
+// of the module containing the working directory. Patterns are resolved from
+// the module root, as go list takes them (for example "./cmd/tool" or
+// "./..."). A raw use or a package error in an unlisted package is not
+// reported. An empty package list fails the test, and so does each pattern
+// that matches no package, also next to a pattern that matches one. Allowed
+// entries are checked for staleness only in the listed packages; an entry for
+// an unlisted package is ignored. Use it when the caller owns its package set,
+// for example a gate that checks only tracked packages.
+//
+// DHF-REQ: keel/requirement-219 (keel/ac-1064)
+func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
+	t.Helper()
+	if len(patterns) == 0 {
+		t.Errorf("keel/redact/redactcheck: cannot check: the package list is empty")
+		return
+	}
 	cmd := exec.Command("go", "env", "GOMOD")
 	mod, err := cmd.CombinedOutput()
 	if err != nil {
@@ -54,7 +105,7 @@ func RawAccess(t testing.TB, allowed ...string) {
 			}
 		}
 	}
-	args = append(args, "./...")
+	args = append(args, patterns...)
 	cmd = exec.Command("go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
@@ -86,6 +137,34 @@ func RawAccess(t testing.TB, allowed ...string) {
 	allow := map[string]bool{}
 	for _, a := range allowed {
 		allow[a] = true
+	}
+	// go list only warns on a pattern that matches no package and exits 0, so
+	// each pattern must be named in the Match field of a listed package. Match
+	// holds the cleaned pattern, so the lookup cleans the caller's spelling.
+	matched := map[string]bool{}
+	for _, p := range packages {
+		if !p.DepOnly {
+			for _, m := range p.Match {
+				matched[m] = true
+			}
+		}
+	}
+	var unmatched []string
+	reported := map[string]bool{}
+	for _, pattern := range patterns {
+		clean := cleanPattern(pattern)
+		if !matched[clean] && !reported[clean] {
+			reported[clean] = true
+			unmatched = append(unmatched, pattern)
+		}
+	}
+	if len(unmatched) > 0 {
+		msg := fmt.Sprintf("keel/redact/redactcheck: cannot check: patterns %v matched no package", unmatched)
+		if warn := bytes.TrimSpace(stderr.Bytes()); len(warn) > 0 {
+			msg += ": " + string(warn)
+		}
+		t.Errorf("%s", msg)
+		return
 	}
 	for _, p := range packages {
 		if p.DepOnly {

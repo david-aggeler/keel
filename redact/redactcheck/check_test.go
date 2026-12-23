@@ -84,25 +84,80 @@ func TestBrokenModule(t *testing.T) {
 	}
 }
 
+// TestPackageSubset proves RawAccessIn checks exactly the listed patterns. The
+// fixture module holds package a with a raw use, package b that does not
+// compile, and a clean package c whose test calls the check. The "./..."
+// case is the positive control: it shows a and b are visible to the check, so
+// their absence from the "./c" output is not an artefact of the fixture. An
+// empty list fails, and so does each pattern that matches no package, also
+// when another pattern matches one.
+//
 // DHF-TEST: keel/requirement-219
-// DHF-TEST: keel/ac-1023
-func TestKeel(t *testing.T) {
-	redactcheck.RawAccess(t,
-		"github.com/david-aggeler/keel/redact.Secret.Equal",
-		"github.com/david-aggeler/keel/redact.Secret.ApplyBearer",
-		"github.com/david-aggeler/keel/redact.Secret.ApplyBasic",
-		"github.com/david-aggeler/keel/redact.Secret.Reader",
-		"github.com/david-aggeler/keel/redact.Pseudonym",
-		"github.com/david-aggeler/keel/redact.Builder.AddSecret",
-		"github.com/david-aggeler/keel/redact.Builder.AddBasic",
-		"github.com/david-aggeler/keel/redact.Builder.AddURL",
-		"github.com/david-aggeler/keel/redact.configWalk.walk",
-		"github.com/david-aggeler/keel/exec.Env.SetSecret",
-		"github.com/david-aggeler/keel/exec.Env.SetSecretURL",
-		"github.com/david-aggeler/keel/exec.Env.SetGitCredential",
-		"github.com/david-aggeler/keel/exec.Env.gitValues",
-		"github.com/david-aggeler/keel/exec.environmentLogger",
-	)
+// DHF-TEST: keel/ac-1064
+func TestPackageSubset(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=mod")
+	t.Setenv("GOPROXY", "off")
+	t.Chdir(filepath.Join(redactcheck.CopyFixture(t, "subset"), "c"))
+	run := func(packages string) (string, error) {
+		t.Helper()
+		t.Setenv("PACKAGES", packages)
+		out, err := exec.Command("go", "test", "-count=1", ".").CombinedOutput()
+		return string(out), err
+	}
+
+	out, err := run("./...")
+	if err == nil ||
+		!strings.Contains(out, "example.test/subset/a.Read reads a raw secret with Secret.Expose") ||
+		!strings.Contains(out, "keel/redact/redactcheck: cannot check example.test/subset/b:") {
+		t.Fatalf("positive control: ./... must report a and b: %v: %s", err, out)
+	}
+
+	out, err = run("./c")
+	if err != nil {
+		t.Fatalf("./c must pass: %v: %s", err, out)
+	}
+	for _, unlisted := range []string{"example.test/subset/a", "example.test/subset/b"} {
+		if strings.Contains(out, unlisted) {
+			t.Errorf("./c output names unlisted package %s: %s", unlisted, out)
+		}
+	}
+
+	out, err = run("")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: the package list is empty") {
+		t.Fatalf("an empty package list must fail: %v: %s", err, out)
+	}
+
+	// go list only warns on a pattern that matches no package and exits 0.
+	out, err = run("./nomatch/...")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("a pattern that matches no package must fail: %v: %s", err, out)
+	}
+
+	// Each pattern must match a package: a zero-match pattern next to a
+	// matching one is not hidden by the other's match.
+	out, err = run("./c,./nomatch/...")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("a zero-match pattern next to a matching one must fail: %v: %s", err, out)
+	}
+	if strings.Contains(out, "[./c") {
+		t.Errorf("the matching pattern ./c must not be reported: %s", out)
+	}
+
+	// Two spellings of one zero-match pattern are reported once.
+	out, err = run("./nomatch/...,./nomatch/.../")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("two spellings of one zero-match pattern must be reported once: %v: %s", err, out)
+	}
+
+	// go list accepts these spellings of ./c and writes the cleaned form to
+	// Match, so a pattern that matches is never reported for its spelling.
+	for _, spelling := range []string{"./c/", ".//c", "./c/../c", `./c\`, `.\c`} {
+		out, err = run(spelling)
+		if err != nil || strings.Contains(out, "matched no package") {
+			t.Errorf("%s matches package c and must pass: %v: %s", spelling, err, out)
+		}
+	}
 }
 
 // DHF-TEST: keel/requirement-219
@@ -171,7 +226,10 @@ func TestAllowedMatrix(t *testing.T) {
 // DHF-TEST: keel/ac-1022
 func TestInvalidModule(t *testing.T) {
 	if os.Getenv("REDACTCHECK_INVALID_HELPER") == "1" {
-		redactcheck.RawAccess(t)
+		// The helper runs in a temporary module with an invalid go.mod. It
+		// passes "./..." to RawAccessIn, the call path RawAccess delegates to,
+		// because keel's tests may not call RawAccess (keel/ac-1065).
+		redactcheck.RawAccessIn(t, []string{"./..."})
 		return
 	}
 	dir := t.TempDir()
