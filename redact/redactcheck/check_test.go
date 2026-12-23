@@ -143,6 +143,15 @@ func TestPackageSubset(t *testing.T) {
 	if strings.Contains(out, "[./c") {
 		t.Errorf("the matching pattern ./c must not be reported: %s", out)
 	}
+
+	// go list accepts these spellings of ./c and writes the cleaned form to
+	// Match, so a pattern that matches is never reported for its spelling.
+	for _, spelling := range []string{"./c/", ".//c", "./c/../c"} {
+		out, err = run(spelling)
+		if err != nil || strings.Contains(out, "matched no package") {
+			t.Errorf("%s matches package c and must pass: %v: %s", spelling, err, out)
+		}
+	}
 }
 
 // DHF-TEST: keel/requirement-219

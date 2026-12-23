@@ -13,10 +13,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +28,34 @@ type listedPackage struct {
 	Match                   []string
 	DepOnly                 bool
 	Error                   *struct{ Err string }
+}
+
+// cleanPattern returns pattern in the form go list writes to a package's
+// Match field: the canonical form of cmd/go's search.CleanPatterns, which
+// cleans the path and keeps a leading "./". So "./c/", ".//c" and "./c/../c"
+// all become "./c".
+func cleanPattern(pattern string) string {
+	if filepath.IsAbs(pattern) {
+		return filepath.Clean(pattern)
+	}
+	p, version := pattern, ""
+	if !strings.HasPrefix(p, "./") && !strings.HasPrefix(p, "../") && p != "." && p != ".." {
+		if i := strings.IndexByte(p, '@'); i >= 0 {
+			p, version = p[:i], p[i:]
+		}
+	}
+	if filepath.Separator == '\\' {
+		p = strings.ReplaceAll(p, `\`, "/")
+	}
+	if strings.HasPrefix(p, "./") {
+		p = "./" + path.Clean(p)
+		if p == "./." {
+			p = "."
+		}
+	} else {
+		p = path.Clean(p)
+	}
+	return p + version
 }
 
 // RawAccess checks the non-test files in the module containing the working
@@ -109,7 +139,8 @@ func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
 		allow[a] = true
 	}
 	// go list only warns on a pattern that matches no package and exits 0, so
-	// each pattern must be named in the Match field of a listed package.
+	// each pattern must be named in the Match field of a listed package. Match
+	// holds the cleaned pattern, so the lookup cleans the caller's spelling.
 	matched := map[string]bool{}
 	for _, p := range packages {
 		if !p.DepOnly {
@@ -119,8 +150,10 @@ func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
 		}
 	}
 	var unmatched []string
+	reported := map[string]bool{}
 	for _, pattern := range patterns {
-		if !matched[pattern] {
+		if !matched[cleanPattern(pattern)] && !reported[pattern] {
+			reported[pattern] = true
 			unmatched = append(unmatched, pattern)
 		}
 	}
