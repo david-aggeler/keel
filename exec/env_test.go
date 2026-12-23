@@ -29,7 +29,7 @@ func TestEnvExplicitChild(t *testing.T) {
 		{NewEnv().SetSecret("TOKEN", redact.NewSecret("canary-7f3a9c")), []string{"TOKEN=canary-7f3a9c"}},
 	}
 	for _, tc := range cases {
-		entries, err := tc.env.resolve()
+		entries, err := tc.env.resolve(3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestEnvExplicitChild(t *testing.T) {
 		}
 	}
 	for _, env := range []*Env{NewEnv().Set("TOKEN=canary", "bad"), NewEnv().Inherit("a\n"), NewEnv().SetEntries("TOKEN")} {
-		if _, err := env.resolve(); err == nil || err.Error() != "keel/exec: invalid environment variable name" {
+		if _, err := env.resolve(3); err == nil || err.Error() != "keel/exec: invalid environment variable name" {
 			t.Fatalf("invalid entry: %v", err)
 		}
 	}

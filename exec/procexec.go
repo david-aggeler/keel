@@ -224,7 +224,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 			cancelCommand()
 			return nil, errors.New("keel/exec: Configure set cmd.Env while Request.Env is set")
 		}
-		values, err := req.Env.resolve()
+		values, err := req.Env.resolve(3 + len(cmd.ExtraFiles))
 		if err != nil {
 			cancelCommand()
 			return nil, err
@@ -360,8 +360,17 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	if !logsink.Absent(req.FailureLevel) {
 		failure = req.FailureLevel.Level()
 	}
+	// The git credential pipes are opened last, so no early return leaks
+	// them; the parent closes its read ends right after the start.
+	// DHF-REQ: keel/requirement-211
+	gitPipes, err := req.Env.gitPipes()
+	cmd.ExtraFiles = append(cmd.ExtraFiles, gitPipes...)
 	started := time.Now()
-	if err := cmd.Start(); err != nil {
+	if err == nil {
+		err = cmd.Start()
+	}
+	closeFiles(gitPipes)
+	if err != nil {
 		cancelCommand()
 		// The start record already holds a process_id; close it with one end
 		// record. No exit_code: no process exists to have one.
