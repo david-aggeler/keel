@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -230,8 +231,11 @@ func alignedBase64(value string, offset int) (string, string) {
 type registrySpan struct {
 	start, end   int
 	marker, name string
-	priority     int
-	isAlias      bool
+	// rules names every match merged into this span, in merge order
+	// (keel/issue-315). Find puts name first.
+	rules    []string
+	priority int
+	isAlias  bool
 	// Legacy rules invalidate offsets throughout the whole regex match,
 	// even when the replacement preserves its prefix and suffix.
 	mapStart, mapEnd int
@@ -328,6 +332,9 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 	var merged []registrySpan
 	for _, span := range spans {
 		if len(merged) > 0 && span.start < merged[len(merged)-1].end {
+			if last := &merged[len(merged)-1]; !slices.Contains(last.rules, span.name) {
+				last.rules = append(last.rules, span.name)
+			}
 			if span.name == "private_key" && !strings.Contains(s[span.start:span.end], "-----BEGIN ") {
 				merged[len(merged)-1].marker = span.marker
 				merged[len(merged)-1].name = span.name
@@ -337,6 +344,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 				merged[len(merged)-1].mapEnd = span.mapEnd
 			}
 		} else {
+			span.rules = []string{span.name}
 			merged = append(merged, span)
 		}
 	}

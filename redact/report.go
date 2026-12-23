@@ -21,9 +21,27 @@ func (e *Engine) count(rule string) {
 }
 
 // Finding describes a replacement in input bytes without retaining input.
+// Rule names the match that won the merge and chose the marker: a default
+// rule id, a consumer Rule id, "value:<label>" or "alias". Rules lists every
+// match merged into the span, Rule first, each once, so a registered value
+// under a grammar rule stays visible.
+//
+// DHF-REQ: keel/requirement-215
 type Finding struct {
 	Rule           string
 	Offset, Length int
+	Rules          []string
+}
+
+func newFinding(s registrySpan) Finding {
+	rules := make([]string, 0, len(s.rules)+1)
+	rules = append(rules, s.name)
+	for _, r := range s.rules {
+		if r != s.name {
+			rules = append(rules, r)
+		}
+	}
+	return Finding{Rule: s.name, Offset: s.start, Length: s.end - s.start, Rules: rules}
 }
 
 // Find reports replacements without changing counters.
@@ -32,7 +50,7 @@ func (e *Engine) Find(b []byte) []Finding {
 	spans := e.effective().collectSpans(string(b))
 	var result []Finding
 	for _, s := range spans {
-		result = append(result, Finding{s.name, s.start, s.end - s.start})
+		result = append(result, newFinding(s))
 	}
 	return result
 }
@@ -56,7 +74,7 @@ func (e *Engine) Check(b []byte) error {
 	var findings []Finding
 	for _, s := range e.effective().collectSpans(string(b)) {
 		if !s.isAlias {
-			findings = append(findings, Finding{s.name, s.start, s.end - s.start})
+			findings = append(findings, newFinding(s))
 		}
 	}
 	if len(findings) == 0 {
