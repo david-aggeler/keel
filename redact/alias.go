@@ -32,19 +32,31 @@ func Pseudonym(key Secret, kind, value string) (string, error) {
 	return fmt.Sprintf("<%s:%x>", kind, mac.Sum(nil)[:6]), nil
 }
 
-func aliasSpans(s string, aliases []alias, secrets []registrySpan) []registrySpan {
+// aliasSpans walks s once. secrets is sorted by start and disjoint, so one
+// cursor replaces a scan over all secrets per position (keel/issue-313).
+func aliasSpans(s string, aliases []alias, secrets []registrySpan, markers *markerIndex) []registrySpan {
+	if len(aliases) == 0 {
+		return nil
+	}
 	var spans []registrySpan
+	cursor := 0
 	for start := 0; start < len(s); {
+		for cursor < len(secrets) && secrets[cursor].end <= start {
+			cursor++
+		}
 		var best *alias
 		for i := range aliases {
 			a := &aliases[i]
 			end := start + len(a.value)
-			if !strings.HasPrefix(s[start:], a.value) || insideMarker(s, start, end) {
+			if !strings.HasPrefix(s[start:], a.value) || markers.inside(start, end) {
 				continue
 			}
 			blocked := false
-			for _, span := range secrets {
-				if start < span.end && end > span.start {
+			for _, span := range secrets[cursor:] {
+				if span.start >= end {
+					break
+				}
+				if start < span.end {
 					blocked = true
 					break
 				}
