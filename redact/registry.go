@@ -75,7 +75,9 @@ func (b *Builder) AddURL(label string, u SecretURL) *Builder {
 		r.added = append(r.added, registration{label: label, value: v.value, spelling: v.spelling})
 	}
 	if c.parsed.User != nil {
-		if password, ok := c.parsed.User.Password(); ok {
+		// An empty password has no Basic form worth a value; the default
+		// authorization rule masks the header.
+		if password, ok := c.parsed.User.Password(); ok && password != "" {
 			b.AddBasic(label, c.parsed.User.Username(), NewSecret(password))
 		}
 	}
