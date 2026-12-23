@@ -90,7 +90,14 @@ func TestAdapterSecretErrors(t *testing.T) {
 
 // DHF-TEST: keel/requirement-211, keel/ac-995
 func TestAdapterProgressSecrets(t *testing.T) {
-	const canary = "canary-7f3a9c"
+	// Every 4-byte window holds a byte outside [0-9a-f], so the random hex
+	// process_id in the log cannot match a fragment (keel/issue-316).
+	const canary = "canary-quokka"
+	for i := 0; i+4 <= len(canary); i++ {
+		if strings.Trim(canary[i:i+4], "0123456789abcdef") == "" {
+			t.Fatalf("canary window %q is hex only", canary[i:i+4])
+		}
+	}
 	for _, adapter := range []string{"claude", "codex"} {
 		var logs strings.Builder
 		logger := slog.New(slog.NewTextHandler(&logs, nil))
