@@ -133,7 +133,7 @@ func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
 		"https://h.example/p?" + qPw + "=pw-value&ssl" + qPw + "=pw2-value",
 		"https://h.example/p?" + qAPIKey + "=key-value&" + kDash + "=key2-value&" + kNo + "=key3-value",
 		"postgres://app:pw123456" + at + "db:5432/x?sslmode=disable&" + qPw + "=other-value",
-		"https://emptypwtoken:" + at + "git.example/r",
+		"https://emptytoken:" + at + "git.example/r",
 	} {
 		u, err := redact.ParseSecretURL(raw)
 		if err != nil {
@@ -151,7 +151,7 @@ func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
 
 // DHF-TEST: keel/requirement-207, keel/requirement-209, keel/requirement-213, keel/ac-957
 func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
-	user := "emptypw" + "token42"
+	user := "empty" + "token42"
 	raw := "https://" + user + ":" + at + "git.example/r"
 	if got, want := redact.Default().RedactString("clone "+raw+" done"), "clone https://***:"+at+"git.example/r done"; got != want {
 		t.Errorf("default: got %q, want %q", got, want)
