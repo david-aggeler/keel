@@ -62,23 +62,39 @@ func TestKeelRawAccessOnTrackedPackages(t *testing.T) {
 		tracked[p] = true
 	}
 	for _, entry := range keelRawAccessAllowed {
-		if !tracked[allowedEntryPackage(entry)] {
-			t.Errorf("allowed entry %s names package %s, which is not in the tracked set %v", entry, allowedEntryPackage(entry), packages)
+		pkg, ok := allowedEntryPackage(entry)
+		if !ok {
+			t.Errorf("allowed entry %s names no member of a package in module %s", entry, modulePath)
+		} else if !tracked[pkg] {
+			t.Errorf("allowed entry %s names package %s, which is not in the tracked set %v", entry, pkg, packages)
 		}
 	}
 	rawAccessOnTrackedPackages(t, root, keelRawAccessAllowed...)
 }
 
 // allowedEntryPackage returns the tracked-set pattern of the keel package an
-// allowed entry names: "./redact" for "github.com/david-aggeler/keel/redact.X"
-// and "." for an entry in the module root package.
-func allowedEntryPackage(entry string) string {
-	const module = "github.com/david-aggeler/keel"
-	if rest, ok := strings.CutPrefix(entry, module+"/"); ok {
-		rel, _, _ := strings.Cut(rest, ".")
-		return "./" + rel
+// allowed entry names. An entry is a package import path, optionally followed
+// by "." and a member, so the package path ends at the first "." after its
+// last "/": "./redact" for "github.com/david-aggeler/keel/redact.Secret.Expose"
+// and "." for an entry in the module root package. An entry outside module
+// modulePath returns false, so a misspelled module path is reported and not
+// mapped to the always-tracked root package.
+func allowedEntryPackage(entry string) (string, bool) {
+	rest, ok := strings.CutPrefix(entry, modulePath)
+	switch {
+	case !ok:
+		return "", false
+	case rest == "" || (rest[0] == '.' && len(rest) > 1):
+		return ".", true
+	case rest[0] != '/' || len(rest) == 1:
+		return "", false
 	}
-	return "."
+	rel := rest[1:]
+	last := strings.LastIndexByte(rel, '/') + 1
+	if i := strings.IndexByte(rel[last:], '.'); i >= 0 {
+		rel = rel[:last+i]
+	}
+	return "./" + rel, true
 }
 
 // errorRecorder captures Errorf calls so a test can assert on what the check
@@ -123,15 +139,30 @@ func TestRawAccessSelfCheckIgnoresGitignoredPackages(t *testing.T) {
 }
 
 // TestAllowedEntryPackage maps an allowed entry to its tracked-set pattern,
-// including an entry in the module root package.
+// including an entry in the module root package, and rejects an entry outside
+// keel's module, so a misspelled module path cannot pass as the root package.
 func TestAllowedEntryPackage(t *testing.T) {
 	for entry, want := range map[string]string{
 		"github.com/david-aggeler/keel/redact.Secret.Expose": "./redact",
 		"github.com/david-aggeler/keel/exec/codex.Run":       "./exec/codex",
 		"github.com/david-aggeler/keel.Foo":                  ".",
+		"github.com/david-aggeler/keel/v.d/sub.F":            "./v.d/sub",
+		"github.com/david-aggeler/keel/redact":               "./redact",
+		"github.com/david-aggeler/keel":                      ".",
 	} {
-		if got := allowedEntryPackage(entry); got != want {
-			t.Errorf("allowedEntryPackage(%q) = %q, want %q", entry, got, want)
+		got, ok := allowedEntryPackage(entry)
+		if !ok || got != want {
+			t.Errorf("allowedEntryPackage(%q) = %q, %v, want %q, true", entry, got, ok, want)
+		}
+	}
+	for _, entry := range []string{
+		"github.com/david-aggeler/keell/redact.Secret.Expose",
+		"github.com/david-aggeler/keelx.F",
+		"example.com/x.F",
+		"github.com/david-aggeler/keel/",
+	} {
+		if got, ok := allowedEntryPackage(entry); ok {
+			t.Errorf("allowedEntryPackage(%q) = %q, true, want a rejection: the entry names no keel package member", entry, got)
 		}
 	}
 }

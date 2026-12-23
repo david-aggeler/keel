@@ -195,7 +195,7 @@ func TestKeel(t *testing.T) { redactcheck.RawAccess(t) }
 
 func assertNoRawAccessViolation(t *testing.T, dir string) {
 	t.Helper()
-	if err := runLint(dir, lintFixtureFiles(t, dir)); err != nil && strings.Contains(err.Error(), rawAccessLintPolicy) {
-		t.Fatalf("should not trip the raw-access policy, got:\n%v", err)
+	if err := runLint(dir, lintFixtureFiles(t, dir)); err != nil {
+		t.Fatalf("the fixture must pass every lint policy, got:\n%v", err)
 	}
 }
