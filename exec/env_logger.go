@@ -16,7 +16,7 @@ type runLogger struct {
 	processLogger
 	mu           sync.Mutex
 	base, engine *redact.Engine
-	add          func(*redact.Builder, *redact.Engine)
+	add          func(b *redact.Builder, base *redact.Engine, generic bool)
 }
 
 var knownSecretMarker = regexp.MustCompile(`^\[REDACTED:[A-Za-z0-9._-]{1,64}\]$`)
@@ -28,14 +28,20 @@ func (l *runLogger) Redactor() *redact.Engine {
 	defer l.mu.Unlock()
 	base := loggerRedactor(l.processLogger)
 	if l.engine == nil || base != l.base {
-		b := base.Extend()
-		l.add(b, base)
-		engine, err := b.Build()
-		if err == nil {
-			l.base, l.engine = base, engine
-		} else {
-			panic("keel/exec: cannot build run redactor")
+		// Build refuses a label that contains a registered value
+		// (keel/issue-317), for example a variable name that holds its own
+		// value. The run then labels every value env. A run never fails here:
+		// if that is refused too, the run keeps the logger's engine.
+		engine := base
+		for _, generic := range []bool{false, true} {
+			b := base.Extend()
+			l.add(b, base, generic)
+			if built, err := b.Build(); err == nil {
+				engine = built
+				break
+			}
 		}
+		l.base, l.engine = base, engine
 	}
 	return l.engine
 }
@@ -48,6 +54,13 @@ func (l *runLogger) clean(args []any) []any {
 			out[i] = e.RedactString(v)
 		case error:
 			out[i] = fmt.Errorf("%s", e.RedactString(v.Error()))
+		case []string:
+			// The names of the child environment can hold a value too.
+			names := make([]string, len(v))
+			for j, n := range v {
+				names[j] = e.RedactString(n)
+			}
+			out[i] = names
 		}
 	}
 	return out
@@ -73,7 +86,7 @@ func (l *runLogger) ChildOutputLevel() slog.Leveler {
 func (l *runLogger) FailureTailLines() int { return resolveFailureTailLines(l.processLogger) }
 
 func environmentLogger(logger processLogger, env *Env, entries []string, stdin any) *runLogger {
-	add := func(b *redact.Builder, base *redact.Engine) {
+	add := func(b *redact.Builder, base *redact.Engine, generic bool) {
 		addSecret := func(label string, s redact.Secret) {
 			// A value already fully masked by the family keeps its existing label.
 			if knownSecretMarker.MatchString(base.RedactString(s.Expose())) {
@@ -84,7 +97,7 @@ func environmentLogger(logger processLogger, env *Env, entries []string, stdin a
 		for _, entry := range entries {
 			n, v, _ := strings.Cut(entry, "=")
 			label := n
-			if !envLabel.MatchString(n) {
+			if generic || !envLabel.MatchString(n) {
 				label = "env"
 			}
 			specified := envValue{}

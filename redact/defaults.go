@@ -69,7 +69,7 @@ var defaultRules = []compiledRule{
 	{id: "authorization", trigger: "authorization:", find: authorizationSpans},
 	{id: "cookie", trigger: "cookie:", find: cookieSpans},
 	{id: "json_member", trigger: `"`, find: jsonMemberSpans},
-	{id: "private_key", trigger: "private key-----", find: privateKeySpans},
+	{id: "private_key", trigger: "private key-----", find: privateKeySpans, shape: true},
 	// DHF-REQ: keel/requirement-213 (keel/issue-312)
 	{id: "api_key_param", trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
 }
@@ -79,7 +79,7 @@ const alphaDigits = upperDigits + "abcdefghijklmnopqrstuvwxyz"
 const tokenAlphabet = alphaDigits + "_-"
 
 func tokenShape(id, trigger, pattern, exact string) compiledRule {
-	return compiledRule{id: id, trigger: asciiLower(trigger), re: regexp.MustCompile(pattern), capture: true, boundary: true, exactClass: exact}
+	return compiledRule{id: id, trigger: asciiLower(trigger), re: regexp.MustCompile(pattern), capture: true, boundary: true, exactClass: exact, shape: true}
 }
 
 func tokenWord(b byte) bool {
