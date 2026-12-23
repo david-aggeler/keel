@@ -31,9 +31,11 @@ type listedPackage struct {
 }
 
 // cleanPattern returns pattern in the form go list writes to a package's
-// Match field: the canonical form of cmd/go's search.CleanPatterns, which
-// cleans the path and keeps a leading "./". So "./c/", ".//c" and "./c/../c"
-// all become "./c".
+// Match field. It copies cmd/go/internal/search.CleanPatterns (go1.27.5):
+// a non-absolute pattern has "\" rewritten to "/" on every OS, then its path
+// is cleaned with a leading "./" kept. So "./c/", ".//c", "./c/../c", "./c\"
+// and ".\c" all become "./c". After a toolchain bump, compare this copy with
+// CleanPatterns; TestCleanPatternMatchesGoList checks it against go list.
 func cleanPattern(pattern string) string {
 	if filepath.IsAbs(pattern) {
 		return filepath.Clean(pattern)
@@ -44,9 +46,7 @@ func cleanPattern(pattern string) string {
 			p, version = p[:i], p[i:]
 		}
 	}
-	if filepath.Separator == '\\' {
-		p = strings.ReplaceAll(p, `\`, "/")
-	}
+	p = strings.ReplaceAll(p, `\`, "/")
 	if strings.HasPrefix(p, "./") {
 		p = "./" + path.Clean(p)
 		if p == "./." {
@@ -152,8 +152,9 @@ func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
 	var unmatched []string
 	reported := map[string]bool{}
 	for _, pattern := range patterns {
-		if !matched[cleanPattern(pattern)] && !reported[pattern] {
-			reported[pattern] = true
+		clean := cleanPattern(pattern)
+		if !matched[clean] && !reported[clean] {
+			reported[clean] = true
 			unmatched = append(unmatched, pattern)
 		}
 	}

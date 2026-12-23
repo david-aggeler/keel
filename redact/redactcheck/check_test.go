@@ -144,9 +144,15 @@ func TestPackageSubset(t *testing.T) {
 		t.Errorf("the matching pattern ./c must not be reported: %s", out)
 	}
 
+	// Two spellings of one zero-match pattern are reported once.
+	out, err = run("./nomatch/...,./nomatch/.../")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("two spellings of one zero-match pattern must be reported once: %v: %s", err, out)
+	}
+
 	// go list accepts these spellings of ./c and writes the cleaned form to
 	// Match, so a pattern that matches is never reported for its spelling.
-	for _, spelling := range []string{"./c/", ".//c", "./c/../c"} {
+	for _, spelling := range []string{"./c/", ".//c", "./c/../c", `./c\`, `.\c`} {
 		out, err = run(spelling)
 		if err != nil || strings.Contains(out, "matched no package") {
 			t.Errorf("%s matches package c and must pass: %v: %s", spelling, err, out)
