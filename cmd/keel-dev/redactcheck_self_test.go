@@ -25,7 +25,7 @@ var keelRawAccessAllowed = []string{
 	"github.com/david-aggeler/keel/exec.Env.SetSecret",
 	"github.com/david-aggeler/keel/exec.Env.SetSecretURL",
 	"github.com/david-aggeler/keel/exec.Env.SetGitCredential",
-	"github.com/david-aggeler/keel/exec.Env.gitValues",
+	"github.com/david-aggeler/keel/exec.Env.gitPipes",
 	"github.com/david-aggeler/keel/exec.environmentLogger",
 }
 
