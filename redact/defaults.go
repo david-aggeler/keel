@@ -65,7 +65,7 @@ var defaultRules = []compiledRule{
 	{id: "json_member", trigger: `"`, find: jsonMemberSpans},
 	{id: "private_key", trigger: "private key-----", find: privateKeySpans},
 	// DHF-REQ: keel/requirement-213 (keel/issue-312)
-	{id: "api_key_param", trigger: "api", re: apiKeyParamRegex, capture: true},
+	{id: "api_key_param", trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
 }
 
 const upperDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
