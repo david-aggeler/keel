@@ -82,9 +82,9 @@ func TestRedactionTimeGrowsNearLinearlyWithHits(t *testing.T) {
 			t.Logf("%s/%s: 5k=%v 80k=%v ratio=%.1f", shape.name, entry.name, ts, tl, float64(tl)/float64(ts))
 			// 16 times the hits: linear growth gives a ratio of 16, the
 			// quadratic v0.20.0 code about 250. The bound leaves room for
-			// host load and GC.
-			if tl > 48*ts && tl > 50*time.Millisecond {
-				t.Errorf("%s/%s: 80k hits took %v, more than 48 times %v for 5k hits", shape.name, entry.name, tl, ts)
+			// host load and GC on a busy gate host (58 was seen there).
+			if tl > 100*ts && tl > 50*time.Millisecond {
+				t.Errorf("%s/%s: 80k hits took %v, more than 100 times %v for 5k hits", shape.name, entry.name, tl, ts)
 			}
 		}
 	}
