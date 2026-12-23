@@ -101,7 +101,10 @@ func (e *Env) SetSecretURL(name string, u redact.SecretURL) *Env {
 	}
 	return e
 }
-func (e *Env) resolve() ([]string, error) {
+
+// resolve builds the child environment. gitFD is the first descriptor free
+// for the git credential pipes: 3 plus the ExtraFiles of Configure.
+func (e *Env) resolve(gitFD int) ([]string, error) {
 	values := map[string]envValue{}
 	if e.state != nil {
 		s := e.state()
@@ -139,7 +142,7 @@ func (e *Env) resolve() ([]string, error) {
 				return nil, fmt.Errorf("keel/exec: environment variable %s holds a credential; pass it with SetSecretURL or SetSecret", n)
 			}
 		}
-		if err := e.gitValues(values); err != nil {
+		if err := e.gitValues(values, gitFD); err != nil {
 			return nil, err
 		}
 	}
