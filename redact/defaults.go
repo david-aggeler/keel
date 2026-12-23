@@ -21,7 +21,7 @@ const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
+	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+):?@`)
 	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
 	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:api_key|api-key|apikey)[ \t]*=[ \t]*(` + parameterValue + `)`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
@@ -42,7 +42,13 @@ var defaultRules = []compiledRule{
 		}
 		return match
 	}},
-	{id: "url_token", trigger: "://", re: tokenUserinfoRegex, replacement: func(string) string { return "://***@" }},
+	// A user with an empty password is a token too; the colon stays (owner decision 2026-12-23).
+	{id: "url_token", trigger: "://", re: tokenUserinfoRegex, replacement: func(match string) string {
+		if strings.HasSuffix(match, ":@") {
+			return "://***:@"
+		}
+		return "://***@"
+	}},
 	{id: "password_param", trigger: "password", unicodeFold: true, window: windowLine, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "token_param", trigger: "token", unicodeFold: true, window: windowLine, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "bearer", trigger: "bearer", window: windowAnchored, anchored: bearerAnchored, re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},

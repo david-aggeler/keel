@@ -309,7 +309,10 @@ func parseURLCredentials(raw string) (urlCredentials, error) {
 			c.masks = append(c.masks, [2]int{start, end})
 			c.values = append(c.values, urlValue{user, userinfo})
 		default:
-			if tokenUserRegex.MatchString(user) || oauth {
+			// A non-empty user with an empty password is a token
+			// (https://<token>:@host, owner decision 2026-12-23).
+			emptyPassword := colon > 0 && colon+1 == len(userinfo)
+			if tokenUserRegex.MatchString(user) || oauth || emptyPassword {
 				c.masks = append(c.masks, [2]int{start, start + colon})
 				c.values = append(c.values, urlValue{user, userinfo[:colon]})
 			}

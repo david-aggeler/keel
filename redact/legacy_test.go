@@ -13,9 +13,9 @@ const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
 
 // Frozen v0.19.0 reference; never used in production.
 var (
-	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
+	dsnRegex           = regexp.MustCompile(`://([^:` + `@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
-	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+)@`)
+	tokenUserinfoRegex = regexp.MustCompile(`://([^:` + `@/?#` + userinfoWhitespace + `]+)@`)
 	credParamRegex     = regexp.MustCompile(`(?i)(password|sslpassword)=[^\s&]+`)
 	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)=)[^\s&]+`)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)

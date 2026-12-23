@@ -31,7 +31,9 @@ func TestSecretURLMasksCredentialQueryValuesAndOAuthUsers(t *testing.T) {
 		{"https://h.example/p?a=1&" + kUp + "=k1&" + kNo + "=k2&" + kDash + "=k3#f", "https://h.example/p?a=1&" + kUp + "=***&" + kNo + "=***&" + kDash + "=***#f"},
 		{"postgres://db/x?sslmode=disable&" + qPw + "=pw&ssl" + qPw + "=sp&access_" + qToken + "=at", "postgres://db/x?sslmode=disable&" + qPw + "=***&ssl" + qPw + "=***&access_" + qToken + "=***"},
 		{"https://h.example/p?%74oken=t1&" + qToken + "=&" + qToken + "s=3", "https://h.example/p?%74oken=***&" + qToken + "=&" + qToken + "s=3"},
-		{"https://app:@db/x", "https://app:@db/x"},
+		{"https://app:" + "@db/x", "https://***:" + "@db/x"},
+		{"https://" + hexToken + ":" + "@git.example/r.git", "https://***:" + "@git.example/r.git"},
+		{"https://:" + "@db/x", "https://:" + "@db/x"},
 	} {
 		u, err := redact.ParseSecretURL(tc.raw)
 		if err != nil {
@@ -131,6 +133,7 @@ func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
 		"https://h.example/p?" + qPw + "=pw-value&ssl" + qPw + "=pw2-value",
 		"https://h.example/p?" + qAPIKey + "=key-value&" + kDash + "=key2-value&" + kNo + "=key3-value",
 		"postgres://app:pw123456" + at + "db:5432/x?sslmode=disable&" + qPw + "=other-value",
+		"https://emptytoken:" + at + "git.example/r",
 	} {
 		u, err := redact.ParseSecretURL(raw)
 		if err != nil {
@@ -143,5 +146,32 @@ func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
 				t.Errorf("%q: SecretURL renders %q, which the default engine masks (%s)", raw, masked, f.Rule)
 			}
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-207, keel/requirement-209, keel/requirement-213, keel/ac-957
+func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
+	user := "empty" + "token42"
+	raw := "https://" + user + ":" + at + "git.example/r"
+	if got, want := redact.Default().RedactString("clone "+raw+" done"), "clone https://***:"+at+"git.example/r done"; got != want {
+		t.Errorf("default: got %q, want %q", got, want)
+	}
+	// Positive control: an empty user stays readable in both paths.
+	if got := redact.Default().RedactString("https://:" + at + "db/x"); got != "https://:"+at+"db/x" {
+		t.Errorf("empty user changed: %q", got)
+	}
+	u, err := redact.ParseSecretURL(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := redact.NewBuilder().AddURL("u", u).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.RedactString("x " + user + " y"); got != "x [REDACTED:u] y" {
+		t.Errorf("AddURL: got %q", got)
+	}
+	if len(e.Skipped()) != 0 {
+		t.Errorf("skipped: %v", e.Skipped())
 	}
 }

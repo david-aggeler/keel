@@ -111,7 +111,7 @@ func TestSecretRendering(t *testing.T) {
 
 // DHF-TEST: keel/requirement-207, keel/ac-955, keel/ac-1055
 func TestSecretDecoding(t *testing.T) {
-	for _, raw := range []string{"https://%zzhp_x:@github.com/r", "https://ghp_" + "x%:@github.com/r"} {
+	for _, raw := range []string{"https://%zzhp_x:" + "@github.com/r", "https://ghp_" + "x%:" + "@github.com/r"} {
 		u, err := redact.ParseSecretURL(raw)
 		if err == nil || err.Error() != "keel/redact: invalid secret URL" || u.IsSet() || fmt.Sprint(u) != "" {
 			t.Fatal("invalid percent sequence accepted or error differs")
@@ -253,22 +253,22 @@ func TestSecretURLRendering(t *testing.T) {
 		{("p" + "o" + "s" + "t" + "g" + "r" + "e" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "w" + "1" + "2" + "3" + "4" + "5" + "6" + "@" + "d" + "b" + ":" + "5" + "4" + "3" + "2" + "/" + "x" + "?" + "s" + "s" + "l" + "m" + "o" + "d" + "e" + "=" + "d" + "i" + "s" + "a" + "b" + "l" + "e"), "postgres://app:***@db:5432/x?sslmode=disable"},
 		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "s" + "o" + "m" + "e" + "t" + "o" + "k" + "e" + "n" + "@" + "g" + "i" + "t" + "." + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "c" + "o" + "m" + "/" + "r"), "https://***@git.example.com/r"},
 		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "x" + ":" + "x" + "-" + "o" + "a" + "u" + "t" + "h" + "-" + "b" + "a" + "s" + "i" + "c" + "@" + "g" + "i" + "t" + "h" + "u" + "b" + "." + "c" + "o" + "m" + "/" + "r"), "https://***:***@github.com/r"},
-		{"https://ghp_x:@github.com/r", "https://***:@github.com/r"},
-		{"https://glpat-x:@gitlab.com/r", "https://***:@gitlab.com/r"},
-		{"https://app:@db/x", "https://app:@db/x"},
-		{"https://" + "%67hp_" + tokenBody + ":@github.com/r", "https://***:@github.com/r"},
+		{"https://ghp_x:" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://glpat-x:" + "@gitlab.com/r", "https://***:" + "@gitlab.com/r"},
+		{"https://app:" + "@db/x", "https://***:" + "@db/x"},
+		{"https://" + "%67hp_" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
 		{"https://" + "%67hp_" + tokenBody + ":pw@github.com/r", "https://***:***@github.com/r"},
-		{"https://" + "ghp%5F" + tokenBody + ":@github.com/r", "https://***:@github.com/r"},
-		{"https://" + "ghp%5f" + tokenBody + ":@github.com/r", "https://***:@github.com/r"},
-		{"https://" + "%67%68%70%5F" + tokenBody + ":@github.com/r", "https://***:@github.com/r"},
-		{"https://" + "gl%70at-x" + ":@gitlab.com/r", "https://***:@gitlab.com/r"},
-		{"https://" + "%47hp_" + tokenBody + ":@github.com/r", "https://" + "%47hp_" + tokenBody + ":@github.com/r"},
-		{"https://" + "ap%70" + ":@db/x", "https://" + "ap%70" + ":@db/x"},
-		{"https://" + "" + ":@github.com/x", "https://" + "" + ":@github.com/x"},
-		{"https://" + "ghp_" + tokenBody + ":@github.com/r", "https://***:@github.com/r"},
+		{"https://" + "ghp%5F" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://" + "ghp%5f" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://" + "%67%68%70%5F" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://" + "gl%70at-x" + ":" + "@gitlab.com/r", "https://***:" + "@gitlab.com/r"},
+		{"https://" + "%47hp_" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://" + "ap%70" + ":" + "@db/x", "https://***:" + "@db/x"},
+		{"https://" + "" + ":" + "@github.com/x", "https://" + "" + ":" + "@github.com/x"},
+		{"https://" + "ghp_" + tokenBody + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
 		{"https://" + "%67hp_" + tokenBody + "@github.com/r", "https://***@github.com/r"},
-		{"https://ghp_" + strings.Repeat("a", 36) + ":@github.com/r", "https://***:@github.com/r"},
-		{"https://glpat-" + strings.Repeat("a", 20) + ":@gitlab.com/r", "https://***:@gitlab.com/r"},
+		{"https://ghp_" + strings.Repeat("a", 36) + ":" + "@github.com/r", "https://***:" + "@github.com/r"},
+		{"https://glpat-" + strings.Repeat("a", 20) + ":" + "@gitlab.com/r", "https://***:" + "@gitlab.com/r"},
 		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + ":" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + "/" + "x"), "https://u:***@host/x"},
 		{"https:" + "//u:abc@def@host/x?next=a@b#c@d", "https:" + "//u:***@host/x?next=a@b#c@d"},
 		{("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "@" + "n" + "a" + "m" + "e" + ":" + "a" + "b" + "c" + "@" + "d" + "e" + "f" + "@" + "h" + "o" + "s" + "t" + ":" + "4" + "4" + "3" + "/" + "x" + "%" + "2" + "f" + "y"), ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "@" + "n" + "a" + "m" + "e" + ":" + "*" + "*" + "*" + "@" + "h" + "o" + "s" + "t" + ":" + "4" + "4" + "3" + "/" + "x" + "%" + "2" + "f" + "y")},
