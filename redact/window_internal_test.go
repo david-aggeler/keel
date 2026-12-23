@@ -102,14 +102,15 @@ func sameMatches(a, b [][]int) bool {
 
 // DHF-TEST: keel/requirement-206, keel/ac-1070
 func TestMarkerIndexMatchesPrefixScan(t *testing.T) {
-	// v0.20.0 insideMarker, kept as the oracle.
+	// v0.20.0 insideMarker, kept as the oracle; since keel/issue-317 a span
+	// may also end at the closing bracket.
 	scan := func(s string, start, end int) bool {
 		left := strings.LastIndexByte(s[:min(start+1, len(s))], '[')
 		if left < 0 {
 			return false
 		}
 		right := strings.IndexByte(s[left:], ']')
-		if right < 0 || left+right < end {
+		if right < 0 || left+right < end-1 {
 			return false
 		}
 		marker := s[left : left+right+1]
@@ -126,13 +127,27 @@ func TestMarkerIndexMatchesPrefixScan(t *testing.T) {
 			b.WriteString(parts[r.Intn(len(parts))])
 		}
 		s := b.String()
-		m := newMarkerIndex(s)
+		m := newMarkerIndex(s, map[string]bool{"a.b": true})
 		for start := 0; start <= len(s); start++ {
 			for end := start; end <= len(s); end++ {
-				if got, want := m.inside(start, end), scan(s, start, end); got != want {
+				// The oracle sees markers, own or foreign.
+				if got, want := m.inside(start, end) != markerNone, scan(s, start, end); got != want {
 					t.Fatalf("inside(%q, %d, %d) = %v, want %v", s, start, end, got, want)
 				}
 			}
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-209, keel/ac-1073
+func TestMarkerIndexTellsOwnFromForeign(t *testing.T) {
+	m := newMarkerIndex("[REDACTED:own] [REDACTED:other] [REDACTED] [x]", map[string]bool{"own": true})
+	for _, tc := range []struct {
+		at   int
+		want markerKind
+	}{{11, markerOwn}, {26, markerForeign}, {35, markerOwn}, {42, markerNone}} {
+		if got := m.inside(tc.at, tc.at+1); got != tc.want {
+			t.Errorf("inside at %d = %d, want %d", tc.at, got, tc.want)
 		}
 	}
 }

@@ -248,7 +248,7 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 		(*observer)(s)
 	}
 	var spans []registrySpan
-	markers := newMarkerIndex(s)
+	markers := newMarkerIndex(s, e.state().own)
 	for index, r := range e.state().rules {
 		if !containsFold(s, r.trigger, r.unicodeFold) {
 			continue
@@ -261,7 +261,10 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			priority = index
 		}
 		add := func(start, end int, marker string) {
-			if (start < end || start == end && r.id == "private_key") && !markers.inside(start, end) {
+			// A grammar rule skips every marker; a shape rule skips only an own
+			// marker (keel/issue-317).
+			kind := markers.inside(start, end)
+			if (start < end || start == end && r.id == "private_key") && (kind == markerNone || kind == markerForeign && r.shape) {
 				spans = append(spans, registrySpan{start: start, end: end, marker: marker, name: r.id, priority: priority, mapStart: start, mapEnd: end})
 			}
 		}
@@ -312,7 +315,9 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 			}
 		}
 		for _, m := range matches {
-			if markers.inside(m[0], m[1]) {
+			// A registered value applies inside a foreign marker, so input
+			// cannot hide it by forging one (keel/issue-317).
+			if markers.inside(m[0], m[1]) == markerOwn {
 				continue
 			}
 			spans = append(spans, registrySpan{start: m[0], end: m[1], marker: "[REDACTED:" + v.label + "]", name: "value:" + v.label, priority: len(defaultRules), mapStart: m[0], mapEnd: m[1]})
@@ -390,13 +395,27 @@ func (e *Engine) redactRegistry(s string, offsets []int) (string, []int) {
 // DHF-REQ: keel/requirement-206
 type markerIndex struct {
 	s       string
+	own     map[string]bool
 	built   bool
 	opens   []int
 	closes  []int
-	verdict map[int]bool
+	verdict map[int]markerKind
 }
 
-func newMarkerIndex(s string) *markerIndex { return &markerIndex{s: s} }
+// markerKind tells an own marker, whose label the engine can emit, from a
+// foreign one: another engine's marker in a chain, or a forged one
+// (keel/issue-317).
+type markerKind uint8
+
+const (
+	markerNone markerKind = iota
+	markerOwn
+	markerForeign
+)
+
+func newMarkerIndex(s string, own map[string]bool) *markerIndex {
+	return &markerIndex{s: s, own: own}
+}
 
 func (m *markerIndex) build() {
 	m.built = true
@@ -418,34 +437,44 @@ func (m *markerIndex) build() {
 // maxMarkerLen bounds a marker: "[REDACTED:" + a 64-byte label + "]".
 const maxMarkerLen = len("[REDACTED:") + 64 + 1
 
-func (m *markerIndex) inside(start, end int) bool {
+func (m *markerIndex) inside(start, end int) markerKind {
 	if !m.built {
 		m.build()
 	}
 	if len(m.opens) == 0 {
-		return false
+		return markerNone
 	}
 	limit := min(start, len(m.s)-1)
 	i := sort.SearchInts(m.opens, limit+1) - 1
 	if i < 0 {
-		return false
+		return markerNone
 	}
 	left := m.opens[i]
+	// The span may cover the whole marker, brackets included: a grammar rule
+	// whose value is a marker masks exactly that (keel/issue-317).
 	j := sort.SearchInts(m.closes, left)
-	if j == len(m.closes) || m.closes[j] < end {
-		return false
+	if j == len(m.closes) || m.closes[j] < end-1 {
+		return markerNone
 	}
 	right := m.closes[j]
 	if v, ok := m.verdict[left]; ok {
 		return v
 	}
-	v := false
+	v := markerNone
 	if right-left+1 <= maxMarkerLen {
 		marker := m.s[left : right+1]
-		v = marker == "[REDACTED]" || strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+		switch {
+		case marker == "[REDACTED]":
+			v = markerOwn
+		case strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1]):
+			v = markerForeign
+			if m.own[marker[len("[REDACTED:"):len(marker)-1]] {
+				v = markerOwn
+			}
+		}
 	}
 	if m.verdict == nil {
-		m.verdict = map[int]bool{}
+		m.verdict = map[int]markerKind{}
 	}
 	m.verdict[left] = v
 	return v

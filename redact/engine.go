@@ -96,7 +96,10 @@ func (b *Builder) Build() (*Engine, error) {
 	if counts == nil {
 		counts = &counterFamily{values: map[string]uint64{}}
 	}
-	state := &engineState{counts: counts, rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...)}
+	if err := b.checkLabels(registry); err != nil {
+		return nil, err
+	}
+	state := &engineState{counts: counts, rules: rules, registry: registry, aliases: append([]alias(nil), b.state().aliases...), own: ownLabels(rules, registry)}
 	if registry != nil {
 		state.triggers = compileTriggers(rules, registry.values)
 	}
@@ -117,6 +120,9 @@ type engineState struct {
 	rules    []compiledRule
 	registry *registryEngine
 	triggers *triggerMachine
+	// own holds every label the engine can emit in a marker: rule ids,
+	// registered value labels and overlong (keel/issue-317).
+	own map[string]bool
 	// The observer is set only by test helpers, never by the public API.
 	observe         atomic.Pointer[func(string)]
 	observePatterns atomic.Pointer[func(string)]
@@ -137,6 +143,10 @@ type compiledRule struct {
 	// that starts with \b and the trigger, matched with anchored.
 	window   int
 	anchored *regexp.Regexp
+	// shape marks a rule that recognizes a secret by its own shape (vendor
+	// tokens, private keys). It applies inside a foreign marker; a grammar
+	// rule, which reads the context around a value, does not (keel/issue-317).
+	shape bool
 }
 
 const (
@@ -146,7 +156,73 @@ const (
 )
 
 var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}})
+var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}, own: ownLabels(defaultRules, nil)})
+
+// ownLabels lists the labels an engine can emit in a marker.
+//
+// DHF-REQ: keel/requirement-209
+func ownLabels(rules []compiledRule, registry *registryEngine) map[string]bool {
+	own := map[string]bool{"overlong": true}
+	for _, r := range rules {
+		own[r.id] = true
+	}
+	if registry != nil {
+		for _, v := range registry.values {
+			own[v.label] = true
+		}
+	}
+	return own
+}
+
+// checkLabels refuses a value label or consumer rule id that contains a
+// registered value: such a marker would carry the secret. The error names the
+// position, never the label (keel/issue-317).
+//
+// DHF-REQ: keel/requirement-215
+func (b *Builder) checkLabels(registry *registryEngine) error {
+	if registry == nil {
+		return nil
+	}
+	var forms []string
+	seen := map[string]bool{}
+	for _, v := range registry.values {
+		if v.re == nil && len(v.trigger) >= 8 && len(v.trigger) <= 64 && !seen[v.trigger] {
+			seen[v.trigger] = true
+			forms = append(forms, v.trigger)
+		}
+	}
+	if len(forms) == 0 {
+		return nil
+	}
+	holds := func(label string) bool {
+		for _, f := range forms {
+			if strings.Contains(label, f) {
+				return true
+			}
+		}
+		return false
+	}
+	if r := b.state().registry; r != nil {
+		for i, a := range r.added {
+			if holds(a.label) {
+				return fmt.Errorf("keel/redact: label of registration %d contains a registered value", i+1)
+			}
+		}
+		if r.inherited != nil {
+			for _, v := range r.inherited.values {
+				if holds(v.label) {
+					return fmt.Errorf("keel/redact: label of an inherited registration contains a registered value")
+				}
+			}
+		}
+	}
+	for i, r := range b.state().rules {
+		if holds(r.ID) {
+			return fmt.Errorf("keel/redact: id of rule %d contains a registered value", i+1)
+		}
+	}
+	return nil
+}
 
 // Default returns the shared engine containing only the default rules.
 func Default() *Engine { return defaultEngine }

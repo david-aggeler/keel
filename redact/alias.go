@@ -48,7 +48,7 @@ func aliasSpans(s string, aliases []alias, secrets []registrySpan, markers *mark
 		for i := range aliases {
 			a := &aliases[i]
 			end := start + len(a.value)
-			if !strings.HasPrefix(s[start:], a.value) || markers.inside(start, end) {
+			if !strings.HasPrefix(s[start:], a.value) || markers.inside(start, end) != markerNone {
 				continue
 			}
 			blocked := false
