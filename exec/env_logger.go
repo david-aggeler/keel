@@ -116,7 +116,11 @@ func environmentLogger(logger processLogger, env *Env, entries []string, stdin a
 		// masks it under the label of its former variable (keel/requirement-211).
 		if env != nil && env.state != nil {
 			for i, g := range env.state().git {
-				addSecret(fmt.Sprintf("KEEL_GIT_%d_PASSWORD", i), g.secret)
+				label := fmt.Sprintf("KEEL_GIT_%d_PASSWORD", i)
+				if generic {
+					label = "env"
+				}
+				addSecret(label, g.secret)
 			}
 		}
 		if r, ok := stdin.(interface{ RedactionSecret() redact.Secret }); ok {
