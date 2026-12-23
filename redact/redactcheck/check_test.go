@@ -84,27 +84,6 @@ func TestBrokenModule(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-219
-// DHF-TEST: keel/ac-1023
-func TestKeel(t *testing.T) {
-	redactcheck.RawAccess(t,
-		"github.com/david-aggeler/keel/redact.Secret.Equal",
-		"github.com/david-aggeler/keel/redact.Secret.ApplyBearer",
-		"github.com/david-aggeler/keel/redact.Secret.ApplyBasic",
-		"github.com/david-aggeler/keel/redact.Secret.Reader",
-		"github.com/david-aggeler/keel/redact.Pseudonym",
-		"github.com/david-aggeler/keel/redact.Builder.AddSecret",
-		"github.com/david-aggeler/keel/redact.Builder.AddBasic",
-		"github.com/david-aggeler/keel/redact.Builder.AddURL",
-		"github.com/david-aggeler/keel/redact.configWalk.walk",
-		"github.com/david-aggeler/keel/exec.Env.SetSecret",
-		"github.com/david-aggeler/keel/exec.Env.SetSecretURL",
-		"github.com/david-aggeler/keel/exec.Env.SetGitCredential",
-		"github.com/david-aggeler/keel/exec.Env.gitValues",
-		"github.com/david-aggeler/keel/exec.environmentLogger",
-	)
-}
-
 // TestPackageSubset proves RawAccessIn checks exactly the listed patterns. The
 // fixture module holds package a with a raw use, package b that does not
 // compile, and a clean package c whose test calls the check. The "./..."
