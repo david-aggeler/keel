@@ -27,8 +27,8 @@ func windowCorpus(seed int64, n int) []string {
 	r := rand.New(rand.NewSource(seed))
 	parts := []string{
 		"bear", "er", "BEAR", "ER", " ", "\t", "\n", "\r\n", "x", "_", "-", "=", "&", "?", "'", `"`, "\\", ",", "}", "[", "]",
-		"pass", "word", "PASS", "WORD", "ssl", "paſſword", "to", "ken", "TO", "KEN", "toKen", "access_",
-		"author", "ization:", "proxy-", "coo", "kie:", "set-", "abc123", "Zz9+/", "==", "://", "@",
+		"pass", "word", "PASS", "WORD", "ssl", "pa", "\u017f", "to", "ken", "TO", "KEN", "toKen", "access_",
+		"authorization:", "proxy-", "coo", "kie:", "set-", "abc123", "Zz9+/", "==", "://", "@",
 	}
 	out := make([]string, n)
 	for i := range out {

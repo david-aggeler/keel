@@ -47,7 +47,7 @@ func TestRedactionTimeGrowsNearLinearlyWithHits(t *testing.T) {
 	}
 	// The scheme word is split so the committed source holds no default match.
 	hit := "bear" + "er abcdefg"
-	registered, err := redact.NewBuilder().AddSecret("reg", redact.NewSecret("regval1234")).Build()
+	registered, err := redact.NewBuilder().AddSecret("reg", redact.NewSecret("registered1234")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRedactionTimeGrowsNearLinearlyWithHits(t *testing.T) {
 		{"newline", redact.Default(), func(n int) string { return strings.Repeat(hit+"\n", n) }},
 		{"open-bracket", redact.Default(), func(n int) string { return "[" + strings.Repeat(hit+" ", n) }},
 		{"brackets", redact.Default(), func(n int) string { return strings.Repeat("[x "+hit+" ", n) }},
-		{"registered", registered, func(n int) string { return strings.Repeat("v regval1234 ", n) }},
+		{"registered", registered, func(n int) string { return strings.Repeat("v registered1234 ", n) }},
 		{"alias", aliased, func(n int) string { return strings.Repeat("/srv/app "+hit+" ", n) }},
 	}
 	entries := []struct {

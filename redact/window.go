@@ -130,7 +130,7 @@ func indexFold[T ~string | ~[]byte](s T, from int, trigger string, unicodeFold b
 // that contain trigger. A window that does not start the input includes the
 // preceding '\n', so \b, ^ and a consumed delimiter see the same context as
 // in the whole input, and no match can start at that byte.
-func lineMatches(s, trigger string, re *regexp.Regexp, submatch bool) [][]int {
+func lineMatches(s, trigger string, re *regexp.Regexp, withGroups bool) [][]int {
 	var result [][]int
 	finder := newFoldFinder(s, trigger, true)
 	for from := 0; from < len(s); {
@@ -152,7 +152,7 @@ func lineMatches(s, trigger string, re *regexp.Regexp, submatch bool) [][]int {
 		}
 		window := s[start:end]
 		var found [][]int
-		if submatch {
+		if withGroups {
 			found = re.FindAllStringSubmatchIndex(window, -1)
 		} else {
 			found = re.FindAllStringIndex(window, -1)
