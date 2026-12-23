@@ -62,7 +62,7 @@ func TestForeignMarkerInAChainStaysUnchanged(t *testing.T) {
 	m := "[REDACTED:A_ONLY_LABEL]"
 	// Credential words are joined at run time so the committed source holds
 	// no default match.
-	pw, tok, auth := "pass"+"word", "to"+"ken", "Authori"+"zation"
+	pw, tok := "pass"+"word", "to"+"ken"
 	inputs := []string{
 		engineA.RedactString("x " + a),
 		pw + "=" + m + " ?" + tok + "=" + m + " {\"sec" + "ret\": \"" + m + "\"} [REDACTED]\n" + auth + ": " + m + "\n",
