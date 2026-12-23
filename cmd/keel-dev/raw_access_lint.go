@@ -15,8 +15,9 @@ import (
 // no-module-wide-raw-access-check policy rejects in keel's own tests.
 const redactcheckImportPath = modulePath + "/redact/redactcheck"
 
-// scanNoModuleWideRawAccessCheck reports a tracked _test.go file outside any
-// testdata/ directory that references redactcheck.RawAccess.
+// scanNoModuleWideRawAccessCheck reports a tracked _test.go file that
+// references redactcheck.RawAccess, in a directory the Go toolchain builds
+// (toolchainPackageDir: not under testdata/, nor a "." or "_" segment).
 //
 // RawAccess checks every package of the module with ./..., which includes
 // gitignored scratchpad/ and worktrees/ packages; keel/issue-310 is what that
@@ -36,7 +37,7 @@ func scanNoModuleWideRawAccessCheck(root string, files []string) ([]string, erro
 	var violations []string
 	fset := token.NewFileSet()
 	for _, file := range files {
-		if !strings.HasSuffix(file, "_test.go") || inTestdata(file) {
+		if !strings.HasSuffix(file, "_test.go") || !toolchainPackageDir(path.Dir(file)) {
 			continue
 		}
 		rel := filepath.FromSlash(file)
@@ -44,13 +45,13 @@ func scanNoModuleWideRawAccessCheck(root string, files []string) ([]string, erro
 		if err != nil {
 			return nil, fmt.Errorf("lint: parse %s: %w", rel, err)
 		}
-		name, ok := redactcheckImportName(parsed)
-		if !ok {
+		names := redactcheckImportNames(parsed)
+		if len(names) == 0 {
 			continue
 		}
 		report := func(pos token.Pos) {
 			violations = append(violations, fmt.Sprintf(
-				"  no-module-wide-raw-access-check: %s:%d calls redactcheck.RawAccess, which checks every package of the module with ./... and so evaluates gitignored scratchpad/ and worktrees/ packages; call redactcheck.RawAccessIn with the tracked package set (trackedGoPackages) instead (keel/requirement-85, keel/ac-1065)",
+				"  no-module-wide-raw-access-check: %s:%d references redactcheck.RawAccess, which checks every package of the module with ./... and so evaluates gitignored scratchpad/ and worktrees/ packages; call redactcheck.RawAccessIn with the tracked package set (trackedGoPackages) instead (keel/requirement-85, keel/ac-1065)",
 				rel, fset.Position(pos).Line))
 		}
 		// A selector's Sel is visited after the selector itself, so it is known
@@ -60,11 +61,11 @@ func scanNoModuleWideRawAccessCheck(root string, files []string) ([]string, erro
 			switch e := n.(type) {
 			case *ast.SelectorExpr:
 				selected[e.Sel] = true
-				if x, ok := e.X.(*ast.Ident); ok && name != "." && x.Name == name && e.Sel.Name == "RawAccess" {
+				if x, ok := e.X.(*ast.Ident); ok && names[x.Name] && e.Sel.Name == "RawAccess" {
 					report(e.Pos())
 				}
 			case *ast.Ident:
-				if name == "." && e.Name == "RawAccess" && !selected[e] {
+				if names["."] && e.Name == "RawAccess" && !selected[e] {
 					report(e.Pos())
 				}
 			}
@@ -74,33 +75,22 @@ func scanNoModuleWideRawAccessCheck(root string, files []string) ([]string, erro
 	return violations, nil
 }
 
-// redactcheckImportName returns the name under which a file imports
-// keel/redact/redactcheck: its alias, "." for a dot import, or the package
-// name. A blank import or no import reports false.
-func redactcheckImportName(file *ast.File) (string, bool) {
+// redactcheckImportNames returns every name under which a file imports
+// keel/redact/redactcheck: an alias, "." for a dot import, or the package name.
+// A blank import adds no name, and the file may import the path more than once.
+func redactcheckImportNames(file *ast.File) map[string]bool {
+	names := map[string]bool{}
 	for _, spec := range file.Imports {
 		importPath, err := strconv.Unquote(spec.Path.Value)
 		if err != nil || importPath != redactcheckImportPath {
 			continue
 		}
-		if spec.Name == nil {
-			return path.Base(importPath), true
-		}
-		if spec.Name.Name == "_" {
-			return "", false
-		}
-		return spec.Name.Name, true
-	}
-	return "", false
-}
-
-// inTestdata reports whether a repo-relative slash path lies under a testdata
-// directory, which the Go toolchain never treats as part of the module.
-func inTestdata(file string) bool {
-	for _, segment := range strings.Split(path.Dir(file), "/") {
-		if segment == "testdata" {
-			return true
+		switch {
+		case spec.Name == nil:
+			names[path.Base(importPath)] = true
+		case spec.Name.Name != "_":
+			names[spec.Name.Name] = true
 		}
 	}
-	return false
+	return names
 }

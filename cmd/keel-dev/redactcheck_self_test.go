@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -37,11 +36,12 @@ var keelRawAccessAllowed = []string{
 // from it.
 func rawAccessOnTrackedPackages(t testing.TB, root string, allowed ...string) {
 	t.Helper()
-	packages, err := trackedGoPackages(context.Background(), logging.Discard(), root)
+	packages, err := trackedGoPackages(t.Context(), logging.Discard(), root)
 	if err != nil {
 		t.Errorf("select tracked packages: %v", err)
 		return
 	}
+	t.Logf("raw-access self-check: %d tracked packages", len(packages))
 	redactcheck.RawAccessIn(t, packages, allowed...)
 }
 
@@ -54,7 +54,8 @@ func TestKeelRawAccessOnTrackedPackages(t *testing.T) {
 }
 
 // errorRecorder captures Errorf calls so a test can assert on what the check
-// reports without failing itself.
+// reports without failing itself. It relies on RawAccessIn reporting through
+// Errorf only; any other failing method reaches the embedded testing.TB.
 type errorRecorder struct {
 	testing.TB
 	errors []string

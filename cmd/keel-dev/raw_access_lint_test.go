@@ -43,8 +43,9 @@ func TestKeel(t *testing.T) {
 }
 
 // TestLintRejectsModuleWideRawAccessShapes proves the policy follows the import
-// rather than the spelling: an aliased import, a dot import, and a function
-// value taken without a call all reach the same ./... enumeration.
+// rather than the spelling: an aliased import, a dot import, an alias that
+// follows a blank import of the same path, and a function value taken without
+// a call all reach the same ./... enumeration.
 //
 // DHF-TEST: keel/requirement-85 (keel/ac-1065)
 func TestLintRejectsModuleWideRawAccessShapes(t *testing.T) {
@@ -68,6 +69,17 @@ import (
 )
 
 func TestKeel(t *testing.T) { RawAccess(t) }
+`},
+		{"blank import before an alias", `package sample_test
+
+import (
+	"testing"
+
+	_ "github.com/david-aggeler/keel/redact/redactcheck"
+	rc "github.com/david-aggeler/keel/redact/redactcheck"
+)
+
+func TestKeel(t *testing.T) { rc.RawAccess(t) }
 `},
 		{"function value", `package sample_test
 
@@ -122,6 +134,24 @@ func TestKeel(t *testing.T) { redactcheck.RawAccessIn(t, []string{"./sample"}) }
 			t.Fatal(err)
 		}
 		writeFile(t, fixture, "check_test.go", `package consumer
+
+import (
+	"testing"
+
+	"github.com/david-aggeler/keel/redact/redactcheck"
+)
+
+func TestCheck(t *testing.T) { redactcheck.RawAccess(t) }
+`)
+		assertNoRawAccessViolation(t, dir)
+	})
+	t.Run("underscore directory the toolchain skips", func(t *testing.T) {
+		dir := treeWalkFixture(t, "doc.go", "// Package sample is a fixture.\npackage sample\n")
+		skipped := filepath.Join(dir, "sample", "_old")
+		if err := os.MkdirAll(skipped, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, skipped, "check_test.go", `package old
 
 import (
 	"testing"
