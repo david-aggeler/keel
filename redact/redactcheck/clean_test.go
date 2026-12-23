@@ -55,9 +55,10 @@ func TestCleanPatternMatchesGoList(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
+	fixture := copyFixture(t, "subset")
 	for _, pattern := range []string{"./c", "./c/", ".//c", "./c/../c", `./c\`, `.\c`, "./c/..."} {
 		cmd := exec.Command("go", "list", "-e", "-json", pattern)
-		cmd.Dir = filepath.Join("testdata", "subset")
+		cmd.Dir = fixture
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()

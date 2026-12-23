@@ -98,7 +98,7 @@ func TestPackageSubset(t *testing.T) {
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Setenv("GOPROXY", "off")
-	t.Chdir("testdata/subset/c")
+	t.Chdir(filepath.Join(redactcheck.CopyFixture(t, "subset"), "c"))
 	run := func(packages string) (string, error) {
 		t.Helper()
 		t.Setenv("PACKAGES", packages)
