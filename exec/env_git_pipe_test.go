@@ -59,26 +59,30 @@ func TestGitCredentialIsNotInTheChildEnvironment(t *testing.T) {
 	}
 	// One pipe per start: the same *Env serves two starts, and the parent
 	// keeps no pipe end open after them.
-	before := openFDs(t)
+	before := lowestFreeFD(t)
 	for i := 0; i < 2; i++ {
 		out := runPipe(t, procexec.Request{Program: "git", Args: []string{"credential", "fill"}, Env: env, Stdin: strings.NewReader(fillInput)})
 		if !strings.Contains(out, "username=ua\npassword="+pipeSecret+"\n") {
 			t.Fatalf("start %d: wrong credential", i+1)
 		}
 	}
-	if after := openFDs(t); before >= 0 && after > before {
+	if after := lowestFreeFD(t); after > before {
 		t.Fatalf("parent descriptors grew from %d to %d", before, after)
 	}
 }
 
-// openFDs counts the descriptors of this process, or -1 without /proc.
-func openFDs(t *testing.T) int {
+// lowestFreeFD is the descriptor a new pipe gets: the lowest free one. If a
+// run leaks a pipe end, it grows.
+func lowestFreeFD(t *testing.T) int {
 	t.Helper()
-	entries, err := os.ReadDir("/proc/self/fd")
+	r, w, err := os.Pipe()
 	if err != nil {
-		return -1
+		t.Fatal(err)
 	}
-	return len(entries)
+	fd := int(r.Fd())
+	_ = r.Close()
+	_ = w.Close()
+	return fd
 }
 
 // DHF-TEST: keel/requirement-211, keel/ac-1072
