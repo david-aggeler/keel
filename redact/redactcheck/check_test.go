@@ -193,7 +193,10 @@ func TestAllowedMatrix(t *testing.T) {
 // DHF-TEST: keel/ac-1022
 func TestInvalidModule(t *testing.T) {
 	if os.Getenv("REDACTCHECK_INVALID_HELPER") == "1" {
-		redactcheck.RawAccess(t)
+		// The helper runs in a temporary module with an invalid go.mod. It
+		// passes "./..." to RawAccessIn, the call path RawAccess delegates to,
+		// because keel's tests may not call RawAccess (keel/ac-1065).
+		redactcheck.RawAccessIn(t, []string{"./..."})
 		return
 	}
 	dir := t.TempDir()
