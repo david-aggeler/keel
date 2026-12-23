@@ -8,8 +8,12 @@ const userinfoWhitespace = `\s\v\x{0085}\p{Z}`
 
 // A backslash escapes the next byte without crossing a physical line. Quoted
 // values may end at the line boundary without a closing quote (fail closed).
+// In an unquoted value a double quote ends the value when the next byte is
+// JSON structure (, } ] :), & or whitespace, or at the end of the text, so a
+// value inside a JSON string stops at its closing quote; any other double
+// quote is matched together with the byte after it (RE2 has no lookahead).
 // DHF-REQ: keel/requirement-195
-const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s&\\])+\\?)`
+const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s&\\"]|"[^\s&,}\]:])+\\?)`
 
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)

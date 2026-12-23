@@ -50,8 +50,12 @@ func TestCommandLineCapKeepsWholeArguments(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-191 (keel/ac-839)
-func TestCommandLineCapKeepsBoundariesWhenRedactionRemovesQuote(t *testing.T) {
+// The redaction shortens the first rendered argument, so every later boundary
+// offset shifts. Since keel/issue-314 the value stops before the closing quote
+// of the rendered argument, which therefore survives.
+//
+// DHF-TEST: keel/requirement-191 (keel/ac-839), keel/requirement-195 (keel/ac-1069)
+func TestCommandLineCapKeepsBoundariesAfterARedactedArgument(t *testing.T) {
 	args := []string{"?password=secret"}
 	for i := 0; i < 80; i++ {
 		args = append(args, fmt.Sprintf("arg-%02d-%s", i, strings.Repeat("x", 40)))
@@ -59,7 +63,7 @@ func TestCommandLineCapKeepsBoundariesWhenRedactionRemovesQuote(t *testing.T) {
 
 	start, _, _ := runCommandLine(t, procexec.Request{Program: "true", Args: args})
 	got := start["command_line"].(string)
-	want := `true "?password=*** ` + strings.Join(args[1:43], " ") + "..."
+	want := `true "?password=***" ` + strings.Join(args[1:43], " ") + "..."
 	if got != want {
 		t.Fatalf("command_line = %q, want last eligible argument boundary %q", got, want)
 	}
