@@ -88,7 +88,8 @@ func TestBrokenModule(t *testing.T) {
 // fixture module holds package a with a raw use, package b that does not
 // compile, and a clean package c whose test calls the check. The "./..."
 // case is the positive control: it shows a and b are visible to the check, so
-// their absence from the "./c" output is not an artefact of the fixture.
+// their absence from the "./c" output is not an artefact of the fixture. An
+// empty list and a pattern that matches no package both fail.
 //
 // DHF-TEST: keel/requirement-219
 // DHF-TEST: keel/ac-1064
@@ -124,6 +125,12 @@ func TestPackageSubset(t *testing.T) {
 	out, err = run("")
 	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: the package list is empty") {
 		t.Fatalf("an empty package list must fail: %v: %s", err, out)
+	}
+
+	// go list only warns on a pattern that matches no package and exits 0.
+	out, err = run("./nomatch/...")
+	if err == nil || !strings.Contains(out, "keel/redact/redactcheck: cannot check: patterns [./nomatch/...] matched no package") {
+		t.Fatalf("a pattern that matches no package must fail: %v: %s", err, out)
 	}
 }
 

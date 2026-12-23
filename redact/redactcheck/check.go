@@ -42,7 +42,9 @@ func RawAccess(t testing.TB, allowed ...string) {
 // of the module containing the working directory. Patterns are resolved from
 // the module root, as go list takes them (for example "./cmd/tool" or
 // "./..."). A raw use or a package error in an unlisted package is not
-// reported. An empty package list fails the test. Use it when the caller owns
+// reported. An empty package list, or patterns that together match no
+// package, fail the test. Allowed entries are checked for staleness only in
+// the listed packages; an entry for an unlisted package is ignored. Use it when the caller owns
 // its package set, for example a gate that checks only tracked packages.
 //
 // DHF-REQ: keel/requirement-219 (keel/ac-1064)
@@ -103,6 +105,17 @@ func RawAccessIn(t testing.TB, patterns []string, allowed ...string) {
 	allow := map[string]bool{}
 	for _, a := range allowed {
 		allow[a] = true
+	}
+	listed := 0
+	for _, p := range packages {
+		if !p.DepOnly {
+			listed++
+		}
+	}
+	// go list only warns on a pattern that matches no package and exits 0.
+	if listed == 0 {
+		t.Errorf("keel/redact/redactcheck: cannot check: patterns %v matched no package", patterns)
+		return
 	}
 	for _, p := range packages {
 		if p.DepOnly {
