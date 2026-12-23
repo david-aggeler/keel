@@ -65,7 +65,7 @@ func TestForeignMarkerInAChainStaysUnchanged(t *testing.T) {
 	pw, tok := "pass"+"word", "to"+"ken"
 	inputs := []string{
 		engineA.RedactString("x " + a),
-		pw + "=" + m + " ?" + tok + "=" + m + " {\"sec" + "ret\": \"" + m + "\"} [REDACTED]\n" + auth + ": " + m + "\n",
+		pw + "=" + m + " ?" + tok + "=" + m + " {\"sec" + "ret\": \"" + m + "\"} [REDACTED]\n" + "Authorization: " + m + "\n",
 	}
 	for _, in := range inputs {
 		if got := engineB.RedactString(in); got != in {
