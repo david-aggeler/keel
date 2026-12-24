@@ -425,9 +425,10 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 // output_tail_lines on a non-zero exit.
 //
 // DHF-REQ: keel/requirement-1, keel/requirement-24, keel/requirement-171, keel/requirement-183
+// DHF-REQ: keel/requirement-218
 func (p *Process) Wait() (Result, error) {
-	if p == nil {
-		return Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}, errors.New("keel/exec: nil process")
+	if p == nil || p.waitCh == nil {
+		return Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}, errors.New("keel/exec: process not started")
 	}
 
 	p.once.Do(func() {
