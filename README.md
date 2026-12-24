@@ -434,8 +434,8 @@ wt, err := mgr.Up(context.Background(), "spike-1")
 if err != nil {
     // handle
 }
-res, err := mgr.Down(context.Background(), wt.Branch, worktree.DownOptions{})
-_ = res
+res, err := mgr.Down(context.Background(), "spike-1", worktree.DownOptions{}) // takes the work-item name
+_, _ = wt, res
 ```
 
 ### Test Bridge
