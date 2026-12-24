@@ -1,7 +1,8 @@
 # keel
 
-Shared Go foundation for process execution and logging, consumed by
-downstream Go services. One public module, one tag, one version:
+Shared Go foundation for logging, redaction, process execution, CLI structure,
+git worktrees, and VS Code test-bridge tooling, consumed by downstream Go
+services. One public module, one tag, one version:
 
 ```
 go get github.com/david-aggeler/keel
@@ -12,8 +13,9 @@ go get github.com/david-aggeler/keel
 For whatever reason, LLMs in 2026 are still struggling in some areas, and I'm
 using these base libraries in my other projects. keel covers the
 infrastructure concerns every one of those projects needs and that agents
-keep getting subtly wrong: logging, CLI structure, and subprocess handling.
-The code here is close to 100% AI generated.
+keep getting subtly wrong: logging, secret redaction, CLI structure, subprocess
+handling, and git worktree management. The code here is close to 100% AI
+generated.
 
 ### Logging
 
@@ -46,6 +48,52 @@ carry an exact file+line pointer into the run's `.jsonl` log:
 {"ts":"2026-07-12T21:00:59.412871Z","level":"INFO","event":"process_start","message":"process start","fields":{"program":"sh","service":"keel-demo"}}
 {"ts":"2026-07-12T21:00:59.418207Z","level":"ERROR","event":"log","message":"keel-demo failed","fields":{"err":{"exit_code":4,"log_file":".logs/20260712T190059Z.jsonl","start_line":13,"hint":"inspect .logs/20260712T190059Z.jsonl from line 13"}}}
 ```
+
+### Redaction
+
+`keel/redact` provides one redaction engine shared across logging and
+subprocess execution. `keel/log` (via `Config.Redactor`, defaulting to
+`redact.Default()`) and `keel/exec` (command lines and streamed child output)
+scrub text through the same path, so callers do not hand-scrub strings before
+logging or spawning commands.
+
+- **Default engine (`redact.Default`)**: an immutable, concurrent-safe engine
+  with built-in rules covering URL user info (`url_password`, `url_token_user`,
+  `url_token`), `password`/`sslpassword`, `token`/`access_token`, and
+  `api_key`/`api-key`/`apikey` parameters, `Bearer` credentials,
+  `Authorization`/`Proxy-Authorization` and `Cookie`/`Set-Cookie` headers, JSON
+  credential members, PEM private keys, and token shapes (GitHub, GitLab,
+  Anthropic, OpenAI, AWS access key IDs, Google API keys, Slack, Stripe, npm,
+  PyPI, Hugging Face, JWT, and bcrypt).
+- **Custom engines (`redact.NewBuilder`)**: register known secret values
+  (`AddSecret`, `AddURL`, `AddBasic`, `AddConfig`), stable name/path aliases
+  (`AddAlias`, often paired with stable keyed replacements from
+  `redact.Pseudonym`), and consumer-defined `Rule` patterns (`AddRule`), then
+  call `Build` to produce an immutable `*redact.Engine`.
+- **Stream redaction (`Engine.NewWriter`)**: wraps an `io.Writer` in a
+  line-oriented `*redact.Writer` that masks complete lines before forwarding
+  them (replacing unfinished lines over 64 KiB with `[REDACTED:overlong]`).
+- **Structured credentials**:
+  - `redact.Secret` (`NewSecret`, `ParseBearer`, `ApplyBearer`, `ApplyBasic`,
+    `Expose`, `Reader`) stores its value in a closure so `fmt`, `log/slog`,
+    text, and JSON encoders always render `[REDACTED]` (or empty when unset),
+    remaining opaque even to reflection-based printers.
+  - `redact.SecretURL` (`ParseSecretURL`, `Expose`) validates a URL with a
+    scheme and renders it with only its credentials masked, preserving scheme,
+    host, and path.
+  - `exec.Env` (`SetSecret`, `SetSecretURL`, `SetGitCredential`) passes typed
+    secrets into child processes while masking them in logged command lines and
+    output. `SetGitCredential` delivers a host credential to `git` over a
+    one-shot pipe file descriptor via `GIT_CONFIG_*` helper variables — never in
+    an environment variable or command-line argument (Unix only; requires
+    `git` 2.31+, `sh`, and `cat`).
+- **Verification and testing**: `redact/redactcheck` (`RawAccess`,
+  `RawAccessIn`) proves in a single `go test` that `Secret.Expose`,
+  `Secret.Reader`, and `SecretURL.Expose` are called only at explicitly allowed
+  sites. `redact/redacttest` (`Variants`, `Emit`, `CleanLines`, `Sweep`) is an
+  independent canary test kit that emits multiple encodings of test values,
+  supplies precision baselines, and sweeps output files (including
+  gzip-compressed files) for leaks.
 
 ### CLI
 
@@ -88,6 +136,16 @@ Ties closely with logging: every subprocess launch gets uniform START/END
 lifecycle records, proper stdout/stderr handling, and log-line filtering
 designed to stay token-efficient for LLM consumers.
 
+### Worktrees
+
+`keel/worktree` manages the git worktree lifecycle with git-only concepts:
+`Manager.Up` refuses a checkout it does not own, `Manager.Down` gates removal
+on inspectable working-tree state rather than merge status (naming every
+blocking path or commit), `State` and `Compare` provide read-only reports, and
+`DeleteBranch`/`ForceDeleteBranch` handle branch removal separately.
+`worktree/replicate` resolves replication config into neutral
+`worktree.ReplicateItem` entries without importing a YAML decoder.
+
 ## Requirements
 
 Dev-process records (requirements, change requests, epics) live outside the repo.
@@ -100,29 +158,59 @@ Apache-2.0 — see [LICENSE](LICENSE).
 
 | Package | Import path | What it is |
 |---|---|---|
-| `log` | `github.com/david-aggeler/keel/log` | Structured logging: JSON + human-readable console handlers sharing one redaction path and severity vocabulary, build identity, metrics, recent-log ring, operational errors. |
-| `cli` | `github.com/david-aggeler/keel/cli` | Shared command tree, generated help, and usage-error contract for first-party developer CLIs: one `CommandSpec` model drives dispatch, flag validation, and rendered help. |
+| `(root)` | `github.com/david-aggeler/keel` | Module-level version-of-record (`Version`, `Semver`, `BuildNumber`). |
+| `log` | `github.com/david-aggeler/keel/log` | Structured logging over `log/slog`: console (`CLIProfile`, `ServiceProfile`, sparse-AI, human, JSON) and rolling text/JSONL file sinks sharing one redaction path and severity vocabulary, build identity, metrics, and `OperationalError`. |
+| `log/logtest` | `github.com/david-aggeler/keel/log/logtest` | Optional test capture `slog.Handler` (`Capture`) for inspecting emitted log records in tests. |
 | `log/otel` | `github.com/david-aggeler/keel/log/otel` | Optional OpenTelemetry log exporter bridge (OTLP). Quarantined sibling: only importing it pulls in the OpenTelemetry SDK; core `log` stays dependency-free. |
-| `exec` | `github.com/david-aggeler/keel/exec` | `ProcessStart` — the single seam for launching subprocesses with uniform lifecycle observability: START (full untruncated command line + cwd), DURING (streamed output), END (exit code + duration), sensitive-arg redaction. |
-| `exec/claude` | `github.com/david-aggeler/keel/exec/claude` | Adapter for headless `claude -p` invocations (streaming output). |
-| `exec/codex` | `github.com/david-aggeler/keel/exec/codex` | Adapter for headless `codex exec --json` invocations: prompt in, streaming JSONL events out, determinate result/error contract, stub-tested. |
-| `worktree` | `github.com/david-aggeler/keel/worktree` | Git worktree lifecycle: bring-up that refuses a checkout it does not own, tear-down gated on inspectable working-tree state rather than merge status (with every blocking path or commit named), read-only state and branch-comparison reports, and separate safe-delete branch removal. |
+| `log/recent` | `github.com/david-aggeler/keel/log/recent` | Optional in-memory recent-log tail `slog.Handler` with level-based retention policy. |
+| `log/retention` | `github.com/david-aggeler/keel/log/retention` | Age, size, and compression retention policies (`Apply`, `Plan`, `Gzip`, writer locks) for sets of finished log files. |
+| `redact` | `github.com/david-aggeler/keel/redact` | High-performance redaction engine (`Default`, `NewBuilder`, `Engine`, line-oriented `Writer`, `Check`, `Find`), structured credentials (`Secret`, `SecretURL`), and keyed pseudonyms (`Pseudonym`). |
+| `redact/redactcheck` | `github.com/david-aggeler/keel/redact/redactcheck` | Test check (`RawAccess`, `RawAccessIn`) proving `Secret.Expose`, `Secret.Reader`, and `SecretURL.Expose` are called only at allowed sites in a consumer module. |
+| `redact/redacttest` | `github.com/david-aggeler/keel/redact/redacttest` | Independent redaction canary test kit (`Variants`, `Emit`, `CleanLines`, `Sweep`, including gzip-compressed files). |
+| `exec` | `github.com/david-aggeler/keel/exec` | `ProcessStart` — the single seam for launching subprocesses with uniform lifecycle observability (START, streamed output, failure tail, END), bounded capture, structured secret environments (`Env`), and `DecideCLIOutcome`. |
+| `exec/claude` | `github.com/david-aggeler/keel/exec/claude` | Adapter for headless `claude -p` invocations: streaming JSON output, usage/cost/turn metrics, permission denials, stub-tested. |
+| `exec/codex` | `github.com/david-aggeler/keel/exec/codex` | Adapter for headless `codex exec --json` invocations: prompt in, streaming JSONL events out, thread id, determinate result/error contract, stub-tested. |
+| `cli` | `github.com/david-aggeler/keel/cli` | Shared command tree (`CommandSpec`), global flag parsing (`Start`), dispatch, generated help, and `UsageError` contract for first-party developer CLIs. |
+| `term` | `github.com/david-aggeler/keel/term` | Terminal capability detection (per-stream ioctl TTY probes, live terminal size) and `NO_COLOR`/policy precedence for color, animation, and prompting. |
+| `lock` | `github.com/david-aggeler/keel/lock` | Process-scoped named file locks (`Acquire`, `AcquireSet`, `Exclusive`/`Shared` modes, wait timeout errors). |
+| `worktree` | `github.com/david-aggeler/keel/worktree` | Git worktree lifecycle: ownership-checked `Up`, working-tree-gated `Down` (naming every blocking path or commit), read-only `State` and `Compare` reports, and separate safe-delete branch removal. |
+| `worktree/replicate` | `github.com/david-aggeler/keel/worktree/replicate` | Resolves `keel.worktree.replicate` configuration structs into neutral `worktree.ReplicateItem` values without importing a YAML decoder. |
+| `vscode` | `github.com/david-aggeler/keel/vscode` | Consumer-neutral core of the VS Code test-runner bridge: discovery, desired-state, and run-event wire types, schemas, and projection engine (`WorkspaceProfile`). |
+| `testbridge` | `github.com/david-aggeler/keel/testbridge` | Reusable devtool side of the VS Code test bridge contract: canonical `cli.CommandSpec` tree, protocol JSON emission, config helpers, run event streaming, and run-lock serialization. |
 
-Layering: `log` ← `exec` ← {`exec/claude`, `exec/codex`, `worktree`}; `cli`
-stands alone. No external dependencies in the core compile graph — `log/otel` is
-the one deliberate exception — and no internal replace directives.
+### Layering
+
+Direct import edges between public keel packages:
+
+- `log/retention` → `lock`
+- `log` → `redact`, `term`, `log/retention`
+- `cli` → `log`, `term`
+- `exec` → `log`, `redact`
+- `exec/claude`, `exec/codex` → `exec`, `log`
+- `worktree` → `exec`
+- `worktree/replicate` → `worktree`
+- `testbridge` → `cli`, `vscode`
+
+Standalone public packages (import no other keel package): root `keel`, `lock`,
+`term`, `log/logtest`, `log/recent`, `log/otel`, `redact/redactcheck`,
+`redact/redacttest`, and `vscode`. (`redact` imports no other public keel
+package — only the standard library and internal keel helpers.)
+
+No external dependencies appear in any public package except `log/otel` (which
+pulls in the OpenTelemetry SDK), and the module has no `replace` directives.
 
 ## Keel Test Bridge (VSIX)
 
 `vsix/` holds the Keel Test Bridge, a VS Code extension that surfaces keel's
-devtool test protocol in the VS Code Testing UI. It activates only when a
-workspace contains `.vscode/test-bridge.json` and is versioned in lockstep
-with the Go module — one tag covers both. Each release attaches the built
-`.vsix` as a GitHub release asset.
+devtool test protocol in the VS Code Testing UI, backed on the Go side by the
+`vscode` and `testbridge` packages. It activates only when a workspace contains
+`.vscode/test-bridge.json` and is versioned in lockstep with the Go module —
+one tag covers both. Each release attaches the built `.vsix` as a GitHub
+release asset.
 
 ## Usage
 
-Condensed from the runnable `example_test.go` files in each package —
+Condensed from the runnable `example_test.go` files and package tests —
 see those for the full, tested versions.
 
 ### Logging
@@ -140,6 +228,131 @@ logger.Info("service starting", "port", 8080)
 // every subsequent record.
 reqLog := logger.With("request_id", "r-42")
 reqLog.Info("handling request")
+```
+
+### Redaction
+
+Engine, registered values, aliases, consumer rules, line-oriented `Writer`, and
+shared logger wiring:
+
+```go
+import (
+    "bytes"
+    "io"
+
+    logging "github.com/david-aggeler/keel/log"
+    "github.com/david-aggeler/keel/redact"
+)
+
+// Default masks built-in credential forms without modifying clean input.
+masked := redact.Default().RedactString(rawLine)
+_ = masked
+
+// Register known secrets, keyed aliases, and consumer rules via NewBuilder.
+token := redact.NewSecret("example-token")
+key := redact.NewSecret("example-signing-key-0123456789")
+alias, err := redact.Pseudonym(key, "user", "alice")
+if err != nil {
+    // handle
+}
+engine, err := redact.NewBuilder().
+    AddSecret("service_token", token).
+    AddAlias("alice", alias).
+    AddRule(redact.Rule{ID: "acme_id", Trigger: "acme_", Pattern: `acme_[0-9]{6}`}).
+    Build()
+if err != nil {
+    // handle
+}
+
+// Wrap any io.Writer to scrub line-oriented output; Close flushes partial lines.
+var buf bytes.Buffer
+rw := engine.NewWriter(&buf)
+_, _ = io.WriteString(rw, "operator alice connected\n")
+_ = rw.Close()
+
+// Supply the engine to keel/log; keel/exec redacts through the same logger path.
+logger, err := logging.New(logging.Config{Service: "demo", Redactor: engine})
+```
+
+Structured credentials (`redact.Secret`, `redact.SecretURL`, and `exec.Env`
+including `SetGitCredential`):
+
+```go
+import (
+    "context"
+    "io"
+    "net/http"
+
+    procexec "github.com/david-aggeler/keel/exec"
+    "github.com/david-aggeler/keel/redact"
+)
+
+// ParseBearer returns an opaque Secret; ApplyBearer/ApplyBasic populate headers
+// without formatting the raw value into logs or JSON.
+tok, ok := redact.ParseBearer(authHeader)
+if ok {
+    req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example.invalid", nil)
+    _ = tok.ApplyBearer(req.Header)
+    _ = tok.ApplyBasic(req.Header, "bot") // alternative Basic-auth header
+    raw := tok.Expose()                   // audited raw string escape hatch
+    r := tok.Reader()                     // opaque io.Reader for stream consumers
+    _, _ = io.Copy(io.Discard, r)
+    _ = raw
+}
+
+// ParseSecretURL keeps scheme, host, and path readable while masking credentials.
+dsn, err := redact.ParseSecretURL(rawDSN)
+if err != nil {
+    // handle
+}
+
+// Pass typed secrets to child processes. SetGitCredential feeds git over a
+// one-shot pipe file descriptor on Unix — never in env or argv.
+gitToken := redact.NewSecret("example-token")
+env := procexec.NewEnv().
+    Inherit("PATH").
+    SetSecret("API_TOKEN", tok).
+    SetSecretURL("DATABASE_URL", dsn).
+    SetGitCredential("https://git.example.invalid", "bot", gitToken)
+
+proc, err := procexec.ProcessStart(ctx, procexec.Request{
+    Program: "git",
+    Args:    []string{"ls-remote", "https://git.example.invalid/org/repo.git"},
+    Env:     env,
+    Logger:  logger,
+})
+```
+
+Checking raw-secret access boundaries (`redact/redactcheck`) and running canary
+leak sweeps (`redact/redacttest`) in tests:
+
+```go
+import (
+    "testing"
+
+    "github.com/david-aggeler/keel/redact/redactcheck"
+    "github.com/david-aggeler/keel/redact/redacttest"
+)
+
+func TestRawSecretAccess(t *testing.T) {
+    // Fails if any non-test code outside the allowed entries calls
+    // Secret.Expose, Secret.Reader, or SecretURL.Expose.
+    redactcheck.RawAccess(t, "example.com/app/auth.SignRequest")
+}
+
+func TestRedactionCanary(t *testing.T) {
+    canaries := []string{"example-canary-token"}
+    if err := redacttest.Emit(redactingWriter, canaries); err != nil {
+        t.Fatal(err)
+    }
+    hits, err := redacttest.Sweep([]string{logPath}, canaries)
+    if err != nil {
+        t.Fatal(err)
+    }
+    if len(hits) != 0 {
+        t.Fatal("leaked canaries:", hits)
+    }
+}
 ```
 
 ### Process execution
@@ -197,4 +410,44 @@ if done {
 }
 _ = cfg
 err := root.Dispatch(context.Background(), words) // walks the tree, runs the handler
+```
+
+### Worktrees
+
+```go
+import (
+    "context"
+
+    logging "github.com/david-aggeler/keel/log"
+    "github.com/david-aggeler/keel/worktree"
+)
+
+mgr, err := worktree.New(worktree.Config{
+    RepoRoot: repoRoot,
+    Base:     "main",
+    Logger:   logging.Discard(),
+})
+if err != nil {
+    // handle
+}
+wt, err := mgr.Up(context.Background(), "spike-1")
+if err != nil {
+    // handle
+}
+res, err := mgr.Down(context.Background(), "spike-1", worktree.DownOptions{}) // takes the work-item name
+_, _ = wt, res
+```
+
+### Test Bridge
+
+```go
+import (
+    "context"
+
+    "github.com/david-aggeler/keel/testbridge"
+)
+
+// Mount the canonical test-bridge command tree onto a devtool CLI.
+tree := testbridge.CommandSpec(myBridge)
+err := tree.Dispatch(context.Background(), args)
 ```
