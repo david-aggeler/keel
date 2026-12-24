@@ -8,7 +8,7 @@ import (
 )
 
 // DHF-TEST: keel/requirement-218, keel/ac-1088
-func TestWaitUnstartedProcess(t *testing.T) {
+func TestWaitProcessNotStarted(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		process *procexec.Process
@@ -23,7 +23,7 @@ func TestWaitUnstartedProcess(t *testing.T) {
 					t.Errorf("Wait() = %+v, %v; want %+v and process not started", result, err, want)
 				}
 				if facts, ok := procexec.FactsOf(err); ok || facts != nil {
-					t.Errorf("unstarted error carries a run: %v, %v", facts, ok)
+					t.Errorf("error before start carries a run: %v, %v", facts, ok)
 				}
 			}()
 			select {
