@@ -9,6 +9,7 @@ import (
 type Stream int
 
 // The standard streams.
+// DHF-REQ: keel/requirement-165
 const (
 	Stdin Stream = iota
 	Stdout
@@ -44,6 +45,7 @@ const (
 )
 
 // Size is a terminal size in character cells.
+// DHF-REQ: keel/requirement-165
 type Size struct {
 	// Rows is the number of lines.
 	Rows int
@@ -53,11 +55,13 @@ type Size struct {
 
 // DefaultSize() is the size reported when neither the terminal nor the LINES
 // and COLUMNS variables supply one.
+// DHF-REQ: keel/requirement-165
 func DefaultSize() Size { return Size{Rows: 24, Cols: 80} }
 
 // Probe answers the detection questions for the standard streams. It is the
 // injection seam: [OSProbe] asks the operating system, a test supplies its
 // own answer.
+// DHF-REQ: keel/requirement-165
 type Probe interface {
 	// IsTerminal reports whether s is connected to a terminal.
 	IsTerminal(s Stream) bool
@@ -69,6 +73,7 @@ type Probe interface {
 // Config carries the inputs [New] resolves a [Capability] from. The zero
 // value describes stdin with automatic color, the process environment, and
 // the operating system's answer.
+// DHF-REQ: keel/requirement-165
 type Config struct {
 	// Stream is the stream the capability describes: the target of Color and
 	// Size.
@@ -90,6 +95,7 @@ type Config struct {
 // Capability is the resolved, read-only terminal capability of one stream.
 // Build it with [New]; it has no setters. Every field except size is fixed at
 // construction.
+// DHF-REQ: keel/requirement-165
 type Capability struct {
 	stream    Stream
 	terminal  bool
@@ -254,6 +260,7 @@ func withFd(f *os.File, fn func(fd uintptr)) bool {
 
 // OSProbe returns a [Probe] over the process's own os.Stdin, os.Stdout and
 // os.Stderr.
+// DHF-REQ: keel/requirement-165
 func OSProbe() Probe { return FileProbe(os.Stdin, os.Stdout, os.Stderr) }
 
 // FileProbe returns a [Probe] over the given files, each answered by its own

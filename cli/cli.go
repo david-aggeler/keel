@@ -67,6 +67,7 @@ const (
 // protocol, verbosity, and banner suppression before handing the remaining
 // words to a CommandSpec tree. It carries no help request: Start serves help
 // before a consumer receives a RuntimeConfig.
+// DHF-REQ: keel/requirement-166
 type RuntimeConfig struct {
 	// Mode is the selected console output mode.
 	Mode Mode
@@ -180,6 +181,7 @@ func ParseColorPolicy(value string) (term.ColorPolicy, error) {
 // tree. It keeps program-level usage, global flags, mode-topic additions, and
 // final guidance in one data structure so root help and command-topic help stay
 // in sync with dispatch.
+// DHF-REQ: keel/requirement-21, keel/requirement-101, keel/requirement-176
 type Config struct {
 	// Program is the executable name shown in generated usage. It is required on
 	// the root node: ValidateTree rejects a tree whose root leaves it empty, and
@@ -234,6 +236,7 @@ type Handler func(context.Context, []string) error
 // plus first-level Subcommands, while leaf nodes usually provide a Handler and
 // optional Flags. Dispatch, generated usage, and generated help all read this
 // same model so CLIs do not maintain separate command registries.
+// DHF-REQ: keel/requirement-21, keel/requirement-188
 type CommandSpec struct {
 	// Name is the command token used for tree navigation.
 	Name string
@@ -274,6 +277,7 @@ type CommandSpec struct {
 // stored without leading dashes, Placeholder is an optional placeholder, Default is
 // appended to the description when present, and Description is the operator-facing
 // explanation.
+// DHF-REQ: keel/requirement-21, keel/requirement-187, keel/requirement-189
 type FlagSpec struct {
 	// Name is the flag name without leading dashes.
 	Name string
@@ -327,6 +331,7 @@ type FlagSpec struct {
 //
 // ValidateTree enforces these rules, and rejects a condition that names an
 // undeclared flag or a flag the condition constrains.
+// DHF-REQ: keel/requirement-187, keel/requirement-189
 type FlagCondition struct {
 	// Flag is the condition flag name without leading dashes.
 	Flag string
@@ -337,8 +342,10 @@ type FlagCondition struct {
 }
 
 // FlagGroupKind names the presence rule a FlagGroup enforces over its members.
+// DHF-REQ: keel/requirement-188
 type FlagGroupKind string
 
+// DHF-REQ: keel/requirement-188
 const (
 	// FlagGroupExactlyOne requires exactly one member to be supplied.
 	FlagGroupExactlyOne FlagGroupKind = "exactly_one"
@@ -354,6 +361,7 @@ const (
 // fewer than two members, an undeclared or duplicate member, a Required
 // member, a RequiredWhen member of an exactly_one or at_most_one group, and a
 // When condition that breaks the FlagCondition rules or names a member.
+// DHF-REQ: keel/requirement-188
 type FlagGroup struct {
 	// Kind is the presence rule the group enforces.
 	Kind FlagGroupKind
@@ -389,6 +397,7 @@ type PositionalSpec struct {
 // UsageError reports invalid CLI usage. Consumers should present its diagnostic
 // to the operator and map it to exit code 2, keeping usage failures distinct
 // from runtime command failures.
+// DHF-REQ: keel/requirement-169
 type UsageError struct {
 	// Err is the underlying diagnostic presented to the user.
 	Err error

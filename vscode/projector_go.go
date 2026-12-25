@@ -3,6 +3,7 @@ package vscode
 import "path/filepath"
 
 // GoTestJSONEvent is one decoded line of `go test -json` output.
+// DHF-REQ: keel/requirement-23
 type GoTestJSONEvent struct {
 	Action     string  `json:"Action"`
 	Package    string  `json:"Package"`

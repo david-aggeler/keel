@@ -30,6 +30,7 @@ type desiredStateReportKey struct{}
 
 // Runtime carries the process-local sinks and workspace root used while a
 // canonical test-bridge command is executing.
+// DHF-REQ: keel/requirement-58
 type Runtime struct {
 	Root     string
 	Protocol io.Writer
@@ -141,9 +142,11 @@ type DesiredStateRow struct {
 }
 
 // DesiredStateProbe derives the live state for one desired-state row.
+// DHF-REQ: keel/requirement-75
 type DesiredStateProbe func(context.Context, DesiredStateProbeRequest) DesiredStateProbeResult
 
 // DesiredStateProbeRequest describes the row probe invocation.
+// DHF-REQ: keel/requirement-75, keel/requirement-129
 type DesiredStateProbeRequest struct {
 	RunID string
 	Root  string
@@ -192,6 +195,7 @@ type MetadataProvider interface {
 
 // Bridge-owned maintenance vocabulary. Consumers may reference these ids from
 // run handlers, but they do not author the discovery rows or capability arrays.
+// DHF-REQ: keel/requirement-87
 const (
 	MaintenanceGroupID        = "testbridge" + "::maintenance"
 	MaintenanceDetectLanesID  = MaintenanceGroupID + "::detect-lanes"
@@ -344,6 +348,7 @@ type LaneFile struct {
 }
 
 // LaneEntry is one persisted lane row in a bridge-written lane file.
+// DHF-REQ: keel/requirement-51
 type LaneEntry struct {
 	ID                string              `json:"id"`
 	Label             string              `json:"label"`
@@ -2286,6 +2291,7 @@ func runtimeNow(rt Runtime) time.Time {
 // critical section instead of being refused (requirement-96). The on-disk lock
 // stays the single source of truth — the env var is only the capability handed
 // down the process tree, never authoritative on its own.
+// DHF-REQ: keel/requirement-96
 const RunLockTokenEnv = "KEEL_TESTBRIDGE_RUN_LOCK_TOKEN"
 
 // DHF-REQ: keel/requirement-58, keel/requirement-67, keel/requirement-96, keel/requirement-102
@@ -2462,6 +2468,7 @@ func processAlive(pid int) bool {
 }
 
 // RunLockPath returns the package-owned cross-run lock path.
+// DHF-REQ: keel/requirement-47
 func RunLockPath(root string) string {
 	return filepath.Join(root, ".devtools", "vscode-runs", "run.lock")
 }
@@ -2499,6 +2506,7 @@ func boolPtr(v bool) *bool { return &v }
 
 // RunError reports a non-zero run result while preserving CLI-level error
 // handling for callers.
+// DHF-REQ: keel/requirement-33
 type RunError struct {
 	code int
 	Err  error

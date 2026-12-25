@@ -17,6 +17,7 @@ var playwrightProgressLinePattern = regexp.MustCompile(`\[[0-9]+/[0-9]+\]\s+\[([
 var playwrightListResultLinePattern = regexp.MustCompile(`^([✓✘×-])\s+[0-9]+\s+\[([^\]]+)\]\s+›\s+(.+\.(?:spec|test)\.tsx?):[0-9]+:[0-9]+\s+›\s+(.+)\s+\(([^)]+)\)$`)
 
 // PlaywrightJSONReport is the top-level shape of `playwright test --reporter=json`.
+// DHF-REQ: keel/requirement-23
 type PlaywrightJSONReport struct {
 	Stats  PlaywrightStats   `json:"stats"`
 	Suites []PlaywrightSuite `json:"suites"`
@@ -24,6 +25,7 @@ type PlaywrightJSONReport struct {
 }
 
 // PlaywrightStats is the run-level tally in a Playwright report.
+// DHF-REQ: keel/requirement-23
 type PlaywrightStats struct {
 	Expected   int `json:"expected"`
 	Skipped    int `json:"skipped"`
@@ -32,6 +34,7 @@ type PlaywrightStats struct {
 }
 
 // PlaywrightSuite is a (possibly nested) suite node in a Playwright report.
+// DHF-REQ: keel/requirement-23
 type PlaywrightSuite struct {
 	Title  string            `json:"title"`
 	File   string            `json:"file"`
@@ -40,12 +43,14 @@ type PlaywrightSuite struct {
 }
 
 // PlaywrightSpec is a single spec (test title) within a suite.
+// DHF-REQ: keel/requirement-23
 type PlaywrightSpec struct {
 	Title string           `json:"title"`
 	Tests []PlaywrightTest `json:"tests"`
 }
 
 // PlaywrightTest is a per-project execution of a spec.
+// DHF-REQ: keel/requirement-23
 type PlaywrightTest struct {
 	ProjectName string             `json:"projectName"`
 	Status      string             `json:"status"`
@@ -53,6 +58,7 @@ type PlaywrightTest struct {
 }
 
 // PlaywrightResult is a single attempt's result for a test.
+// DHF-REQ: keel/requirement-23
 type PlaywrightResult struct {
 	Status      string                  `json:"status"`
 	Duration    int64                   `json:"duration"`
@@ -64,12 +70,14 @@ type PlaywrightResult struct {
 }
 
 // PlaywrightError is a Playwright error with an optional source location.
+// DHF-REQ: keel/requirement-23
 type PlaywrightError struct {
 	Message  string              `json:"message"`
 	Location *PlaywrightLocation `json:"location"`
 }
 
 // PlaywrightLocation is a source position reported by Playwright.
+// DHF-REQ: keel/requirement-23
 type PlaywrightLocation struct {
 	File   string `json:"file"`
 	Line   int    `json:"line"`
@@ -77,6 +85,7 @@ type PlaywrightLocation struct {
 }
 
 // PlaywrightAttachment is a run byproduct (trace, screenshot, video, report).
+// DHF-REQ: keel/requirement-23
 type PlaywrightAttachment struct {
 	Name        string `json:"name"`
 	ContentType string `json:"contentType"`
@@ -84,6 +93,7 @@ type PlaywrightAttachment struct {
 }
 
 // PlaywrightOutputEntry is one captured stdout/stderr chunk.
+// DHF-REQ: keel/requirement-23
 type PlaywrightOutputEntry struct {
 	Text string `json:"text"`
 }
@@ -91,6 +101,7 @@ type PlaywrightOutputEntry struct {
 // PlaywrightProgressObserver watches a Playwright child process's live `list`
 // reporter output and emits test_started plus live leaf results, de-duplicating
 // against the final JSON-report projection.
+// DHF-REQ: keel/requirement-23
 type PlaywrightProgressObserver struct {
 	project string
 	write   RunEventSink

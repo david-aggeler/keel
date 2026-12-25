@@ -11,6 +11,7 @@ import (
 // wrapper can map an [*Error] straight onto a process exit status.
 type ErrorCode int
 
+// DHF-REQ: keel/requirement-114
 const (
 	// CodeGit is an underlying git invocation that failed for a reason this
 	// package does not model more precisely.
@@ -61,6 +62,7 @@ func (c ErrorCode) String() string {
 }
 
 // ExitCodeSpec describes one public worktree exit-code taxonomy row.
+// DHF-REQ: keel/requirement-114
 type ExitCodeSpec struct {
 	// Code is the numeric process status returned for this failure class.
 	Code ErrorCode
@@ -86,6 +88,7 @@ func ExitCodeTaxonomy() []ExitCodeSpec {
 
 // Error is every failure this package returns. Callers branch on Code (or map
 // it onto an exit status); Blockers is populated only for [CodeBlocked].
+// DHF-REQ: keel/requirement-113, keel/requirement-114
 type Error struct {
 	// Op is the operation that failed, e.g. "up" or "down".
 	Op string

@@ -46,6 +46,7 @@ type RequestedItem struct {
 }
 
 // RunLocation is a source position reported alongside a run event.
+// DHF-REQ: keel/requirement-23
 type RunLocation struct {
 	URI    string `json:"uri"`
 	Line   int    `json:"line"`
@@ -111,6 +112,7 @@ type ReconcileResult struct {
 }
 
 // TestItem is one node in the discovered VS Code test tree.
+// DHF-REQ: keel/requirement-23, keel/requirement-138
 type TestItem struct {
 	ID                string       `json:"id"`
 	ParentID          string       `json:"parent_id,omitempty"`

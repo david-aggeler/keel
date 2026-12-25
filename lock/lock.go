@@ -18,14 +18,17 @@ import (
 
 // Mode controls whether an acquisition excludes every other holder or may
 // coexist with other shared holders.
+// DHF-REQ: keel/requirement-180
 type Mode uint8
 
+// DHF-REQ: keel/requirement-180
 const (
 	ModeExclusive Mode = iota + 1
 	ModeShared
 )
 
 // Holder is diagnostic information published beside a held lock.
+// DHF-REQ: keel/requirement-180
 type Holder struct {
 	PID   int    `json:"pid,omitempty"`
 	Label string `json:"label,omitempty"`
@@ -33,6 +36,7 @@ type Holder struct {
 }
 
 // Options configures lock storage, waiting, diagnostics, and token re-entry.
+// DHF-REQ: keel/requirement-180
 type Options struct {
 	Dir string
 	// MaxWait bounds how long Acquire waits for a held lock. Every call makes
@@ -47,6 +51,7 @@ type Options struct {
 }
 
 // Request is one member of an ordered lock set.
+// DHF-REQ: keel/requirement-180
 type Request struct {
 	Name string
 	Mode Mode
@@ -54,6 +59,7 @@ type Request struct {
 
 // WaitTimeoutError reports that Lock remained unavailable for the configured
 // maximum wait. Holder is best-effort diagnostic data and may be empty.
+// DHF-REQ: keel/requirement-180
 type WaitTimeoutError struct {
 	Name   string
 	Holder Holder
@@ -66,6 +72,7 @@ func (e *WaitTimeoutError) Error() string {
 
 // Handle represents an acquired lock. Release closes an owning handle's file
 // descriptor. A token-reentered handle is non-owning, so Release is a no-op.
+// DHF-REQ: keel/requirement-180
 type Handle struct {
 	name     string
 	runID    string
@@ -109,6 +116,7 @@ func Acquire(ctx context.Context, options Options, name string, mode Mode) (*Han
 
 // AcquireSet obtains requests in caller order. If any acquisition fails, every
 // handle already acquired by this call is released before the error returns.
+// DHF-REQ: keel/requirement-180
 func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Handle, error) {
 	names := make(map[string]struct{}, len(requests))
 	for _, request := range requests {
@@ -140,6 +148,7 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 
 // FormatToken renders owning handles for use as the value of Options.TokenEnv
 // in a child process. Handles without a run ID are omitted.
+// DHF-REQ: keel/requirement-180
 func FormatToken(handles ...*Handle) string {
 	handleStateMu.Lock()
 	defer handleStateMu.Unlock()

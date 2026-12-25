@@ -12,6 +12,7 @@ import (
 
 // LevelPolicy configures retention for one slog level bucket. Both MaxEntries and
 // MaxAge must be positive for that level to be retained.
+// DHF-REQ: keel/requirement-56
 type LevelPolicy struct {
 	// MaxEntries is the maximum number of entries retained for this level.
 	MaxEntries int
@@ -21,6 +22,7 @@ type LevelPolicy struct {
 
 // Policy configures retention independently for each canonical slog level.
 // Levels with a zero policy are not retained.
+// DHF-REQ: keel/requirement-56
 type Policy struct {
 	// Debug configures retention for debug records.
 	Debug LevelPolicy
@@ -33,6 +35,7 @@ type Policy struct {
 }
 
 // Entry is one retained log record returned by Snapshot.
+// DHF-REQ: keel/requirement-56
 type Entry struct {
 	// Time is the record timestamp.
 	Time time.Time
@@ -60,6 +63,7 @@ type state struct {
 
 // Handler is an slog.Handler that stores a bounded recent tail for configured
 // levels. It is intended for use via github.com/david-aggeler/keel/log.Config.Handlers.
+// DHF-REQ: keel/requirement-56
 type Handler struct {
 	state  *state
 	attrs  []slog.Attr

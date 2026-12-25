@@ -6,6 +6,7 @@ import (
 )
 
 // VitestJSONReport is the top-level shape of `vitest run --reporter=json`.
+// DHF-REQ: keel/requirement-23
 type VitestJSONReport struct {
 	Success         bool               `json:"success"`
 	NumTotalTests   int                `json:"numTotalTests"`
@@ -16,6 +17,7 @@ type VitestJSONReport struct {
 }
 
 // VitestTestResult is a single test file's result within a vitest report.
+// DHF-REQ: keel/requirement-23
 type VitestTestResult struct {
 	Status           string                  `json:"status"`
 	Message          string                  `json:"message"`
@@ -24,6 +26,7 @@ type VitestTestResult struct {
 }
 
 // VitestAssertionResult is a single assertion (leaf test) within a vitest file.
+// DHF-REQ: keel/requirement-23
 type VitestAssertionResult struct {
 	FullName        string   `json:"fullName"`
 	AncestorTitles  []string `json:"ancestorTitles"`
@@ -96,6 +99,7 @@ func EmitVitestReportDetails(repo string, report VitestJSONReport, write RunEven
 }
 
 // VitestFileDurationMS sums the assertion durations in a vitest file result.
+// DHF-REQ: keel/requirement-23
 func VitestFileDurationMS(result VitestTestResult) int64 {
 	var total int64
 	for _, assertion := range result.AssertionResults {
@@ -106,6 +110,7 @@ func VitestFileDurationMS(result VitestTestResult) int64 {
 
 // VitestDurationMS sums every assertion duration in a vitest report,
 // falling back to wall-clock elapsed when the report carries no durations.
+// DHF-REQ: keel/requirement-23
 func VitestDurationMS(report VitestJSONReport, start time.Time) int64 {
 	var total float64
 	for _, result := range report.TestResults {
@@ -121,6 +126,7 @@ func VitestDurationMS(report VitestJSONReport, start time.Time) int64 {
 
 // VitestFailureMessage extracts the most specific failure message from a vitest
 // report.
+// DHF-REQ: keel/requirement-23
 func VitestFailureMessage(report VitestJSONReport) string {
 	for _, result := range report.TestResults {
 		for _, assertion := range result.AssertionResults {

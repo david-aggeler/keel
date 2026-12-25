@@ -171,7 +171,7 @@ func ciStepsFrom(in gateInputs) []step {
 		cspellStep = step{name: "cspell", fn: func(context.Context, *slog.Logger, string) error { return nil }}
 	}
 	lintStep := step{name: "lint", fn: func(_ context.Context, _ *slog.Logger, dir string) error {
-		return runLint(dir, lintFiles)
+		return runLintStage(dir, lintFiles)
 	}}
 	if lintListErr != nil {
 		lintStep = step{name: "lint", fn: func(context.Context, *slog.Logger, string) error { return lintListErr }}

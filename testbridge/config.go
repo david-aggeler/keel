@@ -12,6 +12,7 @@ import (
 
 // ConfigResult reports whether config init or upgrade changed the workspace
 // file.
+// DHF-REQ: keel/requirement-168
 type ConfigResult struct {
 	Path        string
 	Changed     bool

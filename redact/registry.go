@@ -13,6 +13,7 @@ import (
 )
 
 // SkippedSecret describes a rejected registration without retaining its value.
+// DHF-REQ: keel/requirement-208
 type SkippedSecret struct {
 	Label  string
 	Reason string

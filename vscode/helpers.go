@@ -195,6 +195,7 @@ func ParseVitestItemID(id string) (string, bool) {
 
 // PlaywrightSelection is the parsed shape of a Playwright test item id selected
 // in VS Code.
+// DHF-REQ: keel/requirement-23
 type PlaywrightSelection struct {
 	Project string
 	File    string

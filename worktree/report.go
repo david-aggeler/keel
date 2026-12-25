@@ -5,8 +5,10 @@ package worktree
 // commit, a stash, a push, or a deliberate force; a bad registration wants a
 // prune or an unlock; content that cannot be unlinked wants privilege, which no
 // force in this package can supply.
+// DHF-REQ: keel/requirement-113
 type BlockerKind string
 
+// DHF-REQ: keel/requirement-113
 const (
 	// BlockerUncommittedChange is a tracked file with changes that exist only
 	// in this checkout. Remedy: commit or stash.
@@ -58,6 +60,7 @@ type Blocker struct {
 // BlockerReport accumulates every blocking item found in one inspection. It
 // accumulates rather than stopping at the first, because a caller fixing one
 // item should not have to re-run to discover the next.
+// DHF-REQ: keel/requirement-113
 type BlockerReport struct {
 	// Blockers are the items found, in inspection order.
 	Blockers []Blocker

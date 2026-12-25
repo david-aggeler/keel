@@ -22,6 +22,7 @@ import (
 const instrumentationName = "github.com/david-aggeler/keel/log/otel"
 
 // Config controls the optional OTLP log exporter handler.
+// DHF-REQ: keel/requirement-22
 type Config struct {
 	// Endpoint is the OTLP HTTP base endpoint. Empty uses the OTel environment
 	// defaults.

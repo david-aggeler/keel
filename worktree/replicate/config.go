@@ -10,8 +10,10 @@ import (
 )
 
 // Preset names a built-in replication pattern set.
+// DHF-REQ: keel/requirement-157
 type Preset string
 
+// DHF-REQ: keel/requirement-157
 const (
 	// PresetClaude expands to the local configuration used by Claude sessions.
 	PresetClaude Preset = "claude"
@@ -20,6 +22,7 @@ const (
 )
 
 // Config is the yaml-tagged shape of the keel.worktree.replicate subtree.
+// DHF-REQ: keel/requirement-157
 type Config struct {
 	// Presets lists built-in pattern groups to expand.
 	Presets []Preset `yaml:"presets"`
@@ -29,6 +32,7 @@ type Config struct {
 }
 
 // Entry declares one custom replication pattern from configuration.
+// DHF-REQ: keel/requirement-157
 type Entry struct {
 	// Pattern is a repo-root-relative worktree replication pattern.
 	Pattern string `yaml:"pattern"`

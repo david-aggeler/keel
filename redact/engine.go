@@ -17,6 +17,7 @@ import (
 // Trigger is a literal of at least three bytes, matched without ASCII case.
 // Every input matched by Pattern must contain Trigger. The marker is
 // [REDACTED:<ID>]. Build validates all fields.
+// DHF-REQ: keel/requirement-206
 type Rule struct {
 	ID      string
 	Pattern string
@@ -25,6 +26,7 @@ type Rule struct {
 
 // Builder collects consumer rules in addition to the defaults. Its zero value
 // is ready for use. Builders are not safe for concurrent modification.
+// DHF-REQ: keel/requirement-206, keel/requirement-209, keel/requirement-213
 type Builder struct{ storage func() *builderState }
 type builderState struct {
 	counts       *counterFamily
@@ -43,6 +45,7 @@ func (b *Builder) state() *builderState {
 }
 
 // NewBuilder starts a builder containing the default rules.
+// DHF-REQ: keel/requirement-206
 func NewBuilder() *Builder { return &Builder{} }
 
 // AddRule collects a rule. Validation is deferred until Build.
