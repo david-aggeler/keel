@@ -1,7 +1,7 @@
-// Package wirelit plants every wire-field string-literal form that
+// Package fixture plants every wire-field string-literal form that
 // TestNoWireFieldAssignedFromStringLiteral must report. Each reported line
 // carries a trailing want marker; unmarked lines must not be reported.
-package wirelit
+package fixture
 
 import (
 	"github.com/david-aggeler/keel/exec"

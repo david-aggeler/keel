@@ -76,7 +76,7 @@ func TestWireVocabularyListMatchesVocabularyFile(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-33, keel/ac-1079
 func TestWireLiteralCheckerReportsPlantedForms(t *testing.T) {
-	dir := filepath.Join("testdata", "wirelit")
+	dir := filepath.Join("testdata", "wire_literal")
 	fset := token.NewFileSet()
 	imp := importer.ForCompiler(fset, "source", nil)
 	got := map[int]bool{}
