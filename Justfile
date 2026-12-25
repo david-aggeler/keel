@@ -43,6 +43,10 @@ build-local:
     go build -ldflags "{{build-ldflags}}" -o bin/keel-dev ./cmd/keel-dev
     mkdir -p "$HOME/.local/bin"
     target="$HOME/.local/bin/keel-dev"
+    if [ -d "$target" ]; then
+        printf 'Cannot install over directory: %s\n' "$target" >&2
+        exit 1
+    fi
     temporary=$(mktemp "$HOME/.local/bin/.keel-dev.XXXXXX")
     trap 'rm -f "$temporary"' EXIT
     cp bin/keel-dev "$temporary"
