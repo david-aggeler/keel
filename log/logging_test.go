@@ -1023,7 +1023,7 @@ func TestLoggerDailySinkPathAccessorsReturnOpenedPaths(t *testing.T) {
 		t.Fatalf("TextLogPath = %q, want opened daily text path %q", got, want)
 	}
 	if got, want := logger.RunLogPath(), jsonLogPath(jsonlDir, "svc"); got != want {
-		t.Fatalf("JSONLLogPath = %q, want opened daily JSONL path %q", got, want)
+		t.Fatalf("RunLogPath = %q, want opened daily JSONL path %q", got, want)
 	}
 
 	noFiles := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone})
@@ -1031,7 +1031,7 @@ func TestLoggerDailySinkPathAccessorsReturnOpenedPaths(t *testing.T) {
 		t.Fatalf("TextLogPath without TextDir = %q, want empty", got)
 	}
 	if got := noFiles.RunLogPath(); got != "" {
-		t.Fatalf("JSONLLogPath without JSONLDir = %q, want empty", got)
+		t.Fatalf("RunLogPath without JSONLDir = %q, want empty", got)
 	}
 }
 

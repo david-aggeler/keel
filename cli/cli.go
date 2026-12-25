@@ -192,7 +192,7 @@ type Config struct {
 	Version string
 	// RootSummary is the opening paragraph in root help.
 	RootSummary string
-	// Usage is the root usage line, without the leading "usage:" prefix, that
+	// ErrorUsage is the root usage line, without the leading "usage:" prefix, that
 	// Dispatch quotes in its usage errors. Root help does not render it: the
 	// root help synopsis is generated from GlobalFlagSpecs and GlobalFlags.
 	ErrorUsage string
@@ -2522,7 +2522,7 @@ func subcommandAlternates(commands []*CommandSpec) string {
 	return strings.Join(names, "|")
 }
 
-// SimpleSpecs builds sorted leaf command specs from descriptions, using prefix
+// simpleSpecs builds sorted leaf command specs from descriptions, using prefix
 // plus each map key as the UsageSuffix text. It is a convenience for static topic lists
 // whose commands only need generated help.
 func simpleSpecs(prefix string, descriptions map[string]string) []*CommandSpec {

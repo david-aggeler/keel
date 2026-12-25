@@ -24,7 +24,7 @@
 // Both streams log at one level: keel/log's Config.ChildOutputLevel, else
 // Debug. The stream is a "stream" attribute, never a severity — which stream a
 // child writes to is its transport choice. The exit status is the only source
-// of a child's severity: a non-zero exit replays the last [FailureTailLines]
+// of a child's severity: a non-zero exit replays the last [DefaultFailureTailLines]
 // lines at Error and ends at Error, so a failure reads in full at the default
 // console floor. [Request.Classify] is the per-process-type adapter for a child
 // whose format the caller knows: it can override a line's level and report the

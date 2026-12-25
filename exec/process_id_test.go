@@ -166,7 +166,7 @@ type recordedCall struct {
 	attrs map[string]any
 }
 
-// levelRecorder is a processLogger with a leveled Log method. Its Debug and
+// levelRecorder is a [Logger] with a leveled Log method. Its Debug and
 // Error methods fail the test: keel/exec must route every leveled record
 // through Log when the logger has it. Info and InfoContext carry the fixed-Info
 // lifecycle records and are recorded at Info.

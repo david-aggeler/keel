@@ -97,7 +97,7 @@ func TestRun_LiveSmoke(t *testing.T) {
 		t.Error("result text is empty; want the model's reply")
 	}
 	if res.Turns < 1 {
-		t.Errorf("NumTurns = %d; want >= 1", res.Turns)
+		t.Errorf("Turns = %d; want >= 1", res.Turns)
 	}
 	if res.Usage.TotalInput() == 0 {
 		t.Error("token usage is zero; result event not parsed from real claude")

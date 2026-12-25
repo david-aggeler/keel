@@ -151,11 +151,11 @@ func TestProfilesResolveToAmendableConfigForNew(t *testing.T) {
 
 	cli := logging.CLIProfile("tool")
 	if cli.ConsoleWriter != os.Stderr || cli.ConsoleWarnWriter != nil {
-		t.Fatalf("CLI profile Writer=%v WarnWriter=%v, want stderr and no split", cli.ConsoleWriter, cli.ConsoleWarnWriter)
+		t.Fatalf("CLI profile ConsoleWriter=%v ConsoleWarnWriter=%v, want stderr and no split", cli.ConsoleWriter, cli.ConsoleWarnWriter)
 	}
 	svc := logging.ServiceProfile("daemon")
 	if svc.ConsoleWriter != os.Stdout || svc.ConsoleWarnWriter != os.Stderr {
-		t.Fatalf("service profile Writer=%v WarnWriter=%v, want stdout and stderr", svc.ConsoleWriter, svc.ConsoleWarnWriter)
+		t.Fatalf("service profile ConsoleWriter=%v ConsoleWarnWriter=%v, want stdout and stderr", svc.ConsoleWriter, svc.ConsoleWarnWriter)
 	}
 }
 

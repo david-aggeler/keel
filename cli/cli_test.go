@@ -536,7 +536,7 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 
 	specs := simpleSpecs("tool group", map[string]string{"b": "Bee.", "a": "Aye."})
 	if len(specs) != 2 || specs[0].Name != "a" || specs[1].UsageSuffix != "tool group b" {
-		t.Fatalf("SimpleSpecs = %#v", specs)
+		t.Fatalf("simpleSpecs = %#v", specs)
 	}
 }
 

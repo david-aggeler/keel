@@ -386,7 +386,7 @@ type RunEventSink func(RunEvent)
 // in a later sub-unit. A consumer dev tool supplies a concrete implementation;
 // the engine holds only this interface so it imports nothing consumer-specific.
 type WorkspaceProfile interface {
-	// Repo is the absolute path to the consumer's repository root.
+	// RepoRoot is the absolute path to the consumer's repository root.
 	RepoRoot() string
 	// ModulePath returns the Go module path for the workspace, or "" when
 	// it cannot be determined.

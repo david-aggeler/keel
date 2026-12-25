@@ -388,7 +388,7 @@ type RunRequest struct {
 	Root  string
 }
 
-// CommandSpec returns a dispatch root for the canonical protocol token:
+// NewCommandSpec returns a dispatch root for the canonical protocol token:
 // test-bridge discover|desired-state|run and config-init|config-upgrade.
 //
 // DHF-REQ: keel/requirement-58, keel/requirement-60, keel/requirement-107
