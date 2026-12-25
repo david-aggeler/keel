@@ -67,7 +67,7 @@ func runTestWithCoverage(ctx context.Context, logger *slog.Logger, dir string) e
 // packages through trackedGoPackages.
 //
 // DHF-REQ: keel/requirement-39, keel/requirement-85 (keel/ac-666)
-func runVSCodeTestCoverage(ctx context.Context, logger *slog.Logger, root, runID string, maxOutputBytes int, writer vscode.RunEventWriter) error {
+func runVSCodeTestCoverage(ctx context.Context, logger *slog.Logger, root, runID string, maxOutputBytes int, writer vscode.RunEventSink) error {
 	coverRoot := filepath.Join(root, ".logs", "vscode-cover")
 	if err := os.MkdirAll(coverRoot, 0o755); err != nil {
 		return err
@@ -101,9 +101,9 @@ func runVSCodeTestCoverage(ctx context.Context, logger *slog.Logger, root, runID
 
 	message := fmt.Sprintf("total statement coverage %.1f%%", total)
 	logger.Info("total statement coverage", "percent", total, "floor", coverageFloorPercent)
-	writer(vscode.RunEvent{Event: "output", TestID: vscodeLaneTestCoverage, Message: message})
+	writer(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: vscodeLaneTestCoverage, Message: message})
 	writer(vscode.RunEvent{
-		Event:  "artifact",
+		Event:  vscode.RunEventKindArtifact,
 		TestID: vscodeLaneTestCoverage,
 		Artifact: &vscode.RunArtifact{
 			Name: "coverage profile",
@@ -135,14 +135,14 @@ func parseCoverageTotal(funcOutput string) (float64, error) {
 	return 0, fmt.Errorf("no total: line in cover -func output")
 }
 
-func emitVSCodeCoveragePackages(goTestOutput string, writer vscode.RunEventWriter) {
+func emitVSCodeCoveragePackages(goTestOutput string, writer vscode.RunEventSink) {
 	for _, line := range strings.Split(goTestOutput, "\n") {
 		pkg, duration, ok := parseGoTestPackageLine(line)
 		if !ok {
 			continue
 		}
 		writer(vscode.RunEvent{
-			Event:      "passed",
+			Event:      vscode.RunEventKindPassed,
 			TestID:     "go::package::" + pkg,
 			DurationMS: duration,
 		})

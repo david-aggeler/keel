@@ -38,16 +38,16 @@ func TestEventStamperValidEventAndInvalidValues(t *testing.T) {
 // DHF-TEST: keel/requirement-23
 func TestGoSelectionFiltersAndResultIDs(t *testing.T) {
 	fileSelection := GoSelection{Kind: "file", Pkg: "pkg", TestNames: []string{"TestA", "TestB"}}
-	if !OutputBelongsToGoSelection(fileSelection, GoTestJSONEvent{Test: "TestA"}) {
+	if !GoOutputBelongsToSelection(fileSelection, GoTestJSONEvent{Test: "TestA"}) {
 		t.Fatal("file selection should include selected test output")
 	}
-	if OutputBelongsToGoSelection(fileSelection, GoTestJSONEvent{Test: "TestC"}) {
+	if GoOutputBelongsToSelection(fileSelection, GoTestJSONEvent{Test: "TestC"}) {
 		t.Fatal("file selection should exclude unselected test output")
 	}
-	if !GoJSONResultBelongsToSelection(fileSelection, GoTestJSONEvent{Test: "TestB"}) {
+	if !GoResultBelongsToSelection(fileSelection, GoTestJSONEvent{Test: "TestB"}) {
 		t.Fatal("file selection should include selected test result")
 	}
-	if !GoJSONResultBelongsToSelection(GoSelection{Kind: "root"}, GoTestJSONEvent{Test: "TestA"}) {
+	if !GoResultBelongsToSelection(GoSelection{Kind: "root"}, GoTestJSONEvent{Test: "TestA"}) {
 		t.Fatal("root selection should own leaf test results so they settle per id (requirement-71)")
 	}
 
@@ -62,17 +62,17 @@ func TestSharedProjectorHelpersCoverFallbacks(t *testing.T) {
 	if StatusEventName("pending") != "skipped" || StatusEventName("weird") != "errored" {
 		t.Fatal("status fallback mapping drifted")
 	}
-	if MergedStatusEvent("skipped", "passed") != "passed" || MergedStatusEvent("passed", "skipped") != "passed" || MergedStatusEvent("errored", "failed") != "failed" {
+	if MergeStatusEvent("skipped", "passed") != "passed" || MergeStatusEvent("passed", "skipped") != "passed" || MergeStatusEvent("errored", "failed") != "failed" {
 		t.Fatal("merged status severity drifted")
 	}
-	if FloatDurationMillis(0) != 0 || FloatDurationMillis(1.2) != 2 {
+	if floatDurationMillis(0) != 0 || floatDurationMillis(1.2) != 2 {
 		t.Fatal("duration rounding drifted")
 	}
 	if IsTerminalRunEvent("output") || !IsTerminalRunEvent("errored") {
 		t.Fatal("terminal event classification drifted")
 	}
-	if !StringInSlice([]string{"a", "b"}, "b") || StringInSlice([]string{"a"}, "b") {
-		t.Fatal("StringInSlice result drifted")
+	if !stringInSlice([]string{"a", "b"}, "b") || stringInSlice([]string{"a"}, "b") {
+		t.Fatal("stringInSlice result drifted")
 	}
 	if StableTitleSlug("!!!") != "unnamed" {
 		t.Fatal("empty title slug fallback drifted")

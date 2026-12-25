@@ -74,7 +74,7 @@ exit 0`)
 		}
 	}
 
-	if err := runVSCodeFileLane(context.Background(), discardLogger(), root, "keel::lane::two", "run-1", procexec.DefaultMaxOutputBytes, writer); err != nil {
+	if err := runVSCodeFileLane(context.Background(), discardLogger(), root, "keel::lane::two", "run-1", procexec.DefaultCaptureBytes, writer); err != nil {
 		t.Fatalf("lane run: %v\ncalls:\n%s", err, calls(t, callsFile))
 	}
 	if _, err := os.Stat(expiry); err == nil {
@@ -120,7 +120,7 @@ exit 0`)
 	}
 
 	selection := vscode.GoSelection{Kind: "package", Pkg: "log"}
-	if err := runVSCodeGoSelection(context.Background(), discardLogger(), root, "go::pkg::log", selection, procexec.DefaultMaxOutputBytes, writer); err != nil {
+	if err := runVSCodeGoSelection(context.Background(), discardLogger(), root, "go::pkg::log", selection, procexec.DefaultCaptureBytes, writer); err != nil {
 		t.Fatalf("go selection run: %v\ncalls:\n%s", err, calls(t, callsFile))
 	}
 	if _, err := os.Stat(expiry); err == nil {
@@ -150,9 +150,9 @@ exit 0`)
 
 	var got []string
 	writer := func(event vscode.RunEvent) {
-		got = append(got, event.Event+" "+event.TestID)
+		got = append(got, string(event.Event)+" "+event.TestID)
 	}
-	if err := runVSCodeFileLane(context.Background(), discardLogger(), root, "keel::lane::log-only", "run-1", procexec.DefaultMaxOutputBytes, writer); err != nil {
+	if err := runVSCodeFileLane(context.Background(), discardLogger(), root, "keel::lane::log-only", "run-1", procexec.DefaultCaptureBytes, writer); err != nil {
 		t.Fatalf("lane run: %v\ncalls:\n%s", err, calls(t, callsFile))
 	}
 	want := []string{
@@ -245,7 +245,7 @@ exit 0`)
 	}
 
 	files := []string{"src/test/sample.test.ts"}
-	if err := runVSIXFileSelection(context.Background(), discardLogger(), root, files, procexec.DefaultMaxOutputBytes, writer); err != nil {
+	if err := runVSIXFileSelection(context.Background(), discardLogger(), root, files, procexec.DefaultCaptureBytes, writer); err != nil {
 		t.Fatalf("vsix file selection: %v\ncalls:\n%s", err, calls(t, callsFile))
 	}
 	if _, err := os.Stat(expiry); err == nil {

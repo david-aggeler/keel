@@ -436,7 +436,7 @@ func TestVSCodeSourceHasNoLegacyAliasLayer(t *testing.T) {
 		"func handleVSCodeLanesList(",
 		"func handleVSCodeLanesDetect(",
 		"func parseVSCodeLanesDetectArgs(",
-		`Use: "vscode `,
+		`UsageSuffix: "vscode `,
 		`"vscode", "tests"`,
 		`"vscode", "lanes"`,
 	} {
@@ -683,7 +683,7 @@ func TestVSCodeDiscoveryEmitsStructuredOrderedTree(t *testing.T) {
 		if strings.Contains(item.ID, "a.") || strings.Contains(item.ID, "b.") || strings.Contains(item.ID, "c.") || strings.Contains(item.ID, "d.") {
 			t.Fatalf("item id encodes ordinal %q for label %q", item.ID, item.Label)
 		}
-		assertDiscoveryKindAllowedBySchema(t, item.Kind)
+		assertDiscoveryKindAllowedBySchema(t, string(item.Kind))
 	}
 
 	wantTop := map[string]string{
@@ -1801,7 +1801,7 @@ func TestVSCodeLaneEdgeCases(t *testing.T) {
 	}
 
 	t.Setenv("PATH", t.TempDir())
-	if err := runVSIXFileSelection(context.Background(), discardLogger(), root, []string{"src/test/suite/x.test.ts"}, procexec.DefaultMaxOutputBytes, nil); err == nil || !strings.Contains(err.Error(), "pnpm") {
+	if err := runVSIXFileSelection(context.Background(), discardLogger(), root, []string{"src/test/suite/x.test.ts"}, procexec.DefaultCaptureBytes, nil); err == nil || !strings.Contains(err.Error(), "pnpm") {
 		t.Fatalf("missing pnpm err = %v", err)
 	}
 }
@@ -3023,7 +3023,7 @@ func terminalEventFor(events []vscode.RunEvent, id string) string {
 		switch event.Event {
 		case "passed", "failed", "skipped", "errored":
 			if event.TestID == id {
-				got = event.Event
+				got = string(event.Event)
 			}
 		}
 	}
@@ -3420,7 +3420,7 @@ func commandLeafUses(spec *cli.CommandSpec) []string {
 	var walk func(*cli.CommandSpec)
 	walk = func(node *cli.CommandSpec) {
 		if len(node.Subcommands) == 0 {
-			out = append(out, node.Use)
+			out = append(out, node.UsageSuffix)
 			return
 		}
 		for _, child := range node.Subcommands {
@@ -3469,7 +3469,7 @@ func assertDiscoveryKindAllowedBySchema(t *testing.T, kind string) {
 
 func runEventsContain(events []vscode.RunEvent, event, id string) bool {
 	for _, got := range events {
-		if got.Event == event && got.TestID == id {
+		if string(got.Event) == event && got.TestID == id {
 			return true
 		}
 	}
@@ -3479,7 +3479,7 @@ func runEventsContain(events []vscode.RunEvent, event, id string) bool {
 func runEventCount(events []vscode.RunEvent, event, id string) int {
 	count := 0
 	for _, got := range events {
-		if got.Event == event && got.TestID == id {
+		if string(got.Event) == event && got.TestID == id {
 			count++
 		}
 	}
@@ -3488,7 +3488,7 @@ func runEventCount(events []vscode.RunEvent, event, id string) int {
 
 func runEventFor(events []vscode.RunEvent, event, id string) vscode.RunEvent {
 	for _, got := range events {
-		if got.Event == event && got.TestID == id {
+		if string(got.Event) == event && got.TestID == id {
 			return got
 		}
 	}
@@ -3509,7 +3509,7 @@ func stringSlicesEqual(got, want []string) bool {
 
 func eventIndex(events []vscode.RunEvent, eventName string) int {
 	for i, event := range events {
-		if event.Event == eventName {
+		if string(event.Event) == eventName {
 			return i
 		}
 	}
@@ -3694,14 +3694,14 @@ func TestVSCodeArgumentAndProfileEdges(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	profile := newKeelWorkspaceProfile(root)
-	if profile.Repo() == "" || profile.ModulePath() != modulePath || profile.LogDir() == "" || profile.MaxOutputBytes() == 0 {
+	if profile.RepoRoot() == "" || profile.ModulePath() != modulePath || profile.LogDir() == "" || profile.MaxOutputBytes() == 0 {
 		t.Fatalf("profile scalar methods returned empty values: %+v", profile)
 	}
 	if profile.ConsumerID() != "keel-dev" || profile.Node() == "" {
 		t.Fatalf("profile identity = consumer %q node %q, want keel-dev plus node", profile.ConsumerID(), profile.Node())
 	}
-	if got := profile.MaxOutputBytes(); got != procexec.DefaultMaxOutputBytes {
-		t.Fatalf("profile MaxOutputBytes = %d, want shared default %d", got, procexec.DefaultMaxOutputBytes)
+	if got := profile.MaxOutputBytes(); got != procexec.DefaultCaptureBytes {
+		t.Fatalf("profile MaxOutputBytes = %d, want shared default %d", got, procexec.DefaultCaptureBytes)
 	}
 	if readiness := profile.PrepareLane(context.Background(), vscodeLaneLint); !readiness.Ready() {
 		t.Fatalf("profile should be ready with go and module root: %+v", readiness)

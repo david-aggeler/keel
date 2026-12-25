@@ -10,7 +10,7 @@ import (
 func diagnosticsTree() *CommandSpec {
 	noop := func(context.Context, []string) error { return nil }
 	return &CommandSpec{
-		Config: Config{Program: "tool", Usage: "tool <command> [args]"},
+		Config: Config{Program: "tool", ErrorUsage: "tool <command> [args]"},
 		Subcommands: []*CommandSpec{
 			{Name: "worktree", Short: "Manage worktrees.", Handler: noop},
 			{Name: "release", Short: "Cut a release.", Handler: noop},
@@ -29,7 +29,7 @@ func diagnosticsTree() *CommandSpec {
 func dispatchUsageError(t *testing.T, args ...string) string {
 	t.Helper()
 	err := diagnosticsTree().Dispatch(context.Background(), args)
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) {
 		t.Fatalf("Dispatch(%q) err = %v, want UsageError", args, err)
 	}

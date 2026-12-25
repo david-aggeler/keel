@@ -86,12 +86,12 @@ func TestDescriptionGoldenFixtureDeclaresTheSameContractAsTheRenderer(t *testing
 	if fixture.Separator != DescriptionSeparator {
 		t.Fatalf("fixture separator = %q, want %q", fixture.Separator, DescriptionSeparator)
 	}
-	if len(fixture.ClassOrder) != len(DisplayClassOrder) {
-		t.Fatalf("fixture class order = %v, want %v", fixture.ClassOrder, DisplayClassOrder)
+	if len(fixture.ClassOrder) != len(DisplayClassOrder()) {
+		t.Fatalf("fixture class order = %v, want %v", fixture.ClassOrder, DisplayClassOrder())
 	}
-	for i, class := range DisplayClassOrder {
+	for i, class := range DisplayClassOrder() {
 		if fixture.ClassOrder[i] != class {
-			t.Fatalf("fixture class order = %v, want %v", fixture.ClassOrder, DisplayClassOrder)
+			t.Fatalf("fixture class order = %v, want %v", fixture.ClassOrder, DisplayClassOrder())
 		}
 	}
 	if fixture.Defaults.Display != DefaultDisplayConfig() {
@@ -111,7 +111,7 @@ func TestDescriptionGoldenFixtureCoversEveryToggleShape(t *testing.T) {
 		seen[tc.Display] = true
 	}
 	required := []DisplayConfig{DefaultDisplayConfig(), {}}
-	for _, class := range DisplayClassOrder {
+	for _, class := range DisplayClassOrder() {
 		alone := DisplayConfig{}
 		switch class {
 		case DisplayClassDescription:
@@ -119,7 +119,7 @@ func TestDescriptionGoldenFixtureCoversEveryToggleShape(t *testing.T) {
 		case DisplayClassLastRun:
 			alone.LastRun = true
 		case DisplayClassDesiredState:
-			alone.DesiredState = true
+			alone.DesiredStateRow = true
 		case DisplayClassFindings:
 			alone.Findings = true
 		}

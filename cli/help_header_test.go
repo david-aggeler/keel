@@ -16,7 +16,7 @@ func helpHeaderTree(version string) *CommandSpec {
 			Program:     "keel-demo",
 			Version:     version,
 			RootSummary: "keel-demo runs the log and exec showcase.",
-			Usage:       "keel-demo <command> [args]",
+			ErrorUsage:  "keel-demo <command> [args]",
 		},
 		Subcommands: []*CommandSpec{
 			{
@@ -76,7 +76,7 @@ func TestHelpPagesShareOneHeaderOrderingAcrossRootGroupAndLeaf(t *testing.T) {
 			got := renderHelpPage(t, root, tc.path...)
 			identity := strings.Index(got, "keel-demo v1.2.3")
 			summary := strings.Index(got, tc.summary)
-			usage := strings.Index(got, "Usage:")
+			usage := strings.Index(got, "ErrorUsage:")
 			if identity != 0 {
 				t.Fatalf("identity line index = %d, want 0\n%s", identity, got)
 			}
@@ -95,7 +95,7 @@ func TestHelpPagesShareOneHeaderOrderingAcrossRootGroupAndLeaf(t *testing.T) {
 func TestLeafHelpTitleCarriesNoCommandsWord(t *testing.T) {
 	root := helpHeaderTree("1.2.3")
 	got := renderHelpPage(t, root, "workflow", "inspect")
-	header, _, _ := strings.Cut(got, "Usage:")
+	header, _, _ := strings.Cut(got, "ErrorUsage:")
 	if strings.Contains(header, "commands") {
 		t.Fatalf("leaf help header names commands on a node that has none:\n%s", got)
 	}

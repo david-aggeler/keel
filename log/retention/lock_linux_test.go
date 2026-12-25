@@ -56,7 +56,7 @@ func TestLockHelper(t *testing.T) {
 			t.Fatal(err)
 		}
 	} else {
-		h, err := lock.Acquire(context.Background(), lock.Options{Dir: passDir, MaxWait: 0}, "retention", lock.Exclusive)
+		h, err := lock.Acquire(context.Background(), lock.Options{Dir: passDir, MaxWait: 0}, "retention", lock.ModeExclusive)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,7 +142,7 @@ func TestHeldWriterAndPassLocksAreSkipped(t *testing.T) {
 			t.Fatal(err)
 		}
 		r = Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-2d") || r.Sets[0].Deleted != 1 {
+		if exists(t, dir, "log-2d") || len(r.Sets[0].DeletedFiles) != 1 {
 			t.Fatalf("post-lock pass: %+v", r)
 		}
 	})

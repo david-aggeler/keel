@@ -16,18 +16,18 @@ import (
 // by an older producer stays importable.
 //
 // DHF-REQ: keel/requirement-36
-var runEventSources = map[string]struct{}{
-	"vscode":   {},
-	"external": {},
-	"editor":   {},
+var runEventSources = map[RunEventSource]struct{}{
+	RunEventSourceVSCode:   {},
+	RunEventSourceExternal: {},
+	RunEventSourceEditor:   {},
 }
 
-// IsKnownRunEventSource reports whether source is one of the closed run-event
+// IsRunEventSource reports whether source is one of the closed run-event
 // source values. It is the single producer-side answer to that question, so a
 // validator elsewhere in the module cannot drift from the stamper's value set.
 //
 // DHF-REQ: keel/requirement-36
-func IsKnownRunEventSource(source string) bool {
+func IsRunEventSource(source RunEventSource) bool {
 	_, ok := runEventSources[source]
 	return ok
 }
@@ -51,7 +51,7 @@ var artifactKinds = map[string]struct{}{
 type EventStamper struct {
 	Now       func() time.Time
 	RunID     string
-	Source    string
+	Source    RunEventSource
 	Workspace string
 	Logf      func(string)
 }
@@ -59,7 +59,7 @@ type EventStamper struct {
 // Stamp returns event with version/time/run/source/workspace applied. Invalid
 // producer events are demoted to an output event and logged when Logf is set.
 func (s EventStamper) Stamp(event RunEvent) RunEvent {
-	if !IsKnownRunEvent(event.Event) {
+	if !IsRunEvent(event.Event) {
 		return s.invalid(event, fmt.Sprintf("invalid run event %q", event.Event))
 	}
 	if event.DurationMS < 0 {
@@ -96,7 +96,7 @@ func (s EventStamper) invalid(event RunEvent, message string) RunEvent {
 	if s.Logf != nil {
 		s.Logf(message)
 	}
-	out := RunEvent{Event: "output", Message: message}
+	out := RunEvent{Event: RunEventKindOutput, Message: message}
 	out.Version = 1
 	if s.Now != nil {
 		out.Time = s.Now().UTC()
@@ -112,14 +112,14 @@ func (s EventStamper) invalid(event RunEvent, message string) RunEvent {
 	return out
 }
 
-func recoverySource(source string) string {
+func recoverySource(source RunEventSource) RunEventSource {
 	if source == "" {
 		return ""
 	}
 	if _, ok := runEventSources[source]; ok {
 		return source
 	}
-	return "vscode"
+	return RunEventSourceVSCode
 }
 
 func sanitizeArtifactURI(workspace string, artifact *RunArtifact) (RunArtifact, bool, string) {

@@ -16,7 +16,7 @@ func TestAdapterProcessFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Process.ExitCode != r.ExitCode || r.Process.StdoutBytes != int64(len(claudeResultLine)+1) || len(r.Process.Facts()) != 5 {
+	if r.Process.ExitCode != 0 || r.Process.StdoutBytes != int64(len(claudeResultLine)+1) || len(r.Process.Facts()) != 5 {
 		t.Fatalf("process = %+v", r.Process)
 	}
 	for _, key := range []string{"exit_code", "elapsed_ms", "kill_reason", "stdout_bytes", "stderr_bytes"} {
@@ -25,15 +25,15 @@ func TestAdapterProcessFacts(t *testing.T) {
 		}
 	}
 	r, err = runClaudeStub(t, []string{claudeResultLine}, 3)
-	f, ok := procexec.FactsOf(err)
-	if !ok || f["exit_code"] != 3 {
+	f, ok := procexec.ResultOf(err)
+	if !ok || f.Facts()["exit_code"] != 3 {
 		t.Fatal(f, ok, err)
 	}
-	if r != nil && !reflect.DeepEqual(f, r.Process.Facts()) {
+	if r != nil && !reflect.DeepEqual(f.Facts(), r.Process.Facts()) {
 		t.Fatal(f, r.Process)
 	}
 	_, err = runClaudeStub(t, nil, 3)
-	if f, ok := procexec.FactsOf(err); !ok || f["exit_code"] != 3 {
+	if f, ok := procexec.ResultOf(err); !ok || f.Facts()["exit_code"] != 3 {
 		t.Fatal(f, ok, err)
 	}
 }
@@ -45,14 +45,14 @@ func TestAdapterFactsPaths(t *testing.T) {
 		if err == nil || r != nil {
 			t.Fatal(r, err)
 		}
-		if f, ok := procexec.FactsOf(err); !ok || f["exit_code"] != 0 {
+		if f, ok := procexec.ResultOf(err); !ok || f.Facts()["exit_code"] != 0 {
 			t.Fatal(f, ok)
 		}
 	})
 	t.Run("failed terminal", func(t *testing.T) {
 		r, err := runClaudeStub(t, []string{`{"type":"result","is_error":true}`}, 0)
-		f, ok := procexec.FactsOf(err)
-		if r == nil || err == nil || !ok || !reflect.DeepEqual(f, r.Process.Facts()) {
+		f, ok := procexec.ResultOf(err)
+		if r == nil || err == nil || !ok || !reflect.DeepEqual(f.Facts(), r.Process.Facts()) {
 			t.Fatal(r, err, f, ok)
 		}
 	})
@@ -69,19 +69,19 @@ func TestAdapterFactsPaths(t *testing.T) {
 			_ = dir
 			text := tc.text
 			bin := writeStub(t, text, 0)
-			r, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: bin, MaxOutputBytes: tc.limit})
-			f, ok := procexec.FactsOf(err)
+			r, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: bin, OutputBudgetBytes: tc.limit})
+			f, ok := procexec.ResultOf(err)
 			if err == nil || !ok {
 				t.Fatal(r, err, f, ok)
 			}
-			if tc.outputLimit && (r != nil || !errors.Is(err, procexec.ErrOutputLimitExceeded) || f["kill_reason"] != "output_limit") {
+			if tc.outputLimit && (r != nil || !errors.Is(err, procexec.ErrOutputLimitExceeded) || f.Facts()["kill_reason"] != "output_limit") {
 				t.Fatal(r, err, f)
 			}
 		})
 	}
 	for _, req := range []Request{{Prompt: ""}, {Prompt: "x", Bin: filepath.Join(t.TempDir(), "missing")}} {
 		_, err := Run(context.Background(), req)
-		if f, ok := procexec.FactsOf(err); err == nil || ok || f != nil {
+		if f, ok := procexec.ResultOf(err); err == nil || ok || f != (procexec.Result{}) {
 			t.Fatal(err, f, ok)
 		}
 	}

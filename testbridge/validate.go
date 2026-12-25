@@ -99,7 +99,7 @@ func validateDiscovery(doc vscode.DiscoveryDocument) error {
 		if !testItemIDPattern.MatchString(item.ID) {
 			return fmt.Errorf("keel/testbridge: discovery item id %q does not match schema pattern", item.ID)
 		}
-		if !in(item.Kind, "root", "lane", "package", "file", "suite", "test", "project", "group", "maintenance") {
+		if !in(item.Kind, vscode.TestItemKindRoot, vscode.TestItemKindLane, vscode.TestItemKindPackage, vscode.TestItemKindFile, vscode.TestItemKindSuite, vscode.TestItemKindTest, vscode.TestItemKindProject, vscode.TestItemKindGroup, vscode.TestItemKindMaintenance) {
 			return fmt.Errorf("keel/testbridge: discovery item %q has invalid kind %q", item.ID, item.Kind)
 		}
 		for _, profile := range item.Profiles {
@@ -147,7 +147,7 @@ func validateDiscovery(doc vscode.DiscoveryDocument) error {
 		if entry.TestID == "" {
 			return fmt.Errorf("keel/testbridge: reconcile_results entry missing test_id")
 		}
-		if !in(entry.State, "passed", "skipped") {
+		if !in(entry.State, vscode.ReconcileStatePassed, vscode.ReconcileStateSkipped) {
 			return fmt.Errorf("keel/testbridge: reconcile_results entry %q has invalid state %q", entry.TestID, entry.State)
 		}
 	}
@@ -192,14 +192,14 @@ func validateDesiredStateDocument(desiredState vscode.DesiredStateDocument) erro
 	return nil
 }
 
-func validateDesiredStateRow(state vscode.DesiredState) error {
+func validateDesiredStateRow(state vscode.DesiredStateRow) error {
 	if state.Resource == "" || state.Kind == "" || state.Desired == "" || state.Current == "" || state.Status == "" || state.Action == "" {
 		return fmt.Errorf("keel/testbridge: desired-state row %q missing required fields", state.Resource)
 	}
 	if !in(state.Kind, "tool", "dependency", "binary", "host-port-set", "fixture-data", "credential", "service", "unknown") {
 		return fmt.Errorf("keel/testbridge: desired-state row %q has invalid kind %q", state.Resource, state.Kind)
 	}
-	if !in(state.Status, "satisfied", "blocked", "reconcilable") {
+	if !in(state.Status, vscode.DesiredStateStatusSatisfied, vscode.DesiredStateStatusBlocked, vscode.DesiredStateStatusReconcilable) {
 		return fmt.Errorf("keel/testbridge: desired-state row %q has invalid status %q", state.Resource, state.Status)
 	}
 	if !vscode.IsDesiredStateAction(state.Action) {
@@ -212,10 +212,10 @@ func validateRunEvent(event vscode.RunEvent) error {
 	if event.Version != 1 || event.Event == "" || event.Time.IsZero() {
 		return fmt.Errorf("keel/testbridge: run-event missing version, event, or time")
 	}
-	if !vscode.IsKnownRunEvent(event.Event) {
+	if !vscode.IsRunEvent(event.Event) {
 		return fmt.Errorf("keel/testbridge: run-event has invalid event %q", event.Event)
 	}
-	if event.Source != "" && !vscode.IsKnownRunEventSource(event.Source) {
+	if event.Source != "" && !vscode.IsRunEventSource(event.Source) {
 		return fmt.Errorf("keel/testbridge: run-event has invalid source %q", event.Source)
 	}
 	if event.DurationMS < 0 {
@@ -270,7 +270,7 @@ func hasProtocolTokens(args []string) bool {
 	return false
 }
 
-func in(got string, allowed ...string) bool {
+func in[T ~string](got T, allowed ...T) bool {
 	for _, want := range allowed {
 		if got == want {
 			return true

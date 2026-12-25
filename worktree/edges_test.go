@@ -23,7 +23,7 @@ func TestUndeletableEmptyAndUnreadableDirectories(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestPathsThatFailToStat(t *testing.T) {
 	m := newManager(t, worktree.Config{RepoRoot: root, WorktreesDir: blocked, Base: "main"})
 	ctx := context.Background()
 
-	if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeGit) {
 		t.Errorf("up under an unusable parent = %v, want CodeGit", err)
 	}
 	if _, err := m.State(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
@@ -90,7 +90,7 @@ func TestUnsafeNamesRefusedByEveryOperation(t *testing.T) {
 	ctx := context.Background()
 	const bad = "bad name"
 
-	if _, err := m.Up(ctx, bad); !isCode(err, worktree.CodeInvalidArgument) {
+	if _, err := m.Up(ctx, bad, worktree.UpOptions{}); !isCode(err, worktree.CodeInvalidArgument) {
 		t.Errorf("up = %v, want CodeInvalidArgument", err)
 	}
 	if _, err := m.Down(ctx, bad, worktree.DownOptions{}); !isCode(err, worktree.CodeInvalidArgument) {
@@ -102,7 +102,7 @@ func TestUnsafeNamesRefusedByEveryOperation(t *testing.T) {
 	if _, err := m.Compare(ctx, bad); !isCode(err, worktree.CodeInvalidArgument) {
 		t.Errorf("compare = %v, want CodeInvalidArgument", err)
 	}
-	if _, err := m.ResetFresh(ctx, bad); !isCode(err, worktree.CodeInvalidArgument) {
+	if _, err := m.ResetToBase(ctx, bad); !isCode(err, worktree.CodeInvalidArgument) {
 		t.Errorf("reset = %v, want CodeInvalidArgument", err)
 	}
 	if err := m.DeleteBranch(ctx, bad); !isCode(err, worktree.CodeInvalidArgument) {
@@ -145,7 +145,7 @@ func TestStateOfANameNeverBroughtUpIsQuiet(t *testing.T) {
 	if err != nil {
 		t.Fatalf("state: %v", err)
 	}
-	if state.Exists || state.Registered || !state.Stale.Empty() {
+	if state.Exists || state.Registered || !state.Blockers.Empty() {
 		t.Errorf("state = %+v, want an empty report for a name never brought up", state)
 	}
 	if state.Base != "" || state.Ahead != 0 {

@@ -10,7 +10,7 @@ import (
 //
 // DHF-TEST: keel/requirement-113 (keel/ac-401)
 func TestSummarizeCountsEachKind(t *testing.T) {
-	report := StaleReport{Blockers: []Blocker{
+	report := BlockerReport{Blockers: []Blocker{
 		{Kind: BlockerUntrackedFile, Path: "a"},
 		{Kind: BlockerUncommittedChange, Path: "b"},
 		{Kind: BlockerUntrackedFile, Path: "c"},
@@ -25,7 +25,7 @@ func TestSummarizeCountsEachKind(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-113 (keel/ac-403)
 func TestBlockingItemsForceScope(t *testing.T) {
-	report := StaleReport{Blockers: []Blocker{
+	report := BlockerReport{Blockers: []Blocker{
 		{Kind: BlockerUncommittedChange},
 		{Kind: BlockerUntrackedFile},
 		{Kind: BlockerUnpushedCommit},
@@ -59,7 +59,7 @@ func TestBlockingItemsForceScope(t *testing.T) {
 			t.Errorf("the keep-branch-commits policy wrongly cleared %q without force", kind)
 		}
 	}
-	var empty StaleReport
+	var empty BlockerReport
 	if !empty.Empty() {
 		t.Error("an empty report does not report itself empty")
 	}

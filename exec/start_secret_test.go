@@ -45,7 +45,7 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 					switch api {
 					case "exec":
 						var p *procexec.Process
-						p, err = procexec.ProcessStart(context.Background(), req)
+						p, err = procexec.Start(context.Background(), req)
 						if p != nil {
 							t.Fatal("failed start returned process")
 						}
@@ -83,7 +83,7 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 					if !errors.Is(err, os.ErrNotExist) || !errors.As(err, &cause) {
 						t.Errorf("start cause lost: %v", err)
 					}
-					if _, ok := procexec.FactsOf(err); ok {
+					if _, ok := procexec.ResultOf(err); ok {
 						t.Error("failed start has run facts")
 					}
 				})

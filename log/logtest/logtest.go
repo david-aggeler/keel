@@ -61,9 +61,9 @@ func (c *Capture) WithGroup(name string) slog.Handler {
 	return &Capture{state: c.state, handler: c.handler.WithGroup(name)}
 }
 
-// LastJSON returns the most recent captured record as a decoded map. It returns
+// LastRecord returns the most recent captured record as a decoded map. It returns
 // nil when no record has been captured.
-func (c *Capture) LastJSON() map[string]any {
+func (c *Capture) LastRecord() map[string]any {
 	lines := c.lines()
 	if len(lines) == 0 {
 		return nil
@@ -71,8 +71,8 @@ func (c *Capture) LastJSON() map[string]any {
 	return decodeLine(lines[len(lines)-1])
 }
 
-// AllJSON returns every captured record in emission order.
-func (c *Capture) AllJSON() []map[string]any {
+// Records returns every captured record in emission order.
+func (c *Capture) Records() []map[string]any {
 	lines := c.lines()
 	records := make([]map[string]any, 0, len(lines))
 	for _, line := range lines {

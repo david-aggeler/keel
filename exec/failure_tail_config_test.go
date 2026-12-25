@@ -33,15 +33,15 @@ func TestConfiguredFailureTailLengthSurvivesLoggerWith(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
 		Console:          logging.ConsoleJSON,
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &logBuf,
+		ConsoleLevel:     slog.LevelDebug,
+		ConsoleWriter:    &logBuf,
 		FailureTailLines: 5,
 	}).With("task", "t1")
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger: logger, Program: "sh", Args: []string{"-c", thirtyLineFailureScript()},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	tail := recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")
@@ -66,8 +66,8 @@ func TestFailureTailDefaultsForUnsetAndPlainLoggers(t *testing.T) {
 			logger: func(buf *bytes.Buffer) testProcessLogger {
 				cfg := logging.CLIProfile("failure-tail-profile-test")
 				cfg.Console = logging.ConsoleJSON
-				cfg.ConsoleVerbosity = slog.LevelDebug
-				cfg.Writer = buf
+				cfg.ConsoleLevel = slog.LevelDebug
+				cfg.ConsoleWriter = buf
 				return mustLogger(t, cfg)
 			},
 		},
@@ -80,15 +80,15 @@ func TestFailureTailDefaultsForUnsetAndPlainLoggers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logBuf bytes.Buffer
-			proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			proc, err := procexec.Start(context.Background(), procexec.Request{
 				Logger: tc.logger(&logBuf), Program: "sh", Args: []string{"-c", thirtyLineFailureScript()},
 			})
 			if err != nil {
-				t.Fatalf("ProcessStart: %v", err)
+				t.Fatalf("Start: %v", err)
 			}
 			_, _ = proc.Wait()
-			if got := len(recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")); got != procexec.FailureTailLines {
-				t.Fatalf("tail records = %d, want default %d", got, procexec.FailureTailLines)
+			if got := len(recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")); got != procexec.DefaultFailureTailLines {
+				t.Fatalf("tail records = %d, want default %d", got, procexec.DefaultFailureTailLines)
 			}
 		})
 	}
@@ -98,14 +98,14 @@ func TestFailureTailDefaultsForUnsetAndPlainLoggers(t *testing.T) {
 func TestFailureTailDefaultsForOutOfRangeLoggerCapability(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := oversizedFailureTailLogger{testProcessLogger: slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))}
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger: logger, Program: "sh", Args: []string{"-c", thirtyLineFailureScript()},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
-	if got := len(recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")); got != procexec.FailureTailLines {
-		t.Fatalf("tail records = %d, want default %d", got, procexec.FailureTailLines)
+	if got := len(recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_output_tail")); got != procexec.DefaultFailureTailLines {
+		t.Fatalf("tail records = %d, want default %d", got, procexec.DefaultFailureTailLines)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	redacted "github.com/david-aggeler/keel/internal/redact"
-	redaction "github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/redact"
 	"io"
 	"log/slog"
 	"os"
@@ -133,7 +133,7 @@ func (verboseSecret) Format(state fmt.State, _ rune) {
 
 // DHF-TEST: keel/requirement-212, keel/ac-1025
 func TestRecordPassVerboseRendering(t *testing.T) {
-	engine, err := redaction.NewBuilder().AddSecret("fixture", redaction.NewSecret("canary-7f3a9c")).Build()
+	engine, err := redact.NewBuilder().AddSecret("fixture", redact.NewSecret("canary-7f3a9c")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func newRecordBoundary(t *testing.T) (*Logger, *bytes.Buffer, *valueCapture, *re
 	console := &bytes.Buffer{}
 	capture := &valueCapture{values: map[string]slog.Value{}}
 	dir := t.TempDir()
-	logger, err := New(Config{Console: ConsoleJSON, Writer: console, TextDir: dir, JSONLDir: dir, FileVerbosity: slog.LevelInfo, Handlers: []slog.Handler{capture}})
+	logger, err := New(Config{Console: ConsoleJSON, ConsoleWriter: console, TextDir: dir, JSONLDir: dir, FileLevel: slog.LevelInfo, Handlers: []slog.Handler{capture}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func newRecordBoundary(t *testing.T) (*Logger, *bytes.Buffer, *valueCapture, *re
 func boundaryOutputs(t *testing.T, logger *Logger, console *bytes.Buffer) []string {
 	t.Helper()
 	outputs := []string{console.String()}
-	for _, path := range []string{logger.TextLogPath(), logger.JSONLLogPath()} {
+	for _, path := range []string{logger.TextLogPath(), logger.RunLogPath()} {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)

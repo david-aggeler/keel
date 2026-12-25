@@ -21,8 +21,8 @@ import (
 type Mode uint8
 
 const (
-	Exclusive Mode = iota + 1
-	Shared
+	ModeExclusive Mode = iota + 1
+	ModeShared
 )
 
 // Holder is diagnostic information published beside a held lock.
@@ -55,13 +55,13 @@ type Request struct {
 // WaitTimeoutError reports that Lock remained unavailable for the configured
 // maximum wait. Holder is best-effort diagnostic data and may be empty.
 type WaitTimeoutError struct {
-	Lock   string
+	Name   string
 	Holder Holder
 	Waited time.Duration
 }
 
 func (e *WaitTimeoutError) Error() string {
-	return fmt.Sprintf("keel/lock: timed out waiting %s for lock %q", e.Waited, e.Lock)
+	return fmt.Sprintf("keel/lock: timed out waiting %s for lock %q", e.Waited, e.Name)
 }
 
 // Handle represents an acquired lock. Release closes an owning handle's file
@@ -138,9 +138,9 @@ func AcquireSet(ctx context.Context, options Options, requests []Request) ([]*Ha
 	return handles, nil
 }
 
-// RenderToken renders owning handles for use as the value of Options.TokenEnv
+// FormatToken renders owning handles for use as the value of Options.TokenEnv
 // in a child process. Handles without a run ID are omitted.
-func RenderToken(handles ...*Handle) string {
+func FormatToken(handles ...*Handle) string {
 	handleStateMu.Lock()
 	defer handleStateMu.Unlock()
 	entries := make([]tokenEntry, 0, len(handles))
@@ -171,7 +171,7 @@ func validate(options Options, name string, mode Mode) error {
 	if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`) {
 		return fmt.Errorf("keel/lock: invalid lock name %q", name)
 	}
-	if mode != Exclusive && mode != Shared {
+	if mode != ModeExclusive && mode != ModeShared {
 		return fmt.Errorf("keel/lock: invalid lock mode %d", mode)
 	}
 	if options.MaxWait < 0 {

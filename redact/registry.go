@@ -53,19 +53,19 @@ func (b *Builder) AddSecret(label string, s Secret) *Builder {
 	return b
 }
 
-// AddBasic registers the standard base64 spelling of user and secret.
-func (b *Builder) AddBasic(label, user string, s Secret) *Builder {
+// AddBasicAuth registers the standard base64 spelling of user and secret.
+func (b *Builder) AddBasicAuth(label, user string, s Secret) *Builder {
 	r := b.registryState()
 	r.added = append(r.added, registration{label: label, value: s.Expose(), user: user, basic: true})
 
 	return b
 }
 
-// AddURL registers URL credentials: the password, a token user (token
+// AddSecretURL registers URL credentials: the password, a token user (token
 // prefix, token-only userinfo or user:x-oauth-basic), the Basic-auth form, and
 // the values of credential query parameters.
 // DHF-REQ: keel/requirement-207, keel/requirement-209
-func (b *Builder) AddURL(label string, u SecretURL) *Builder {
+func (b *Builder) AddSecretURL(label string, u SecretURL) *Builder {
 	c, err := parseURLCredentials(u.Expose())
 	if err != nil {
 		return b
@@ -78,7 +78,7 @@ func (b *Builder) AddURL(label string, u SecretURL) *Builder {
 		// An empty password has no Basic form worth a value; the default
 		// authorization rule masks the header.
 		if password, ok := c.parsed.User.Password(); ok && password != "" {
-			b.AddBasic(label, c.parsed.User.Username(), NewSecret(password))
+			b.AddBasicAuth(label, c.parsed.User.Username(), NewSecret(password))
 		}
 	}
 	return b

@@ -14,19 +14,19 @@ func consumerGlobalsTree(flags []FlagSpec, commandFlags []FlagSpec) (*CommandSpe
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			GlobalFlags:  flags,
-			helpStdout:   stdout,
-			helpStderr:   stderr,
+			Program:          "tool",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			GlobalFlags:      flags,
+			helpStdout:       stdout,
+			helpStderr:       stderr,
 		},
 		Subcommands: []*CommandSpec{{
-			Name:    "ci",
-			Use:     "ci",
-			Short:   "Run the gate.",
-			Flags:   commandFlags,
-			Handler: func(context.Context, []string) error { return nil },
+			Name:        "ci",
+			UsageSuffix: "ci",
+			Short:       "Run the gate.",
+			Flags:       commandFlags,
+			Handler:     func(context.Context, []string) error { return nil },
 		}},
 	}
 	return root, stdout, stderr
@@ -35,7 +35,7 @@ func consumerGlobalsTree(flags []FlagSpec, commandFlags []FlagSpec) (*CommandSpe
 // DHF-TEST: keel/requirement-176 (keel/ac-753)
 func TestStartBindsAndStripsConsumerValueGlobalAfterCommand(t *testing.T) {
 	var target string
-	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Value: "path", StringTarget: &target}}, nil)
+	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &target}}, nil)
 
 	_, words, code, done := root.Start([]string{"ci", "--target", "/r"})
 	if target != "/r" || !reflect.DeepEqual(words, []string{"ci"}) || code != 0 || done {
@@ -46,7 +46,7 @@ func TestStartBindsAndStripsConsumerValueGlobalAfterCommand(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-755)
 func TestStartBindsConsumerValueGlobalEqualsFormBeforeCommand(t *testing.T) {
 	var target string
-	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Value: "path", StringTarget: &target}}, nil)
+	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &target}}, nil)
 
 	_, words, code, done := root.Start([]string{"--target=/r", "ci"})
 	if target != "/r" || !reflect.DeepEqual(words, []string{"ci"}) || code != 0 || done || stderr.Len() != 0 {
@@ -68,7 +68,7 @@ func TestStartBindsConsumerBoolGlobalAlias(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-757)
 func TestStartRejectsConsumerGlobalOutsideEnum(t *testing.T) {
 	pick := "unchanged"
-	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "pick", Value: "a|b", Enum: []string{"a", "b"}, StringTarget: &pick}}, nil)
+	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "pick", Placeholder: "a|b", Enum: []string{"a", "b"}, StringTarget: &pick}}, nil)
 
 	_, _, code, done := root.Start([]string{"ci", "--pick", "c"})
 	if code != 2 || !done || pick != "unchanged" || !strings.Contains(stderr.String(), "--pick") {
@@ -79,7 +79,7 @@ func TestStartRejectsConsumerGlobalOutsideEnum(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-758)
 func TestStartRejectsConsumerValueGlobalWithoutValue(t *testing.T) {
 	target := "unchanged"
-	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Value: "path", StringTarget: &target}}, nil)
+	root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &target}}, nil)
 
 	_, _, code, done := root.Start([]string{"ci", "--target"})
 	if code != 2 || !done || target != "unchanged" || !strings.Contains(stderr.String(), "--target") {
@@ -90,7 +90,7 @@ func TestStartRejectsConsumerValueGlobalWithoutValue(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-759)
 func TestStartKeepsKeelGlobalPrecedenceOverConsumerRedeclaration(t *testing.T) {
 	var consumerMode string
-	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "mode", Value: "human|ai|json", StringTarget: &consumerMode}}, nil)
+	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "mode", Placeholder: "human|ai|json", StringTarget: &consumerMode}}, nil)
 
 	cfg, words, code, done := root.Start([]string{"--mode", "ai", "ci"})
 	if cfg.Mode != ModeAI || !reflect.DeepEqual(words, []string{"ci"}) || consumerMode != "" || code != 0 || done {
@@ -101,7 +101,7 @@ func TestStartKeepsKeelGlobalPrecedenceOverConsumerRedeclaration(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-759)
 func TestStartKeepsConsumerLongNameWhenAliasCollidesWithKeelGlobal(t *testing.T) {
 	var target string
-	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "v", Value: "path", StringTarget: &target}}, nil)
+	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "v", Placeholder: "path", StringTarget: &target}}, nil)
 
 	cfg, words, code, done := root.Start([]string{"--target", "/r", "-v", "ci"})
 	if target != "/r" || !cfg.Verbose || !reflect.DeepEqual(words, []string{"ci"}) || code != 0 || done {
@@ -111,7 +111,7 @@ func TestStartKeepsConsumerLongNameWhenAliasCollidesWithKeelGlobal(t *testing.T)
 
 // DHF-TEST: keel/requirement-176 (keel/ac-759, keel/ac-761)
 func TestStartHelpOmitsConsumerAliasThatCollidesWithKeelGlobal(t *testing.T) {
-	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "v", Value: "path"}}, nil)
+	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "v", Placeholder: "path"}}, nil)
 
 	_, _, code, done := root.Start([]string{"--help"})
 	help := stdout.String()
@@ -123,7 +123,7 @@ func TestStartHelpOmitsConsumerAliasThatCollidesWithKeelGlobal(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-759, keel/ac-761)
 func TestStartSuppressesConsumerAliasWhenLongNameCollidesWithKeelGlobal(t *testing.T) {
 	var target string
-	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "mode", Alias: "n", Value: "profile", StringTarget: &target}}, nil)
+	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "mode", Alias: "n", Placeholder: "profile", StringTarget: &target}}, nil)
 
 	_, words, code, done := root.Start([]string{"ci", "-n", "custom"})
 	if target != "" || !reflect.DeepEqual(words, []string{"ci", "-n", "custom"}) || code != 0 || done {
@@ -139,8 +139,8 @@ func TestStartSuppressesConsumerAliasWhenLongNameCollidesWithKeelGlobal(t *testi
 func TestStartKeepsCommandFlagPrecedenceOverConsumerGlobal(t *testing.T) {
 	var global string
 	root, _, _ := consumerGlobalsTree(
-		[]FlagSpec{{Name: "target", Value: "path", StringTarget: &global}},
-		[]FlagSpec{{Name: "target", Value: "path"}},
+		[]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &global}},
+		[]FlagSpec{{Name: "target", Placeholder: "path"}},
 	)
 
 	_, words, code, done := root.Start([]string{"ci", "--target", "/r"})
@@ -152,7 +152,7 @@ func TestStartKeepsCommandFlagPrecedenceOverConsumerGlobal(t *testing.T) {
 // DHF-TEST: keel/requirement-176 (keel/ac-761)
 func TestStartRendersParsedConsumerGlobalInRootHelp(t *testing.T) {
 	var target string
-	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Value: "path", StringTarget: &target}}, nil)
+	root, stdout, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &target}}, nil)
 
 	_, _, code, done := root.Start([]string{"--help"})
 	if code != 0 || !done || !strings.Contains(stdout.String(), "--target") {
@@ -163,7 +163,7 @@ func TestStartRendersParsedConsumerGlobalInRootHelp(t *testing.T) {
 // DHF-TEST: keel/requirement-176
 func TestStartDoesNotResolveConsumerGlobalValueAsCommand(t *testing.T) {
 	var target string
-	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Value: "path", StringTarget: &target}}, nil)
+	root, _, _ := consumerGlobalsTree([]FlagSpec{{Name: "target", Placeholder: "path", StringTarget: &target}}, nil)
 
 	_, words, code, done := root.Start([]string{"--target", "ci", "ci"})
 	if target != "ci" || !reflect.DeepEqual(words, []string{"ci"}) || code != 0 || done {

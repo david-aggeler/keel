@@ -26,7 +26,7 @@ func TestKillProcessGroupOnCancelKillsGrandchild(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Program:   "/bin/sh",
 		Args:      []string{"-c", `sleep 30 & echo $! > "$1"; wait`, "sh", pidFile},
 		Logger:    logging.Discard(),

@@ -27,7 +27,7 @@ func TestDiscoverOrdersTheTopLevelFrameWhateverTheProducerEmits(t *testing.T) {
 
 	var out bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &out})
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument

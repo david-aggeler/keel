@@ -6,14 +6,14 @@ import (
 	"strings"
 )
 
-// TSItemID assembles a VS Code test item id from its framework, kind,
+// TestItemID assembles a VS Code test item id from its framework, kind,
 // namespace, module-relative path, and title slug parts. It is the single
 // source of truth for the id shape shared by test discovery and the result
 // projectors, so a discovered item and a projected result address the same
 // tree node byte-for-byte.
 //
 // DHF-REQ: keel/requirement-23
-func TSItemID(framework, kind, namespace, rel, slug string) string {
+func TestItemID(framework, kind, namespace, rel, slug string) string {
 	parts := []string{framework, kind}
 	if namespace != "" {
 		parts = append(parts, namespace)
@@ -56,41 +56,41 @@ func StableTitleSlug(title string) string {
 // run-event verb emitted on the wire.
 //
 // DHF-REQ: keel/requirement-23, keel/requirement-116
-func StatusEventName(status string) string {
+func StatusEventName(status string) RunEventKind {
 	switch status {
 	case "passed", "pass", "expected":
-		return "passed"
+		return RunEventKindPassed
 	case "failed", "fail", "unexpected":
-		return "failed"
+		return RunEventKindFailed
 	case "skipped", "skip", "pending":
-		return "skipped"
+		return RunEventKindSkipped
 	default:
-		return "errored"
+		return RunEventKindErrored
 	}
 }
 
-// MergedStatusEvent folds two run-event verbs into the most severe of the two,
+// MergeStatusEvent folds two run-event verbs into the most severe of the two,
 // used to roll leaf results up into suite/file/project aggregates.
 //
 // DHF-REQ: keel/requirement-23
-func MergedStatusEvent(current, next string) string {
+func MergeStatusEvent(current, next RunEventKind) RunEventKind {
 	if current == "" {
 		return next
 	}
-	if current == "failed" || next == "failed" {
-		return "failed"
+	if current == RunEventKindFailed || next == RunEventKindFailed {
+		return RunEventKindFailed
 	}
-	if current == "passed" || next == "passed" {
-		return "passed"
+	if current == RunEventKindPassed || next == RunEventKindPassed {
+		return RunEventKindPassed
 	}
-	return "skipped"
+	return RunEventKindSkipped
 }
 
-// FloatDurationMillis rounds a fractional-millisecond duration up to whole
+// floatDurationMillis rounds a fractional-millisecond duration up to whole
 // milliseconds, clamping non-positive values to zero.
 //
 // DHF-REQ: keel/requirement-23
-func FloatDurationMillis(duration float64) int64 {
+func floatDurationMillis(duration float64) int64 {
 	if duration <= 0 {
 		return 0
 	}
@@ -101,17 +101,17 @@ func FloatDurationMillis(duration float64) int64 {
 // outcome (as opposed to a lifecycle marker like test_started or output).
 //
 // DHF-REQ: keel/requirement-23
-func IsTerminalRunEvent(event string) bool {
+func IsTerminalRunEvent(event RunEventKind) bool {
 	switch event {
-	case "passed", "failed", "skipped", "cancelled", "errored":
+	case RunEventKindPassed, RunEventKindFailed, RunEventKindSkipped, RunEventKindCancelled, RunEventKindErrored:
 		return true
 	default:
 		return false
 	}
 }
 
-// StringInSlice reports whether target is present in values.
-func StringInSlice(values []string, target string) bool {
+// stringInSlice reports whether target is present in values.
+func stringInSlice(values []string, target string) bool {
 	for _, value := range values {
 		if value == target {
 			return true

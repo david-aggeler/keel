@@ -622,7 +622,7 @@ func TestDemoBridgeDirectMaintenanceMutatesWorkspaceState(t *testing.T) {
 	assertEventSeen(t, events, "test_started", idDataSetFull, "")
 	assertEventSeen(t, events, "passed", idDataSetFull, "selected full")
 
-	code, err = bridge.ResetExclusiveGroup(context.Background(), testbridge.ExclusiveResetRequest{
+	code, err = bridge.ResetExclusiveGroup(context.Background(), testbridge.ExclusiveGroupResetRequest{
 		Root:       root,
 		RunID:      "reset-row",
 		GroupLabel: "app-db data set",
@@ -877,7 +877,7 @@ func demoCaseExprName(t *testing.T, expr ast.Expr) string {
 func assertEventSeen(t *testing.T, events []vscode.RunEvent, event, testID, message string) {
 	t.Helper()
 	for _, ev := range events {
-		if ev.Event != event || ev.TestID != testID {
+		if string(ev.Event) != event || ev.TestID != testID {
 			continue
 		}
 		if message == "" || strings.Contains(ev.Message, message) {
@@ -957,7 +957,7 @@ func dispatchDemoBridge(t *testing.T, root string, args ...string) (string, erro
 		Now:      func() time.Time { return time.Date(2026, 7, 13, 11, 0, 0, 0, time.UTC) },
 		RunID:    func() string { return "run-test" },
 	})
-	err := testbridge.CommandSpec(demoBridge{}).Dispatch(ctx, args)
+	err := testbridge.NewCommandSpec(demoBridge{}).Dispatch(ctx, args)
 	return protocol.String(), err
 }
 
@@ -1036,7 +1036,7 @@ func assertItem(t *testing.T, items []vscode.TestItem, id, kind string, runnable
 	t.Helper()
 	for _, item := range items {
 		if item.ID == id {
-			if item.Kind != kind || item.Runnable != runnable {
+			if string(item.Kind) != kind || item.Runnable != runnable {
 				t.Fatalf("item %s = kind %q runnable %v, want %q %v", id, item.Kind, item.Runnable, kind, runnable)
 			}
 			return item
@@ -1085,7 +1085,7 @@ func assertDesiredState(t *testing.T, groups []vscode.DesiredStateGroup, resourc
 				if current == desired {
 					wantAction = "reuse"
 				}
-				if row.Desired != desired || row.Current != current || row.Action != wantAction || !strings.Contains(row.Message, action) {
+				if row.Desired != desired || row.Current != current || string(row.Action) != wantAction || !strings.Contains(row.Message, action) {
 					t.Fatalf("desired row %s = %+v, want desired %q current %q action %q message containing %q", resource, row, desired, current, wantAction, action)
 				}
 				return
@@ -1114,7 +1114,7 @@ func assertAllDemoPreconditionsSatisfied(t *testing.T, groups []vscode.DesiredSt
 	t.Fatalf("missing Test Preconditions group in %+v", groups)
 }
 
-func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredState, resource string) vscode.DesiredState {
+func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredStateRow, resource string) vscode.DesiredStateRow {
 	t.Helper()
 	for _, row := range rows {
 		if row.Resource == resource {
@@ -1122,7 +1122,7 @@ func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredState, resourc
 		}
 	}
 	t.Fatalf("missing desired-state row %s in %+v", resource, rows)
-	return vscode.DesiredState{}
+	return vscode.DesiredStateRow{}
 }
 
 func assertExclusiveDataSetGroup(t *testing.T, groups []vscode.DesiredStateGroup) {
@@ -1152,7 +1152,7 @@ func assertExclusiveDataSetGroupActive(t *testing.T, groups []vscode.DesiredStat
 			if row.Resource == "Unknown State" || row.Resource == activeResource {
 				wantAction = "reuse"
 			}
-			if row.RunID == "" || row.Action != wantAction {
+			if row.RunID == "" || string(row.Action) != wantAction {
 				t.Fatalf("data-set row = %+v, want runnable %s row", row, wantAction)
 			}
 		}
@@ -1240,7 +1240,7 @@ func decodeRunEvents(t *testing.T, raw string) []vscode.RunEvent {
 func assertRunEvent(t *testing.T, events []vscode.RunEvent, event, testID, message string) {
 	t.Helper()
 	for _, got := range events {
-		if got.Event == event && got.TestID == testID && strings.Contains(got.Message, message) {
+		if string(got.Event) == event && got.TestID == testID && strings.Contains(got.Message, message) {
 			return
 		}
 	}

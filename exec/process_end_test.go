@@ -20,14 +20,14 @@ func runLifecycle(t *testing.T, req procexec.Request) (start, end map[string]any
 	t.Helper()
 	var logBuf bytes.Buffer
 	req.Logger = mustLogger(t, logging.Config{
-		Service:          "procexec-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "procexec-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), req)
+	proc, err := procexec.Start(context.Background(), req)
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	records := parseJSONLogRecords(t, logBuf.String())
@@ -77,18 +77,18 @@ func TestProcessEndCommandLineKeepsSensitiveArgumentsRedacted(t *testing.T) {
 	const secret = "end-record-secret-value"
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", "echo done", secret},
 		Env:     procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	logs := logBuf.String()
@@ -176,18 +176,18 @@ func TestProcessStartFailureClosesProcessIDWithOneProcessEndRecord(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			var logBuf bytes.Buffer
 			logger := mustLogger(t, logging.Config{
-				ConsoleVerbosity: slog.LevelDebug,
-				Console:          logging.ConsoleJSON,
-				Writer:           &logBuf,
+				ConsoleLevel:  slog.LevelDebug,
+				Console:       logging.ConsoleJSON,
+				ConsoleWriter: &logBuf,
 			})
-			proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			proc, err := procexec.Start(context.Background(), procexec.Request{
 				Logger:       logger,
 				Program:      "/nonexistent",
 				Args:         []string{"arg-one"},
 				FailureLevel: tc.failure,
 			})
 			if err == nil {
-				t.Fatalf("ProcessStart(/nonexistent) error = nil, process = %#v", proc)
+				t.Fatalf("Start(/nonexistent) error = nil, process = %#v", proc)
 			}
 			records := parseJSONLogRecords(t, logBuf.String())
 			starts := recordsWithEvent(records, "process_start")

@@ -88,7 +88,7 @@ func validateVSIXProtocolDrift(dir string) error {
 // embeds, read from the embedded filesystem rather than from a second hand-kept
 // list, so a family added to the wire cannot miss the coverage decision below.
 func embeddedSchemaFamilies() ([]vscode.SchemaName, error) {
-	entries, err := vscode.SchemasFS.ReadDir("schemas")
+	entries, err := vscode.SchemaFS.ReadDir("schemas")
 	if err != nil {
 		return nil, fmt.Errorf("read the embedded schema set: %w", err)
 	}

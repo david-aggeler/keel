@@ -24,12 +24,12 @@ type Config struct {
 	// Presets lists built-in pattern groups to expand.
 	Presets []Preset `yaml:"presets"`
 	// Custom lists caller-declared patterns. A YAML scalar short form is host
-	// decoder sugar for a CustomEntry with Pattern set and Mode left empty.
-	Custom []CustomEntry `yaml:"custom"`
+	// decoder sugar for a Entry with Pattern set and Mode left empty.
+	Custom []Entry `yaml:"custom"`
 }
 
-// CustomEntry declares one custom replication pattern from configuration.
-type CustomEntry struct {
+// Entry declares one custom replication pattern from configuration.
+type Entry struct {
 	// Pattern is a repo-root-relative worktree replication pattern.
 	Pattern string `yaml:"pattern"`
 	// Mode selects copy or link materialization; empty resolves to copy.
@@ -38,7 +38,7 @@ type CustomEntry struct {
 
 // UnmarshalYAML accepts the scalar short form or the mapping long form used in
 // committed YAML policy without importing a YAML package into production code.
-func (e *CustomEntry) UnmarshalYAML(unmarshal func(any) error) error {
+func (e *Entry) UnmarshalYAML(unmarshal func(any) error) error {
 	var short string
 	if err := unmarshal(&short); err == nil {
 		e.Pattern = short
@@ -46,12 +46,12 @@ func (e *CustomEntry) UnmarshalYAML(unmarshal func(any) error) error {
 		return nil
 	}
 
-	type raw CustomEntry
+	type raw Entry
 	var long raw
 	if err := unmarshal(&long); err != nil {
 		return err
 	}
-	*e = CustomEntry(long)
+	*e = Entry(long)
 	return nil
 }
 
@@ -70,12 +70,12 @@ func (c Config) Resolve() ([]worktree.ReplicateItem, error) {
 	for _, custom := range c.Custom {
 		mode := custom.Mode
 		if mode == "" {
-			mode = worktree.ReplicateCopy
+			mode = worktree.ReplicateModeCopy
 		}
-		if mode != worktree.ReplicateCopy && mode != worktree.ReplicateLink {
+		if mode != worktree.ReplicateModeCopy && mode != worktree.ReplicateModeLink {
 			return nil, fmt.Errorf("keel/worktree/replicate: unknown mode %q for pattern %q", custom.Mode, custom.Pattern)
 		}
-		if mode == worktree.ReplicateLink && coveredByPreset(custom.Pattern, presetItems) {
+		if mode == worktree.ReplicateModeLink && coveredByPreset(custom.Pattern, presetItems) {
 			return nil, fmt.Errorf("keel/worktree/replicate: pattern %q is covered by an enabled preset and must use copy mode", custom.Pattern)
 		}
 		items = append(items, worktree.ReplicateItem{Pattern: custom.Pattern, Mode: mode})
@@ -97,7 +97,7 @@ func expandPreset(preset Preset) ([]worktree.ReplicateItem, error) {
 func copyItems(patterns ...string) []worktree.ReplicateItem {
 	items := make([]worktree.ReplicateItem, 0, len(patterns))
 	for _, pattern := range patterns {
-		items = append(items, worktree.ReplicateItem{Pattern: pattern, Mode: worktree.ReplicateCopy})
+		items = append(items, worktree.ReplicateItem{Pattern: pattern, Mode: worktree.ReplicateModeCopy})
 	}
 	return items
 }

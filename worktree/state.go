@@ -39,8 +39,8 @@ type State struct {
 	// CurrentDirectoryInside reports whether the calling process is standing in
 	// the checkout.
 	CurrentDirectoryInside bool
-	// Stale lists every item that would block a tear-down, empty when none.
-	Stale StaleReport
+	// Blockers lists every item that would block a tear-down, empty when none.
+	Blockers BlockerReport
 }
 
 // ReasonKind classifies one finding of the branch comparison.
@@ -152,9 +152,9 @@ func (m *Manager) State(ctx context.Context, name string) (State, error) {
 
 	switch {
 	case state.Exists:
-		state.Stale = m.inspect(ctx, path, reg, registered)
+		state.Blockers = m.inspect(ctx, path, reg, registered)
 	case registered:
-		state.Stale.add(Blocker{
+		state.Blockers.add(Blocker{
 			Kind:        BlockerStaleRegistration,
 			Path:        path,
 			Detail:      "the registration survives but the directory is gone",

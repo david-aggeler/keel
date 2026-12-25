@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
+	"github.com/david-aggeler/keel/term"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -113,13 +113,13 @@ func TestContextLoggerAccessorsCarryRequestScopedLogger(t *testing.T) {
 	textDir := t.TempDir()
 	jsonlDir := t.TempDir()
 	base := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelDebug,
-		FileVerbosity:    slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelDebug,
+		FileLevel:     slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	})
 	ctx := logging.WithLogger(context.Background(), base.Slog().With("request_id", "req-123"))
 
@@ -145,7 +145,7 @@ func TestContextLoggerAccessorsCarryRequestScopedLogger(t *testing.T) {
 		}
 	}
 
-	jsonlBytes, err := os.ReadFile(base.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(base.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl sink: %v", err)
 	}
@@ -173,10 +173,10 @@ func newJSONCaptureLogger(t testing.TB, service string) (*slog.Logger, *recordCa
 	t.Helper()
 	rc := &recordCapture{}
 	return mustNewLogger(t, logging.Config{
-		Service:          service,
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           rc,
+		Service:       service,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: rc,
 	}).Slog(), rc
 }
 
@@ -184,10 +184,10 @@ func newConsoleCaptureLogger(t testing.TB, service string) (*slog.Logger, *recor
 	t.Helper()
 	rc := &recordCapture{}
 	return mustNewLogger(t, logging.Config{
-		Service:          service,
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsolePlain,
-		Writer:           rc,
+		Service:       service,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: rc,
 	}).Slog(), rc
 }
 
@@ -205,10 +205,10 @@ func TestNewConfigJSONCaptureHelper_ReturnsLoggerAndCapture(t *testing.T) {
 func TestLoggerExportedContextMethodsAndWithGroup(t *testing.T) {
 	capture := &recordCapture{}
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           capture,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: capture,
 	})
 
 	grouped := logger.WithGroup("request").With("id", "req-1")
@@ -217,7 +217,7 @@ func TestLoggerExportedContextMethodsAndWithGroup(t *testing.T) {
 	grouped.WarnContext(context.Background(), "warn message")
 	grouped.ErrorContext(context.Background(), "error message")
 
-	records := capture.AllJSON()
+	records := capture.Records()
 	if len(records) != 4 {
 		t.Fatalf("captured records = %d, want 4: %#v", len(records), records)
 	}
@@ -251,7 +251,7 @@ func TestConfigPerRunDocDescribesImplementedBehavior(t *testing.T) {
 		}
 		for _, field := range structType.Fields.List {
 			for _, name := range field.Names {
-				if name.Name == "PerRun" && field.Doc != nil {
+				if name.Name == "PerRunJSONL" && field.Doc != nil {
 					comment = field.Doc.Text()
 					return false
 				}
@@ -261,17 +261,17 @@ func TestConfigPerRunDocDescribesImplementedBehavior(t *testing.T) {
 	})
 
 	if comment == "" {
-		t.Fatal("Config.PerRun has no doc comment")
+		t.Fatal("Config.PerRunJSONL has no doc comment")
 	}
 	lower := strings.ToLower(comment)
 	for _, forbidden := range []string{"reserved", "until requirement-19"} {
 		if strings.Contains(lower, forbidden) {
-			t.Fatalf("Config.PerRun doc = %q; must describe implemented per-run JSONL behavior, not future-only behavior", comment)
+			t.Fatalf("Config.PerRunJSONL doc = %q; must describe implemented per-run JSONL behavior, not future-only behavior", comment)
 		}
 	}
 	for _, want := range []string{"per-invocation", "JSONLDir", "RunLogPath", "RunLogLine", "daily"} {
 		if !strings.Contains(comment, want) {
-			t.Fatalf("Config.PerRun doc = %q; want mention of %q", comment, want)
+			t.Fatalf("Config.PerRunJSONL doc = %q; want mention of %q", comment, want)
 		}
 	}
 }
@@ -322,15 +322,15 @@ func TestNewConfigExposesFourSinkLoggerSurface(t *testing.T) {
 	jsonlDir := t.TempDir()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelDebug,
-		FileVerbosity:    slog.LevelDebug,
-		Console:          logging.ConsolePlain,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
-		PerRun:           false,
-		SourceInFiles:    true,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelDebug,
+		FileLevel:     slog.LevelDebug,
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
+		PerRunJSONL:   false,
+		SourceInFiles: true,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -339,7 +339,7 @@ func TestNewConfigExposesFourSinkLoggerSurface(t *testing.T) {
 	})
 
 	logger.Info("hello", "password", "secret")
-	logger.Event("process_start", "started", "token", "secret")
+	logger.Info("started", "event_type", "process_start", "token", "secret")
 	logger.Header("keel-dev", "v0.0.0")
 	logger.Section("Summary")
 	logger.Field("Result", "pass")
@@ -362,10 +362,10 @@ func TestNewConfigFansOutToAdditionalHandlers(t *testing.T) {
 	extra := newCaptureHandler()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleJSON,
-		Writer:   &console,
-		Handlers: []slog.Handler{extra},
+		Service:       "svc",
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		Handlers:      []slog.Handler{extra},
 	})
 
 	logger.Info("hello", "answer", 42)
@@ -390,10 +390,10 @@ func TestNewConfigRedactsBeforeAdditionalHandlerFanOut(t *testing.T) {
 	extra := newCaptureHandler()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleJSON,
-		Writer:   &console,
-		Handlers: []slog.Handler{extra},
+		Service:       "svc",
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		Handlers:      []slog.Handler{extra},
 	})
 
 	secret := "Bearer injected-handler-token"
@@ -431,10 +431,10 @@ func TestNewConfigRedactsBeforeAdditionalHandlerFanOut(t *testing.T) {
 func TestNewConfigPerRunJSONLSinkUsesInvocationFileAndTracksLines(t *testing.T) {
 	jsonlDir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleNone,
-		JSONLDir: jsonlDir,
-		PerRun:   true,
+		Service:     "svc",
+		Console:     logging.ConsoleNone,
+		JSONLDir:    jsonlDir,
+		PerRunJSONL: true,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -495,7 +495,7 @@ func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
 
 	daily := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, TextDir: dir, JSONLDir: dir})
 	dailyPeer := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, TextDir: dir})
-	perRun := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, JSONLDir: dir, PerRun: true})
+	perRun := mustNewLogger(t, logging.Config{Console: logging.ConsoleNone, Service: service, JSONLDir: dir, PerRunJSONL: true})
 	t.Cleanup(func() {
 		if err := perRun.Close(); err != nil {
 			t.Errorf("close per-run logger: %v", err)
@@ -520,7 +520,7 @@ func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
 	}, sets)
 
 	assertFilesAbsent(t, []string{oldDailyText, oldDailyJSONL, oldPerRun})
-	active := []string{daily.TextLogPath(), daily.JSONLLogPath(), perRun.RunLogPath()}
+	active := []string{daily.TextLogPath(), daily.RunLogPath(), perRun.RunLogPath()}
 	assertFilesExist(t, active)
 	skipped := 0
 	for _, set := range report.Sets {
@@ -545,7 +545,7 @@ func TestLiveLoggerFilesSurviveExternalRetention(t *testing.T) {
 			t.Fatalf("shared daily text sink missing %q: %s", message, textBody)
 		}
 	}
-	jsonlBody, err := os.ReadFile(daily.JSONLLogPath())
+	jsonlBody, err := os.ReadFile(daily.RunLogPath())
 	if err != nil {
 		t.Fatalf("read daily JSONL sink: %v", err)
 	}
@@ -604,7 +604,7 @@ func TestFileRetentionFailureWarnsAndKeepsLoggerWorking(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	records := readJSONLRecords(t, logger.JSONLLogPath())
+	records := readJSONLRecords(t, logger.RunLogPath())
 	warnings := 0
 	infoFound := false
 	for _, record := range records {
@@ -637,7 +637,7 @@ func TestFileRetentionFailureWarningBypassesFileVerbosity(t *testing.T) {
 		Console:       logging.ConsoleNone,
 		Service:       "retention-failure-threshold",
 		JSONLDir:      jsonlDir,
-		FileVerbosity: slog.LevelError,
+		FileLevel:     slog.LevelError,
 		FileRetention: 7 * 24 * time.Hour,
 	}, time.Now, func(context.Context, retention.Policy, []retention.FileSet) retention.Report {
 		return retention.Report{Sets: []retention.SetReport{{Name: "daily-jsonl", Dir: jsonlDir, Failed: 1}}}
@@ -649,7 +649,7 @@ func TestFileRetentionFailureWarningBypassesFileVerbosity(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	records := readJSONLRecords(t, logger.JSONLLogPath())
+	records := readJSONLRecords(t, logger.RunLogPath())
 	if len(records) != 1 || records[0]["msg"] != "log retention" || records[0]["level"] != "WARN" || records[0]["failed"] != float64(1) {
 		t.Fatalf("records = %#v, want exactly one WARN log retention record with failed=1", records)
 	}
@@ -663,7 +663,7 @@ func TestFileRetentionFailureWarningHonorsInjectedHandlerEnabled(t *testing.T) {
 		Console:       logging.ConsoleNone,
 		Service:       "retention-failure-disabled-handler",
 		JSONLDir:      jsonlDir,
-		FileVerbosity: slog.LevelError,
+		FileLevel:     slog.LevelError,
 		FileRetention: 7 * 24 * time.Hour,
 		Handlers:      []slog.Handler{disabledHandler{handled: &handled}},
 	}, time.Now, func(context.Context, retention.Policy, []retention.FileSet) retention.Report {
@@ -679,7 +679,7 @@ func TestFileRetentionFailureWarningHonorsInjectedHandlerEnabled(t *testing.T) {
 	if handled {
 		t.Fatal("retention warning called Handle after the injected handler disabled WARN")
 	}
-	records := readJSONLRecords(t, logger.JSONLLogPath())
+	records := readJSONLRecords(t, logger.RunLogPath())
 	if len(records) != 1 || records[0]["msg"] != "log retention" || records[0]["level"] != "WARN" || records[0]["failed"] != float64(1) {
 		t.Fatalf("records = %#v, want exactly one WARN log retention record with failed=1", records)
 	}
@@ -696,7 +696,7 @@ func TestFileRetentionPassLockContentionIsSilent(t *testing.T) {
 	if err := os.WriteFile(oldPath, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	handle, err := lock.Acquire(context.Background(), lock.Options{Dir: dir, MaxWait: 0}, "retention", lock.Exclusive)
+	handle, err := lock.Acquire(context.Background(), lock.Options{Dir: dir, MaxWait: 0}, "retention", lock.ModeExclusive)
 	if err != nil {
 		t.Fatalf("hold retention pass lock: %v", err)
 	}
@@ -716,7 +716,7 @@ func TestFileRetentionPassLockContentionIsSilent(t *testing.T) {
 	}
 
 	assertFilesExist(t, []string{oldPath})
-	for _, record := range readJSONLRecords(t, logger.JSONLLogPath()) {
+	for _, record := range readJSONLRecords(t, logger.RunLogPath()) {
 		if record["msg"] == "log retention" {
 			t.Fatalf("lock-held skip emitted retention record: %#v", record)
 		}
@@ -745,7 +745,7 @@ func TestFileRetentionAgesServicePerRunAndCompressedDailyFiles(t *testing.T) {
 		Service:       service,
 		TextDir:       dir,
 		JSONLDir:      dir,
-		PerRun:        true,
+		PerRunJSONL:   true,
 		FileRetention: 7 * 24 * time.Hour,
 	})
 	activePerRun := logger.RunLogPath()
@@ -819,7 +819,7 @@ func TestFileRetentionNeverRemovesNewlyOpenedActiveFiles(t *testing.T) {
 		Service:       "active-retention",
 		TextDir:       dir,
 		JSONLDir:      dir,
-		PerRun:        true,
+		PerRunJSONL:   true,
 		FileRetention: time.Nanosecond,
 	})
 	logger.Info("active files remain reachable")
@@ -858,11 +858,11 @@ func TestFileRetentionZeroLeavesMixedFilesUnchanged(t *testing.T) {
 	}
 
 	logger := mustNewLogger(t, logging.Config{
-		Console:  logging.ConsoleNone,
-		Service:  service,
-		TextDir:  dir,
-		JSONLDir: dir,
-		PerRun:   true,
+		Console:     logging.ConsoleNone,
+		Service:     service,
+		TextDir:     dir,
+		JSONLDir:    dir,
+		PerRunJSONL: true,
 	})
 	if err := logger.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -887,30 +887,30 @@ func TestLevelConvertersUseStrictLowercaseVocabulary(t *testing.T) {
 		"warn":  slog.LevelWarn,
 		"error": slog.LevelError,
 	} {
-		got, err := logging.LevelFromString(name)
+		got, err := logging.ParseLevel(name)
 		if err != nil {
-			t.Fatalf("LevelFromString(%q) returned error: %v", name, err)
+			t.Fatalf("ParseLevel(%q) returned error: %v", name, err)
 		}
 		if got != level {
-			t.Fatalf("LevelFromString(%q) = %s, want %s", name, got, level)
+			t.Fatalf("ParseLevel(%q) = %s, want %s", name, got, level)
 		}
-		if roundTrip := logging.LevelToString(level); roundTrip != name {
-			t.Fatalf("LevelToString(%s) = %q, want %q", level, roundTrip, name)
+		if roundTrip := logging.FormatLevel(level); roundTrip != name {
+			t.Fatalf("FormatLevel(%s) = %q, want %q", level, roundTrip, name)
 		}
 	}
 
-	got, err := logging.LevelFromString("")
+	got, err := logging.ParseLevel("")
 	if err != nil {
-		t.Fatalf("LevelFromString(empty) returned error: %v", err)
+		t.Fatalf("ParseLevel(empty) returned error: %v", err)
 	}
 	if got != slog.LevelInfo {
-		t.Fatalf("LevelFromString(empty) = %s, want info", got)
+		t.Fatalf("ParseLevel(empty) = %s, want info", got)
 	}
-	if _, err := logging.LevelFromString("warning"); err == nil {
-		t.Fatal("LevelFromString(\"warning\") returned nil error; want strict lowercase vocabulary only")
+	if _, err := logging.ParseLevel("warning"); err == nil {
+		t.Fatal("ParseLevel(\"warning\") returned nil error; want strict lowercase vocabulary only")
 	}
-	if _, err := logging.LevelFromString("bogus"); err == nil {
-		t.Fatal("LevelFromString(\"bogus\") returned nil error; want unknown non-empty input rejected")
+	if _, err := logging.ParseLevel("bogus"); err == nil {
+		t.Fatal("ParseLevel(\"bogus\") returned nil error; want unknown non-empty input rejected")
 	}
 }
 
@@ -921,13 +921,13 @@ func TestConfigVerbositySplitsConsoleAndFileSinks(t *testing.T) {
 	jsonlDir := t.TempDir()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelWarn,
-		FileVerbosity:    slog.LevelError,
-		Console:          logging.ConsolePlain,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelWarn,
+		FileLevel:     slog.LevelError,
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -952,7 +952,7 @@ func TestConfigVerbositySplitsConsoleAndFileSinks(t *testing.T) {
 		t.Fatalf("text sink = %q, want error only", text)
 	}
 
-	jsonlBytes, err := os.ReadFile(logger.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(logger.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl sink: %v", err)
 	}
@@ -969,11 +969,11 @@ func TestConfigVerbosityDefaultsPreserveConsoleInfoAndFileDebug(t *testing.T) {
 	jsonlDir := t.TempDir()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsolePlain,
-		Writer:   &console,
-		TextDir:  textDir,
-		JSONLDir: jsonlDir,
+		Service:       "svc",
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -994,7 +994,7 @@ func TestConfigVerbosityDefaultsPreserveConsoleInfoAndFileDebug(t *testing.T) {
 	if text := string(textBytes); !strings.Contains(text, "debug-record") || !strings.Contains(text, "info-record") {
 		t.Fatalf("text sink = %q, want default debug threshold", text)
 	}
-	jsonlBytes, err := os.ReadFile(logger.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(logger.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl sink: %v", err)
 	}
@@ -1022,7 +1022,7 @@ func TestLoggerDailySinkPathAccessorsReturnOpenedPaths(t *testing.T) {
 	if got, want := logger.TextLogPath(), textLogPath(textDir, "svc"); got != want {
 		t.Fatalf("TextLogPath = %q, want opened daily text path %q", got, want)
 	}
-	if got, want := logger.JSONLLogPath(), jsonLogPath(jsonlDir, "svc"); got != want {
+	if got, want := logger.RunLogPath(), jsonLogPath(jsonlDir, "svc"); got != want {
 		t.Fatalf("JSONLLogPath = %q, want opened daily JSONL path %q", got, want)
 	}
 
@@ -1030,7 +1030,7 @@ func TestLoggerDailySinkPathAccessorsReturnOpenedPaths(t *testing.T) {
 	if got := noFiles.TextLogPath(); got != "" {
 		t.Fatalf("TextLogPath without TextDir = %q, want empty", got)
 	}
-	if got := noFiles.JSONLLogPath(); got != "" {
+	if got := noFiles.RunLogPath(); got != "" {
 		t.Fatalf("JSONLLogPath without JSONLDir = %q, want empty", got)
 	}
 }
@@ -1057,13 +1057,13 @@ func TestSparseAIConsoleEmitsCuratedEventsAndKeepsDebugChildOutputInFiles(t *tes
 	jsonlDir := t.TempDir()
 
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelInfo,
-		FileVerbosity:    slog.LevelDebug,
-		Console:          logging.ConsoleSparseAI,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelInfo,
+		FileLevel:     slog.LevelDebug,
+		Console:       logging.ConsoleAI,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -1071,7 +1071,7 @@ func TestSparseAIConsoleEmitsCuratedEventsAndKeepsDebugChildOutputInFiles(t *tes
 		}
 	})
 
-	logger.Event("step", "running gate", "step", "test", "attempt", 1)
+	logger.Info("running gate", "event_type", "step", "step", "test", "attempt", 1)
 	logger.Debug("child stdout", "event_type", "process_output", "stream", "stdout", "data", "noise")
 
 	lines := strings.Split(strings.TrimSpace(console.String()), "\n")
@@ -1143,13 +1143,13 @@ func TestSparseAIConsoleEmitsCuratedEventsAndKeepsDebugChildOutputInFiles(t *tes
 func TestConsoleJSONRemainsVerboseRecordRendering(t *testing.T) {
 	var console bytes.Buffer
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelInfo,
-		Console:          logging.ConsoleJSON,
-		Writer:           &console,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelInfo,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
 	})
 
-	logger.Event("step", "running gate", "step", "test")
+	logger.Info("running gate", "event_type", "step", "step", "test")
 
 	var record map[string]any
 	if err := json.Unmarshal(bytes.TrimSpace(console.Bytes()), &record); err != nil {
@@ -1174,9 +1174,9 @@ func TestJSONOutput_HasG1Fields(t *testing.T) {
 
 	logger.Info("test message")
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got == nil {
-		t.Fatal("LastJSON returned nil -- no log output captured")
+		t.Fatal("LastRecord returned nil -- no log output captured")
 	}
 
 	// ts field must be present and RFC3339Nano-ish.
@@ -1224,7 +1224,7 @@ func TestJSONOutput_LevelIsUppercase(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, capture := newJSONCaptureLogger(t, "mcp")
 			tc.logFn(logger)
-			got := capture.LastJSON()
+			got := capture.LastRecord()
 			if got == nil {
 				t.Skip("log level below threshold -- not captured")
 			}
@@ -1238,10 +1238,10 @@ func TestJSONOutput_LevelIsUppercase(t *testing.T) {
 func TestContextualFields_AppearInJSON(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "mcp")
 
-	child := logger.With("req_id", "abc-123", "product", "openbrain", "memory_id", 42)
+	child := logger.With("req_id", "abc-123", "product", "keel", "memory_id", 42)
 	child.Info("contextual test")
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got == nil {
 		t.Fatal("no log output captured")
 	}
@@ -1262,7 +1262,7 @@ func TestLogger_IsTransparentNotAFilter(t *testing.T) {
 
 	logger.Info("test", "content", "secret-memory-body")
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got == nil {
 		t.Fatal("no log output captured")
 	}
@@ -1273,107 +1273,20 @@ func TestLogger_IsTransparentNotAFilter(t *testing.T) {
 	}
 }
 
-func TestRedactErr_StripsDSNPassword(t *testing.T) {
-	original := errors.New("connect postgres://admin:s3cret@db.host:5432/mydb: connection refused")
-	redacted := logging.RedactErr(original)
-
-	s := redacted.Error()
-	if strings.Contains(s, "s3cret") {
-		t.Errorf("RedactErr output still contains password: %s", s)
-	}
-	if !strings.Contains(s, "connection refused") {
-		t.Errorf("RedactErr should preserve the non-sensitive part, got: %s", s)
-	}
-}
-
-func TestRedactErr_StripsBearerToken(t *testing.T) {
-	original := errors.New("auth failed: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig was rejected")
-	redacted := logging.RedactErr(original)
-
-	s := redacted.Error()
-	if strings.Contains(s, "eyJhbGciOiJIUzI1NiJ9") {
-		t.Errorf("RedactErr output still contains bearer token: %s", s)
-	}
-}
-
-func TestRedactErr_StripsCredentialParams(t *testing.T) {
-	// issue-0111: credentials outside the userinfo position — query params and
-	// libpq keyword DSNs — must redact; credential-free strings pass unchanged.
-	tests := []struct {
-		name       string
-		input      string
-		mustHide   string // secret that must not survive; "" = passthrough case
-		wantMarker string // redaction marker expected in output
-	}{
-		{
-			name:       "userinfo form (existing contract)",
-			input:      "connect postgres://admin:s3cret@db.host:5432/mydb: refused",
-			mustHide:   "s3cret",
-			wantMarker: "postgres://admin:***@db.host:5432/mydb",
-		},
-		{
-			name:       "query-param password",
-			input:      "connect postgres://db.host:5432/mydb?password=qp-s3cret&sslmode=require: refused",
-			mustHide:   "qp-s3cret",
-			wantMarker: "password=***",
-		},
-		{
-			name:       "query-param sslpassword",
-			input:      "connect postgres://db.host:5432/mydb?sslmode=require&sslpassword=ssl-s3cret: refused",
-			mustHide:   "ssl-s3cret",
-			wantMarker: "sslpassword=***",
-		},
-		{
-			name:       "libpq keyword DSN",
-			input:      "parse config: host=db.host password=kw-s3cret dbname=mydb: invalid",
-			mustHide:   "kw-s3cret",
-			wantMarker: "password=***",
-		},
-		{
-			name:  "credential-free URL passes through unchanged",
-			input: "GET https://db.host:5432/healthz?timeout=5s returned 503",
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := logging.RedactErr(errors.New(tc.input)).Error()
-			if tc.mustHide == "" {
-				if got != tc.input {
-					t.Errorf("credential-free input was altered:\n in:  %s\n out: %s", tc.input, got)
-				}
-				return
-			}
-			if strings.Contains(got, tc.mustHide) {
-				t.Errorf("output still contains secret %q: %s", tc.mustHide, got)
-			}
-			if !strings.Contains(got, tc.wantMarker) {
-				t.Errorf("output missing redaction marker %q: %s", tc.wantMarker, got)
-			}
-		})
-	}
-}
-
-func TestRedactErr_NilIsNil(t *testing.T) {
-	if logging.RedactErr(nil) != nil {
-		t.Error("RedactErr(nil) should return nil")
-	}
-}
-
 func TestRecordCapture_Reset(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "mcp")
 
 	logger.Info("first")
 	capture.Reset()
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got != nil {
-		t.Errorf("after Reset(), LastJSON() should return nil, got %v", got)
+		t.Errorf("after Reset(), LastRecord() should return nil, got %v", got)
 	}
 
 	logger.Info("second")
-	got = capture.LastJSON()
+	got = capture.LastRecord()
 	if got == nil {
-		t.Fatal("after logging post-Reset, LastJSON() should return data")
+		t.Fatal("after logging post-Reset, LastRecord() should return data")
 	}
 	if msg, _ := got["msg"].(string); msg != "second" {
 		t.Errorf("msg = %q, want 'second'", msg)
@@ -1409,12 +1322,12 @@ func TestModuleContextAppearsOnlyInFileSinks(t *testing.T) {
 	textDir := t.TempDir()
 	jsonlDir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsolePlain,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	}).With("module", "keel/exec")
 	t.Cleanup(func() { _ = logger.Close() })
 
@@ -1451,12 +1364,12 @@ func TestGroupedModuleContextAppearsOnlyInFileSinks(t *testing.T) {
 	textDir := t.TempDir()
 	jsonlDir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsolePlain,
-		Writer:           &console,
-		TextDir:          textDir,
-		JSONLDir:         jsonlDir,
+		Service:       "svc",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleHuman,
+		ConsoleWriter: &console,
+		TextDir:       textDir,
+		JSONLDir:      jsonlDir,
 	}).WithGroup("ctx").With("module", "keel/exec")
 	t.Cleanup(func() { _ = logger.Close() })
 
@@ -1560,11 +1473,11 @@ func TestJSONOutput_FileSinkRetainsDebugWhenConsoleUsesInfo(t *testing.T) {
 	var console bytes.Buffer
 	dir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "openbrain-client",
-		ConsoleVerbosity: slog.LevelInfo,
-		Console:          logging.ConsoleJSON,
-		Writer:           &console,
-		JSONLDir:         dir,
+		Service:       "keel-client",
+		ConsoleLevel:  slog.LevelInfo,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		JSONLDir:      dir,
 	})
 
 	logger.Debug("debug detail", "chunk", "stdout payload")
@@ -1581,7 +1494,7 @@ func TestJSONOutput_FileSinkRetainsDebugWhenConsoleUsesInfo(t *testing.T) {
 		t.Fatalf("console did not emit INFO record: %q", consoleRaw)
 	}
 
-	fileData, err := os.ReadFile(jsonLogPath(dir, "openbrain-client"))
+	fileData, err := os.ReadFile(jsonLogPath(dir, "keel-client"))
 	if err != nil {
 		t.Fatalf("read JSONL file sink: %v", err)
 	}
@@ -1597,14 +1510,14 @@ func TestJSONOutput_FileSinkRetainsDebugWhenConsoleUsesInfo(t *testing.T) {
 // DHF-TEST: keel/requirement-5, openbrain/requirement-151
 func TestConsoleOutput_HumanReadableAndRedacted(t *testing.T) {
 	capture := &recordCapture{}
-	logger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           capture,
-		ConsoleOmitKeys:  []string{"service"},
+	logger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:         "cli",
+		ConsoleLevel:    slog.LevelDebug,
+		ConsoleWriter:   capture,
+		ConsoleOmitKeys: []string{"service"},
 	})
 
-	logger.Warn("connect failed", "dsn", "postgres://admin:s3cret@db.host:5432/openbrain", "attempt", 2)
+	logger.Warn("connect failed", "dsn", "postgres://admin:s3cret@db.host:5432/keel", "attempt", 2)
 
 	raw := capture.LastRaw()
 	if raw == "" {
@@ -1622,7 +1535,7 @@ func TestConsoleOutput_HumanReadableAndRedacted(t *testing.T) {
 	if strings.Contains(raw, "s3cret") {
 		t.Fatalf("console output leaked DSN password: %q", raw)
 	}
-	if !strings.Contains(raw, "postgres://admin:***@db.host:5432/openbrain") {
+	if !strings.Contains(raw, "postgres://admin:***@db.host:5432/keel") {
 		t.Fatalf("console output missing redacted DSN: %q", raw)
 	}
 }
@@ -1630,16 +1543,16 @@ func TestConsoleOutput_HumanReadableAndRedacted(t *testing.T) {
 // DHF-TEST: openbrain/requirement-151, openbrain/requirement-32
 func TestConsoleOutput_OmitsConfiguredContextKeysButJSONRetainsThem(t *testing.T) {
 	var consoleBuf bytes.Buffer
-	consoleLogger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "openbrain-client",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &consoleBuf,
-		ConsoleOmitKeys:  []string{"service", "cr", "verb"},
+	consoleLogger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:         "keel-client",
+		ConsoleLevel:    slog.LevelDebug,
+		ConsoleWriter:   &consoleBuf,
+		ConsoleOmitKeys: []string{"service", "cr", "verb"},
 	}).With("cr", "openbrain/change_request-394", "verb", "dev")
 	consoleLogger.Info("disk check", "free_mib", 2048)
 
 	consoleRaw := consoleBuf.String()
-	for _, omitted := range []string{"service=openbrain-client", "cr=openbrain/change_request-394", "verb=dev"} {
+	for _, omitted := range []string{"service=keel-client", "cr=openbrain/change_request-394", "verb=dev"} {
 		if strings.Contains(consoleRaw, omitted) {
 			t.Fatalf("console output included denylisted attr %q in %q", omitted, consoleRaw)
 		}
@@ -1648,9 +1561,9 @@ func TestConsoleOutput_OmitsConfiguredContextKeysButJSONRetainsThem(t *testing.T
 		t.Fatalf("console output dropped per-event attr: %q", consoleRaw)
 	}
 
-	jsonLogger, jsonCapture := newJSONCaptureLogger(t, "openbrain-client")
+	jsonLogger, jsonCapture := newJSONCaptureLogger(t, "keel-client")
 	jsonLogger.With("cr", "openbrain/change_request-394", "verb", "dev").Info("disk check", "free_mib", 2048)
-	got := jsonCapture.LastJSON()
+	got := jsonCapture.LastRecord()
 	for _, key := range []string{"service", "cr", "verb", "free_mib"} {
 		if _, ok := got[key]; !ok {
 			t.Fatalf("JSON output missing %q in %#v", key, got)
@@ -1661,13 +1574,13 @@ func TestConsoleOutput_OmitsConfiguredContextKeysButJSONRetainsThem(t *testing.T
 // DHF-TEST: openbrain/requirement-151
 func TestConsoleOutput_UsesStructuredHumanRunStyle(t *testing.T) {
 	var buf bytes.Buffer
-	logger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "openbrain-dev",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &buf,
+	logger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "keel-dev",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &buf,
 	})
 
-	logger.Header("openbrain-dev", "v0.0.0-dev")
+	logger.Header("keel-dev", "v0.0.0-dev")
 	logger.Fields([]logging.FieldRow{
 		{Label: "Directory", Value: "./Product/"},
 		{Label: "Files to process", Value: 4},
@@ -1689,7 +1602,7 @@ func TestConsoleOutput_UsesStructuredHumanRunStyle(t *testing.T) {
 	if !strings.Contains(lines[0], strings.Repeat("=", 70)) || !strings.Contains(lines[2], strings.Repeat("=", 70)) {
 		t.Fatalf("header is not framed by 70-character rules:\n%s", buf.String())
 	}
-	if !strings.Contains(lines[1], "openbrain-dev v0.0.0-dev") {
+	if !strings.Contains(lines[1], "keel-dev v0.0.0-dev") {
 		t.Fatalf("header title/version missing from %q", lines[1])
 	}
 	if !strings.Contains(lines[3], "Directory        : ./Product/") {
@@ -1713,10 +1626,10 @@ func TestConsoleOutput_UsesStructuredHumanRunStyle(t *testing.T) {
 func TestConsoleOutput_RendersBannersByConsoleMode(t *testing.T) {
 	var plain bytes.Buffer
 	plainLogger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsolePlain,
-		Service:          "keel-dev",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &plain,
+		Console:       logging.ConsoleHuman,
+		Service:       "keel-dev",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &plain,
 	})
 	plainLogger.Header("keel-dev ci", "v1.2.3")
 	plainLogger.Section("Gate")
@@ -1741,9 +1654,9 @@ func TestConsoleOutput_RendersBannersByConsoleMode(t *testing.T) {
 
 	var sparse bytes.Buffer
 	sparseLogger := mustNewLogger(t, logging.Config{
-		Console: logging.ConsoleSparseAI,
-		Service: "keel-dev",
-		Writer:  &sparse,
+		Console:       logging.ConsoleAI,
+		Service:       "keel-dev",
+		ConsoleWriter: &sparse,
 	})
 	sparseLogger.Header("keel-dev ci", "v1.2.3")
 	sparseLogger.Section("Gate")
@@ -1763,9 +1676,9 @@ func TestConsoleOutput_RendersBannersByConsoleMode(t *testing.T) {
 
 	var jsonBuf bytes.Buffer
 	jsonLogger := mustNewLogger(t, logging.Config{
-		Console: logging.ConsoleJSON,
-		Service: "keel-dev",
-		Writer:  &jsonBuf,
+		Console:       logging.ConsoleJSON,
+		Service:       "keel-dev",
+		ConsoleWriter: &jsonBuf,
 	})
 	jsonLogger.Header("keel-dev ci", "v1.2.3")
 	jsonLogger.Section("Gate")
@@ -1789,10 +1702,10 @@ func TestLoggerBuildIdentityEmitsBannerAndStructuredRecord(t *testing.T) {
 	var console bytes.Buffer
 	jsonlDir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Console:  logging.ConsolePlain,
-		Service:  "keel-dev",
-		Writer:   &console,
-		JSONLDir: jsonlDir,
+		Console:       logging.ConsoleHuman,
+		Service:       "keel-dev",
+		ConsoleWriter: &console,
+		JSONLDir:      jsonlDir,
 	})
 	t.Cleanup(func() {
 		if err := logger.Close(); err != nil {
@@ -1800,13 +1713,13 @@ func TestLoggerBuildIdentityEmitsBannerAndStructuredRecord(t *testing.T) {
 		}
 	})
 
-	logger.BuildIdentity("keel-dev ci", "v1.2.3", "")
+	logger.StartupBanner("keel-dev ci", "v1.2.3", "")
 
 	if out := console.String(); !strings.Contains(out, "keel-dev ci v1.2.3") {
 		t.Fatalf("plain console missing startup banner:\n%s", out)
 	}
 
-	jsonlBytes, err := os.ReadFile(logger.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(logger.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl sink: %v", err)
 	}
@@ -1834,10 +1747,10 @@ func TestConsoleOutput_LevelThresholdAndColorGating(t *testing.T) {
 	t.Setenv("NO_COLOR", "")
 
 	var plain bytes.Buffer
-	plainLogger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelInfo,
-		Writer:           &plain,
+	plainLogger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelInfo,
+		ConsoleWriter: &plain,
 	})
 	plainLogger.Debug("hidden")
 	plainLogger.Info("visible")
@@ -1853,12 +1766,11 @@ func TestConsoleOutput_LevelThresholdAndColorGating(t *testing.T) {
 	}
 
 	var colored bytes.Buffer
-	colorLogger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &colored,
-		ForceColor:       true,
-		DisableColor:     false,
+	colorLogger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &colored,
+		Color:         term.ColorAlways,
 	})
 	colorLogger.Warn("careful")
 	if got := colored.String(); !strings.Contains(got, "\x1b[90m") || !strings.Contains(got, "\x1b[33mWARN\x1b[0m") {
@@ -1867,11 +1779,11 @@ func TestConsoleOutput_LevelThresholdAndColorGating(t *testing.T) {
 
 	t.Setenv("NO_COLOR", "1")
 	var noColor bytes.Buffer
-	noColorLogger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &noColor,
-		ForceColor:       true,
+	noColorLogger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &noColor,
+		Color:         term.ColorAlways,
 	})
 	noColorLogger.Error("forced error")
 	if got := noColor.String(); !strings.Contains(got, "\x1b[") {
@@ -1879,10 +1791,10 @@ func TestConsoleOutput_LevelThresholdAndColorGating(t *testing.T) {
 	}
 
 	var autoNoColor bytes.Buffer
-	autoLogger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &autoNoColor,
+	autoLogger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &autoNoColor,
 	})
 	autoLogger.Error("plain error")
 	if got := autoNoColor.String(); strings.Contains(got, "\x1b[") {
@@ -1903,11 +1815,11 @@ func TestConsolePlainColorsAttributeKeysAndValuesByKind(t *testing.T) {
 
 	var colored bytes.Buffer
 	colorLogger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &colored,
-		ForceColor:       true,
+		Console:       logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &colored,
+		Color:         term.ColorAlways,
 	})
 	colorLogger.Info("attrs",
 		"addr", ":8080",
@@ -1931,7 +1843,7 @@ func TestConsolePlainColorsAttributeKeysAndValuesByKind(t *testing.T) {
 		ansiCyan + "group" + ansiReset + "={inner=x}",
 	} {
 		if !strings.Contains(got, want) {
-			t.Fatalf("colored ConsolePlain output missing %q in %q", want, got)
+			t.Fatalf("colored ConsoleHuman output missing %q in %q", want, got)
 		}
 	}
 	for _, forbidden := range []string{
@@ -1943,25 +1855,24 @@ func TestConsolePlainColorsAttributeKeysAndValuesByKind(t *testing.T) {
 		ansiGreen + "{inner=x}" + ansiReset,
 	} {
 		if strings.Contains(got, forbidden) {
-			t.Fatalf("ConsolePlain colored a string/group value with %q in %q", forbidden, got)
+			t.Fatalf("ConsoleHuman colored a string/group value with %q in %q", forbidden, got)
 		}
 	}
 
 	var plain bytes.Buffer
 	plainLogger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &plain,
-		ForceColor:       true,
-		DisableColor:     true,
+		Console:       logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &plain,
+		Color:         term.ColorNever,
 	})
 	plainLogger.Info("attrs", "addr", ":8080", "i", int64(3), "ok", true, "took", 1200*time.Millisecond)
 	if got := plain.String(); strings.Contains(got, "\x1b") {
-		t.Fatalf("disabled ConsolePlain output contains ANSI escape: %q", got)
+		t.Fatalf("disabled ConsoleHuman output contains ANSI escape: %q", got)
 	}
 	if got := strings.TrimSpace(plain.String()); !regexp.MustCompile(`^\d{2}:\d{2}:\d{2} INFO  attrs service=cli addr=:8080 i=3 ok=true took=1.2s$`).MatchString(got) {
-		t.Fatalf("disabled ConsolePlain output changed baseline format: %q", got)
+		t.Fatalf("disabled ConsoleHuman output changed baseline format: %q", got)
 	}
 }
 
@@ -1970,14 +1881,14 @@ func TestAttributeColoringDoesNotAffectNonPlainConsoleOrFileSinks(t *testing.T) 
 	t.Setenv("NO_COLOR", "")
 	attrs := []any{"i", int64(3), "u", uint64(4), "f", 5.5, "ok", true, "took", 1200 * time.Millisecond, "service", "gateway"}
 
-	for _, console := range []logging.Console{logging.ConsoleSparseAI, logging.ConsoleJSON} {
+	for _, console := range []logging.Console{logging.ConsoleAI, logging.ConsoleJSON} {
 		var buf bytes.Buffer
 		logger := mustNewLogger(t, logging.Config{
-			Console:          console,
-			Service:          "cli",
-			ConsoleVerbosity: slog.LevelDebug,
-			Writer:           &buf,
-			ForceColor:       true,
+			Console:       console,
+			Service:       "cli",
+			ConsoleLevel:  slog.LevelDebug,
+			ConsoleWriter: &buf,
+			Color:         term.ColorAlways,
 		})
 		logger.Info("attrs", attrs...)
 		if got := buf.String(); strings.Contains(got, "\x1b") {
@@ -1988,14 +1899,14 @@ func TestAttributeColoringDoesNotAffectNonPlainConsoleOrFileSinks(t *testing.T) 
 	var console bytes.Buffer
 	dir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsolePlain,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		FileVerbosity:    slog.LevelDebug,
-		Writer:           &console,
-		TextDir:          dir,
-		JSONLDir:         dir,
-		ForceColor:       true,
+		Console:       logging.ConsoleHuman,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		FileLevel:     slog.LevelDebug,
+		ConsoleWriter: &console,
+		TextDir:       dir,
+		JSONLDir:      dir,
+		Color:         term.ColorAlways,
 	})
 	logger.Info("attrs", attrs...)
 	if err := logger.Close(); err != nil {
@@ -2008,7 +1919,7 @@ func TestAttributeColoringDoesNotAffectNonPlainConsoleOrFileSinks(t *testing.T) 
 	if strings.Contains(string(textBytes), "\x1b") {
 		t.Fatalf("text sink contains ANSI escape: %q", string(textBytes))
 	}
-	jsonlBytes, err := os.ReadFile(logger.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(logger.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl log: %v", err)
 	}
@@ -2022,11 +1933,11 @@ func TestConsoleOutput_WritesRollingHumanFileAtDebug(t *testing.T) {
 	dir := t.TempDir()
 
 	var console bytes.Buffer
-	logger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "openbrain-dev",
-		ConsoleVerbosity: slog.LevelInfo,
-		Writer:           &console,
-		TextDir:          dir,
+	logger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "keel-dev",
+		ConsoleLevel:  slog.LevelInfo,
+		ConsoleWriter: &console,
+		TextDir:       dir,
 	})
 	t.Cleanup(func() { _ = logger.Close() })
 	logger.Debug("debug detail")
@@ -2035,7 +1946,7 @@ func TestConsoleOutput_WritesRollingHumanFileAtDebug(t *testing.T) {
 	if strings.Contains(console.String(), "debug detail") {
 		t.Fatalf("console emitted DEBUG despite INFO threshold: %q", console.String())
 	}
-	today := textLogPath(dir, "openbrain-dev")
+	today := textLogPath(dir, "keel-dev")
 	body, err := os.ReadFile(today)
 	if err != nil {
 		t.Fatalf("read current human log %s: %v", today, err)
@@ -2047,7 +1958,7 @@ func TestConsoleOutput_WritesRollingHumanFileAtDebug(t *testing.T) {
 	if !strings.Contains(got, "\tINFO\t") || !strings.Contains(got, "run started") {
 		t.Fatalf("file sink did not capture INFO detail: %q", got)
 	}
-	if !regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\t(?:DEBUG|INFO)\topenbrain-dev\s+\t`).MatchString(got) {
+	if !regexp.MustCompile(`\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\t(?:DEBUG|INFO)\tkeel-dev\s+\t`).MatchString(got) {
 		t.Fatalf("file sink does not use full timestamp, level, padded source tabs: %q", got)
 	}
 }
@@ -2165,9 +2076,9 @@ func TestFileRetentionLeavesFilesOutsideExactServiceDateShape(t *testing.T) {
 	dir := t.TempDir()
 	oldDate := time.Now().AddDate(0, 0, -60).Format("2006-01-02")
 	seeded := []string{
-		filepath.Join(dir, "openbrain-client-"+oldDate+".log"),
-		filepath.Join(dir, "openbrain-client-"+oldDate+".jsonl"),
-		filepath.Join(dir, "openbrain-notes.log"),
+		filepath.Join(dir, "keel-client-"+oldDate+".log"),
+		filepath.Join(dir, "keel-client-"+oldDate+".jsonl"),
+		filepath.Join(dir, "keel-notes.log"),
 	}
 	for _, path := range seeded {
 		if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
@@ -2177,7 +2088,7 @@ func TestFileRetentionLeavesFilesOutsideExactServiceDateShape(t *testing.T) {
 
 	logger := mustNewLogger(t, logging.Config{
 		Console:       logging.ConsoleNone,
-		Service:       "openbrain",
+		Service:       "keel",
 		TextDir:       dir,
 		JSONLDir:      dir,
 		FileRetention: 30 * 24 * time.Hour,
@@ -2275,12 +2186,12 @@ func TestLoggerFansOutToConsoleHumanFileAndJSONFile(t *testing.T) {
 	dir := t.TempDir()
 
 	var console bytes.Buffer
-	logger := mustNewLogger(t, logging.Config{Console: logging.ConsolePlain,
-		Service:          "openbrain-client",
-		ConsoleVerbosity: slog.LevelInfo,
-		Writer:           &console,
-		TextDir:          dir,
-		JSONLDir:         dir,
+	logger := mustNewLogger(t, logging.Config{Console: logging.ConsoleHuman,
+		Service:       "keel-client",
+		ConsoleLevel:  slog.LevelInfo,
+		ConsoleWriter: &console,
+		TextDir:       dir,
+		JSONLDir:      dir,
 	})
 	t.Cleanup(func() { _ = logger.Close() })
 	logger.Debug("debug detail", "token", "secret-value")
@@ -2293,7 +2204,7 @@ func TestLoggerFansOutToConsoleHumanFileAndJSONFile(t *testing.T) {
 		t.Fatalf("console output is not human text: %q", console.String())
 	}
 
-	humanData, err := os.ReadFile(textLogPath(dir, "openbrain-client"))
+	humanData, err := os.ReadFile(textLogPath(dir, "keel-client"))
 	if err != nil {
 		t.Fatalf("read human log: %v", err)
 	}
@@ -2301,7 +2212,7 @@ func TestLoggerFansOutToConsoleHumanFileAndJSONFile(t *testing.T) {
 		t.Fatalf("human file did not capture DEBUG text detail: %q", got)
 	}
 
-	jsonData, err := os.ReadFile(jsonLogPath(dir, "openbrain-client"))
+	jsonData, err := os.ReadFile(jsonLogPath(dir, "keel-client"))
 	if err != nil {
 		t.Fatalf("read JSON log: %v", err)
 	}
@@ -2389,42 +2300,42 @@ func TestAllHandlers_RedactSensitiveTokenAttributes(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// AllJSON tests — BLOCKER 4
-// AllJSON() []map[string]any does not exist yet on RecordCapture.
+// Records tests — BLOCKER 4
+// Records() []map[string]any does not exist yet on RecordCapture.
 // These tests are RED until the implementation lands in pkg/logging/logging.go.
 // ---------------------------------------------------------------------------
 
-// TestRecordCapture_AllJSON_Empty asserts that AllJSON returns an empty (not nil)
+// TestRecordCapture_AllJSON_Empty asserts that Records returns an empty (not nil)
 // slice when the capture buffer is empty.
 func TestRecordCapture_AllJSON_Empty(t *testing.T) {
 	_, capture := newJSONCaptureLogger(t, "mcp")
-	got := capture.AllJSON()
+	got := capture.Records()
 	// An empty buffer has no lines to return. Allow nil or empty slice.
 	if len(got) != 0 {
-		t.Errorf("AllJSON on empty buffer returned %d items, want 0", len(got))
+		t.Errorf("Records on empty buffer returned %d items, want 0", len(got))
 	}
 }
 
 // TestRecordCapture_AllJSON_SingleLine asserts that after one log call,
-// AllJSON returns a slice of length 1 whose only element is the parsed JSON.
+// Records returns a slice of length 1 whose only element is the parsed JSON.
 func TestRecordCapture_AllJSON_SingleLine(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "web-ui")
 	logger.Info("hello")
 
-	got := capture.AllJSON()
+	got := capture.Records()
 	if len(got) != 1 {
-		t.Fatalf("AllJSON returned %d items, want 1", len(got))
+		t.Fatalf("Records returned %d items, want 1", len(got))
 	}
 	if got[0]["msg"] != "hello" {
-		t.Errorf("AllJSON[0][msg] = %v, want %q", got[0]["msg"], "hello")
+		t.Errorf("Records[0][msg] = %v, want %q", got[0]["msg"], "hello")
 	}
 }
 
-// TestRecordCapture_AllJSON_MultipleLines asserts that AllJSON returns all
+// TestRecordCapture_AllJSON_MultipleLines asserts that Records returns all
 // captured lines in emission order — the key behavior that differentiates it
-// from LastJSON (which returns only the final line).
+// from LastRecord (which returns only the final line).
 //
-// This test fails if AllJSON is implemented as an alias for LastJSON, or if
+// This test fails if Records is implemented as an alias for LastRecord, or if
 // it reverses order, or if it drops any intermediate line.
 func TestRecordCapture_AllJSON_MultipleLines(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "web-ui")
@@ -2432,9 +2343,9 @@ func TestRecordCapture_AllJSON_MultipleLines(t *testing.T) {
 	logger.Warn("line-two")
 	logger.Error("line-three")
 
-	got := capture.AllJSON()
+	got := capture.Records()
 	if len(got) != 3 {
-		t.Fatalf("AllJSON returned %d items, want 3", len(got))
+		t.Fatalf("Records returned %d items, want 3", len(got))
 	}
 
 	// Assert order and content of each line.
@@ -2442,15 +2353,15 @@ func TestRecordCapture_AllJSON_MultipleLines(t *testing.T) {
 	wantLevels := []string{"INFO", "WARN", "ERROR"}
 	for i, want := range wantMsgs {
 		if got[i]["msg"] != want {
-			t.Errorf("AllJSON[%d][msg] = %v, want %q", i, got[i]["msg"], want)
+			t.Errorf("Records[%d][msg] = %v, want %q", i, got[i]["msg"], want)
 		}
 		if got[i]["level"] != wantLevels[i] {
-			t.Errorf("AllJSON[%d][level] = %v, want %q", i, got[i]["level"], wantLevels[i])
+			t.Errorf("Records[%d][level] = %v, want %q", i, got[i]["level"], wantLevels[i])
 		}
 	}
 }
 
-// TestRecordCapture_AllJSON_AfterReset asserts that after Reset(), AllJSON
+// TestRecordCapture_AllJSON_AfterReset asserts that after Reset(), Records
 // returns only lines logged after the reset.
 func TestRecordCapture_AllJSON_AfterReset(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "web-ui")
@@ -2458,35 +2369,35 @@ func TestRecordCapture_AllJSON_AfterReset(t *testing.T) {
 	capture.Reset()
 	logger.Warn("after-reset")
 
-	got := capture.AllJSON()
+	got := capture.Records()
 	if len(got) != 1 {
-		t.Fatalf("AllJSON after Reset returned %d items, want 1", len(got))
+		t.Fatalf("Records after Reset returned %d items, want 1", len(got))
 	}
 	if got[0]["msg"] != "after-reset" {
-		t.Errorf("AllJSON[0][msg] = %v, want %q", got[0]["msg"], "after-reset")
+		t.Errorf("Records[0][msg] = %v, want %q", got[0]["msg"], "after-reset")
 	}
 }
 
 // TestRecordCapture_AllJSON_LastJSONAgreement asserts that when there is at
-// least one line, AllJSON()[last] and LastJSON() decode to the same content.
+// least one line, Records()[last] and LastRecord() decode to the same content.
 // This verifies the two methods are reading the same buffer and not diverging.
 func TestRecordCapture_AllJSON_LastJSONAgreement(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "web-ui")
 	logger.Info("first")
 	logger.Error("second")
 
-	all := capture.AllJSON()
-	last := capture.LastJSON()
+	all := capture.Records()
+	last := capture.LastRecord()
 	if len(all) == 0 {
-		t.Fatal("AllJSON returned empty slice")
+		t.Fatal("Records returned empty slice")
 	}
 	if last == nil {
-		t.Fatal("LastJSON returned nil")
+		t.Fatal("LastRecord returned nil")
 	}
-	// The last element of AllJSON must equal LastJSON.
+	// The last element of Records must equal LastRecord.
 	finalAllJSON := all[len(all)-1]
 	if finalAllJSON["msg"] != last["msg"] {
-		t.Errorf("AllJSON[last][msg] = %v, LastJSON[msg] = %v — disagreement",
+		t.Errorf("Records[last][msg] = %v, LastRecord[msg] = %v — disagreement",
 			finalAllJSON["msg"], last["msg"])
 	}
 }

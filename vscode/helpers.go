@@ -151,21 +151,21 @@ func MergeGoAggregateResult(current, next RunEvent) RunEvent {
 		return next
 	}
 	current.DurationMS += next.DurationMS
-	if next.Event == "failed" || next.Event == "errored" {
+	if next.Event == RunEventKindFailed || next.Event == RunEventKindErrored {
 		current.Event = next.Event
 		current.Message = next.Message
-	} else if next.Event == "skipped" && current.Event == "passed" {
-		current.Event = "skipped"
+	} else if next.Event == RunEventKindSkipped && current.Event == RunEventKindPassed {
+		current.Event = RunEventKindSkipped
 		current.Message = next.Message
 	}
 	return current
 }
 
-// GoElapsedMillis converts a go test -json Elapsed value (seconds) to
+// GoElapsedMS converts a go test -json Elapsed value (seconds) to
 // milliseconds, falling back to wall-clock elapsed when Elapsed is absent.
 //
 // DHF-REQ: keel/requirement-23
-func GoElapsedMillis(elapsed float64, start time.Time) int64 {
+func GoElapsedMS(elapsed float64, start time.Time) int64 {
 	if elapsed > 0 {
 		return int64(elapsed * 1000)
 	}

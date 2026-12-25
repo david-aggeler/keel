@@ -28,7 +28,7 @@ const (
 	// DisplayClassOrdinal is a display toggle rather than a description
 	// segment: it governs the ordinal prefix the consumer renders onto a
 	// label, derived at render time from the item's emission index. It is
-	// therefore absent from DisplayClassOrder, and it is the one toggle whose
+	// therefore absent from DisplayClassOrder(), and it is the one toggle whose
 	// default is off — the shipped tree loses a prefix it used to show, and
 	// that change is deliberate (keel/ac-562).
 	//
@@ -36,15 +36,17 @@ const (
 	DisplayClassOrdinal DisplayClass = "ordinal"
 )
 
-// DisplayClassOrder is the fixed sequence the classes render in. It is the
+// DisplayClassOrder() is the fixed sequence the classes render in. It is the
 // single statement of that order on the Go side.
 //
 // DHF-REQ: keel/requirement-139
-var DisplayClassOrder = []DisplayClass{
-	DisplayClassDescription,
-	DisplayClassLastRun,
-	DisplayClassDesiredState,
-	DisplayClassFindings,
+func DisplayClassOrder() []DisplayClass {
+	return []DisplayClass{
+		DisplayClassDescription,
+		DisplayClassLastRun,
+		DisplayClassDesiredState,
+		DisplayClassFindings,
+	}
 }
 
 // DisplayConfig carries one toggle per fact class. It is the decoded form of
@@ -55,10 +57,10 @@ var DisplayClassOrder = []DisplayClass{
 //
 // DHF-REQ: keel/requirement-139
 type DisplayConfig struct {
-	Description  bool `json:"description"`
-	LastRun      bool `json:"lastRun"`
-	DesiredState bool `json:"desiredState"`
-	Findings     bool `json:"findings"`
+	Description     bool `json:"description"`
+	LastRun         bool `json:"lastRun"`
+	DesiredStateRow bool `json:"desiredState"`
+	Findings        bool `json:"findings"`
 	// Ordinal governs the label prefix, not a description segment, and it is
 	// the one toggle that defaults off.
 	//
@@ -100,7 +102,7 @@ func (c *DisplayConfig) field(class DisplayClass) *bool {
 	case DisplayClassLastRun:
 		return &c.LastRun
 	case DisplayClassDesiredState:
-		return &c.DesiredState
+		return &c.DesiredStateRow
 	case DisplayClassFindings:
 		return &c.Findings
 	case DisplayClassOrdinal:
@@ -115,8 +117,8 @@ func (c *DisplayConfig) field(class DisplayClass) *bool {
 // switch the decoder writes through, so a toggle cannot be accepted by one and
 // unnamed by the other.
 func displayToggleNames() []string {
-	names := make([]string, 0, len(DisplayClassOrder)+1)
-	for _, class := range DisplayClassOrder {
+	names := make([]string, 0, len(DisplayClassOrder())+1)
+	for _, class := range DisplayClassOrder() {
 		names = append(names, string(class))
 	}
 	return append(names, string(DisplayClassOrdinal))
@@ -129,7 +131,7 @@ func displayToggleNames() []string {
 //
 // DHF-REQ: keel/requirement-139, keel/requirement-137
 func DefaultDisplayConfig() DisplayConfig {
-	return DisplayConfig{Description: true, LastRun: true, DesiredState: true, Findings: true}
+	return DisplayConfig{Description: true, LastRun: true, DesiredStateRow: true, Findings: true}
 }
 
 // Enabled reports whether the named class renders under this configuration.
@@ -142,7 +144,7 @@ func (c DisplayConfig) Enabled(class DisplayClass) bool {
 	case DisplayClassLastRun:
 		return c.LastRun
 	case DisplayClassDesiredState:
-		return c.DesiredState
+		return c.DesiredStateRow
 	case DisplayClassFindings:
 		return c.Findings
 	case DisplayClassOrdinal:
@@ -163,7 +165,7 @@ func (c DisplayConfig) Enabled(class DisplayClass) bool {
 // DHF-REQ: keel/requirement-139
 func RenderDescription(item TestItem, display DisplayConfig) string {
 	var segments []string
-	for _, class := range DisplayClassOrder {
+	for _, class := range DisplayClassOrder() {
 		if !display.Enabled(class) {
 			continue
 		}
@@ -180,7 +182,7 @@ func RenderDescription(item TestItem, display DisplayConfig) string {
 //
 // DHF-REQ: keel/requirement-139
 func HasRenderableFacts(item TestItem) bool {
-	for _, class := range DisplayClassOrder {
+	for _, class := range DisplayClassOrder() {
 		if len(classSegments(item, class)) > 0 {
 			return true
 		}
@@ -205,7 +207,7 @@ func classSegments(item TestItem, class DisplayClass) []string {
 			// text on both surfaces is one condition reported twice
 			// (keel/ac-559).
 			// DHF-REQ: keel/requirement-140
-			if IsErrorSeverity(finding) {
+			if finding.IsError() {
 				continue
 			}
 			segments = append(segments, nonEmpty(FormatFinding(finding))...)
@@ -245,7 +247,7 @@ func FormatFinding(finding Finding) string {
 	if finding.Rule == "" && finding.Severity == "" && finding.Message == "" {
 		return ""
 	}
-	return finding.Rule + " " + finding.Severity + ": " + finding.Message
+	return finding.Rule + " " + string(finding.Severity) + ": " + finding.Message
 }
 
 // desiredStateSegments renders the typed desired-state facts of a row.
@@ -263,7 +265,7 @@ func desiredStateSegments(item TestItem) []string {
 			segments = append(segments, "current="+row.Current)
 		}
 		if row.Action != "" {
-			segments = append(segments, "action="+row.Action)
+			segments = append(segments, "action="+string(row.Action))
 		}
 		segments = append(segments, fmt.Sprintf("active=%t", row.Active))
 	}

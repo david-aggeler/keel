@@ -30,7 +30,7 @@ func TestUnobservedStreamsDoNotUsePipes(t *testing.T) {
 			case "stderr":
 				req.Stderr = io.Discard
 			}
-			p, err := ProcessStart(context.Background(), req)
+			p, err := Start(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -52,7 +52,7 @@ func TestNilRequestWritersDiscardConfiguredStreams(t *testing.T) {
 		for _, stream := range []string{"stdout", "stderr", "both"} {
 			t.Run(fmt.Sprintf("%s/%d", stream, limit), func(t *testing.T) {
 				var configured bytes.Buffer
-				p, err := ProcessStart(context.Background(), Request{
+				p, err := Start(context.Background(), Request{
 					Program: "sh", Args: []string{"-c", "printf out; printf err >&2; exit 7"}, MaxOutputBytes: limit,
 					Configure: func(cmd *exec.Cmd) {
 						if stream != "stderr" {

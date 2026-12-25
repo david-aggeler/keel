@@ -8,20 +8,20 @@ import (
 	"strings"
 )
 
-// Outcome names which of bring-up's idempotent paths [Manager.Up] took.
-type Outcome string
+// UpOutcome names which of bring-up's idempotent paths [Manager.Up] took.
+type UpOutcome string
 
 const (
-	// OutcomeCreated: neither branch nor worktree existed; the branch was cut
+	// UpCreated: neither branch nor worktree existed; the branch was cut
 	// from the base ref and a worktree added on it.
-	OutcomeCreated Outcome = "created"
-	// OutcomeAttached: the branch already existed without a checkout, and a
+	UpCreated UpOutcome = "created"
+	// UpAttached: the branch already existed without a checkout, and a
 	// worktree was attached to it. This is what resuming interrupted work looks
 	// like — an outcome, not a separate operation.
-	OutcomeAttached Outcome = "attached"
-	// OutcomeReused: a registered worktree on the requested branch was already
+	UpAttached UpOutcome = "attached"
+	// UpReused: a registered worktree on the requested branch was already
 	// at the path and was reused in place; no git command mutated anything.
-	OutcomeReused Outcome = "reused"
+	UpReused UpOutcome = "reused"
 )
 
 // baseFallbacks are the local refs tried, in order, when a caller declares no
@@ -55,7 +55,7 @@ type Config struct {
 	Env *procexec.Env
 	// Logger receives the START/END lifecycle record of every git invocation.
 	// Nil uses keel/exec's default logger.
-	Logger Logger
+	Logger procexec.Logger
 	// ExcludePaths are worktree-relative pathspecs whose contents never count as
 	// work held by the checkout — the hook for a caller's own bookkeeping stamp.
 	// The caller owns the format; this package only needs to be told to ignore it.
@@ -66,11 +66,11 @@ type Config struct {
 type ReplicateMode string
 
 const (
-	// ReplicateCopy copies bytes from the primary checkout into the worktree.
-	ReplicateCopy ReplicateMode = "copy"
-	// ReplicateLink creates a symbolic link in the worktree to the primary
+	// ReplicateModeCopy copies bytes from the primary checkout into the worktree.
+	ReplicateModeCopy ReplicateMode = "copy"
+	// ReplicateModeLink creates a symbolic link in the worktree to the primary
 	// checkout path.
-	ReplicateLink ReplicateMode = "link"
+	ReplicateModeLink ReplicateMode = "link"
 )
 
 // ReplicatePolicy names what bring-up does when a declared destination already
@@ -78,13 +78,13 @@ const (
 type ReplicatePolicy string
 
 const (
-	// ReplicateMissingOnly fills absent destinations without overwriting local
+	// ReplicatePolicyMissingOnly fills absent destinations without overwriting local
 	// edits. It is the default policy.
-	ReplicateMissingOnly ReplicatePolicy = "missing_only"
-	// ReplicateRefresh replaces an existing destination with the source content.
-	ReplicateRefresh ReplicatePolicy = "refresh"
-	// ReplicateOff disables replication for this bring-up call.
-	ReplicateOff ReplicatePolicy = "off"
+	ReplicatePolicyMissingOnly ReplicatePolicy = "missing_only"
+	// ReplicatePolicyRefresh replaces an existing destination with the source content.
+	ReplicatePolicyRefresh ReplicatePolicy = "refresh"
+	// ReplicatePolicyOff disables replication for this bring-up call.
+	ReplicatePolicyOff ReplicatePolicy = "off"
 )
 
 // ReplicateOutcome reports how one declared item was handled.
@@ -113,7 +113,7 @@ const (
 )
 
 // ReplicateItem declares one repo-root-relative source to materialize in a
-// worktree. Empty Mode defaults to [ReplicateCopy].
+// worktree. Empty Mode defaults to [ReplicateModeCopy].
 type ReplicateItem struct {
 	// Pattern is a git pathspec-like, repo-root-relative source declaration.
 	Pattern string
@@ -144,11 +144,11 @@ type ReplicateResult struct {
 // UpOptions carries bring-up replication options. The zero value preserves the
 // historical behavior exactly.
 type UpOptions struct {
-	// Replicate lists repo-root-relative items to materialize after bring-up.
-	Replicate []ReplicateItem
-	// Policy selects idempotent materialization behavior; empty defaults to
+	// ReplicateItems lists repo-root-relative items to materialize after bring-up.
+	ReplicateItems []ReplicateItem
+	// ReplicatePolicy selects idempotent materialization behavior; empty defaults to
 	// missing-only.
-	Policy ReplicatePolicy
+	ReplicatePolicy ReplicatePolicy
 }
 
 // Manager runs the worktree lifecycle against one repository. Construct it with
@@ -162,7 +162,7 @@ type Manager struct {
 	base         string
 	gitBin       string
 	env          *procexec.Env
-	logger       Logger
+	logger       procexec.Logger
 	excludePaths []string
 }
 
@@ -175,13 +175,13 @@ type Worktree struct {
 	// Branch is the branch checked out in the worktree.
 	Branch string
 	// Base is the ref the branch was cut from. Empty unless Outcome is
-	// [OutcomeCreated] — an attached or reused worktree created no branch.
+	// [UpCreated] — an attached or reused worktree created no branch.
 	Base string
 	// BaseSHA is the commit Base resolved to when the branch was cut. Empty unless
-	// Outcome is [OutcomeCreated].
+	// Outcome is [UpCreated].
 	BaseSHA string
 	// Outcome records which idempotent path bring-up took.
-	Outcome Outcome
+	Outcome UpOutcome
 	// Replication reports how declared gitignored items were handled.
 	Replication []ReplicateResult
 }
@@ -247,9 +247,9 @@ func (m *Manager) Resolve(name string) (path, branch string, err error) {
 
 // Up makes a worktree for name exist on its matching branch, idempotently:
 // it cuts the branch from the base ref and adds a worktree when neither exists
-// ([OutcomeCreated]), attaches a worktree when the branch exists without one
-// ([OutcomeAttached]), or reuses the registered worktree in place
-// ([OutcomeReused]).
+// ([UpCreated]), attaches a worktree when the branch exists without one
+// ([UpAttached]), or reuses the registered worktree in place
+// ([UpReused]).
 //
 // It refuses, changing nothing, when the target path exists but is not a
 // directory, is not a worktree registered with this repository, or is
@@ -260,7 +260,7 @@ func (m *Manager) Resolve(name string) (path, branch string, err error) {
 //
 // DHF-REQ: keel/requirement-113 (keel/ac-400, keel/ac-406, keel/ac-416, keel/ac-417)
 // DHF-REQ: keel/requirement-157
-func (m *Manager) Up(ctx context.Context, name string, opts ...UpOptions) (*Worktree, error) {
+func (m *Manager) Up(ctx context.Context, name string, opts UpOptions) (*Worktree, error) {
 	const op = "up"
 	path, branch, err := m.Resolve(name)
 	if err != nil {
@@ -270,8 +270,8 @@ func (m *Manager) Up(ctx context.Context, name string, opts ...UpOptions) (*Work
 	if err != nil {
 		return nil, err
 	}
-	if upOpts.Policy != ReplicateOff {
-		err = m.validateReplicateItems(upOpts.Replicate)
+	if upOpts.ReplicatePolicy != ReplicatePolicyOff {
+		err = m.validateReplicateItems(upOpts.ReplicateItems)
 	}
 	if err != nil {
 		return nil, err
@@ -298,7 +298,7 @@ func (m *Manager) Up(ctx context.Context, name string, opts ...UpOptions) (*Work
 		if reg.branch != branch {
 			return nil, newError(op, CodeConflict, path, "%s is registered on branch %q, want %q — refusing to reuse the wrong checkout", path, reg.branch, branch)
 		}
-		wt := &Worktree{Name: name, Path: path, Branch: branch, Outcome: OutcomeReused}
+		wt := &Worktree{Name: name, Path: path, Branch: branch, Outcome: UpReused}
 		return wt, m.replicate(ctx, op, wt, upOpts)
 	} else if !os.IsNotExist(statErr) {
 		return nil, wrapError(op, CodeGit, path, statErr, "inspect %s", path)
@@ -315,7 +315,7 @@ func (m *Manager) Up(ctx context.Context, name string, opts ...UpOptions) (*Work
 		if _, err := m.run(ctx, op, m.repoRoot, "worktree", "add", path, branch); err != nil {
 			return nil, err
 		}
-		wt := &Worktree{Name: name, Path: path, Branch: branch, Outcome: OutcomeAttached}
+		wt := &Worktree{Name: name, Path: path, Branch: branch, Outcome: UpAttached}
 		return wt, m.replicate(ctx, op, wt, upOpts)
 	}
 
@@ -333,16 +333,16 @@ func (m *Manager) Up(ctx context.Context, name string, opts ...UpOptions) (*Work
 	if err := m.storeBranchBase(ctx, op, branch, base); err != nil {
 		return nil, err
 	}
-	wt := &Worktree{Name: name, Path: path, Branch: branch, Base: base, BaseSHA: baseHead, Outcome: OutcomeCreated}
+	wt := &Worktree{Name: name, Path: path, Branch: branch, Base: base, BaseSHA: baseHead, Outcome: UpCreated}
 	return wt, m.replicate(ctx, op, wt, upOpts)
 }
 
-// ResetFresh returns an already-registered worktree to its base ref for a fresh
+// ResetToBase returns an already-registered worktree to its base ref for a fresh
 // pickup: it refuses while the branch carries commits the base does not have,
 // then resets the checkout hard and removes untracked files. It stays separate
 // from [Manager.Up] because only the caller knows whether a pickup is fresh work
 // or a resume that must preserve what the branch already holds.
-func (m *Manager) ResetFresh(ctx context.Context, name string) (*Worktree, error) {
+func (m *Manager) ResetToBase(ctx context.Context, name string) (*Worktree, error) {
 	const op = "reset"
 	path, branch, err := m.Resolve(name)
 	if err != nil {
@@ -381,7 +381,7 @@ func (m *Manager) ResetFresh(ctx context.Context, name string) (*Worktree, error
 	if _, err := m.run(ctx, op, path, "clean", "-ffd"); err != nil {
 		return nil, err
 	}
-	return &Worktree{Name: name, Path: path, Branch: branch, Base: base, BaseSHA: baseHead, Outcome: OutcomeReused}, nil
+	return &Worktree{Name: name, Path: path, Branch: branch, Base: base, BaseSHA: baseHead, Outcome: UpReused}, nil
 }
 
 // DeleteBranch removes the branch for name with git's safe-delete semantics:

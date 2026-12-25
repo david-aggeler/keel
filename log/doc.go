@@ -24,7 +24,7 @@
 //	}
 //	defer logger.Close()
 //
-//	logger.BuildIdentity("gateway", version, gitCommit) // ruled startup banner + build identity
+//	logger.StartupBanner("gateway", version, gitCommit) // ruled startup banner + build identity
 //	logger.Debug("config loaded", "path", cfgPath)
 //	logger.Info("listening", "addr", addr)
 //	logger.Warn("retrying", "attempt", n)
@@ -34,9 +34,9 @@
 // # The fields are the escape hatch
 //
 // Every [Config] field stays public for the consumer a profile does not fit,
-// and the zero value is usable. A nil Config.Writer resolves to os.Stderr —
-// diagnostics never default onto stdout. Config.WarnWriter splits the console
-// by severity; Config.ForceColor and Config.DisableColor are the explicit color
+// and the zero value is usable. A nil Config.ConsoleWriter resolves to os.Stderr —
+// diagnostics never default onto stdout. Config.ConsoleWarnWriter splits the console
+// by severity; Config.Color is the explicit color
 // policy, which keel/term applies, and beat NO_COLOR; Config.ChildOutputLevel
 // sets the severity keel/exec gives a child process's output lines.
 // Config.FileRetention is an opt-in construction-time age bound for this
@@ -64,9 +64,9 @@
 // The leveled methods — [Logger.Debug], [Logger.Info], [Logger.Warn],
 // [Logger.Error] and their *Context variants — take a message and alternating
 // key/value args, exactly like [log/slog]. The minimum level emitted is set by
-// Config.ConsoleVerbosity (nil defaults to Info), so Debug is dropped unless
-// ConsoleVerbosity is lowered to slog.LevelDebug. File sinks use
-// Config.FileVerbosity (nil defaults to Debug).
+// Config.ConsoleLevel (nil defaults to Info), so Debug is dropped unless
+// ConsoleLevel is lowered to slog.LevelDebug. File sinks use
+// Config.FileLevel (nil defaults to Debug).
 //
 // # Request-scoped loggers
 //
@@ -82,7 +82,7 @@
 // the same secret-scrubbing path before it reaches any sink: DSN passwords,
 // bearer tokens, and PATs in URLs or query params are masked, and attrs whose
 // key looks sensitive (token/password/secret/pat) are dropped wholesale.
-// [RedactErr] exposes the same treatment for errors. Redaction is applied once,
+// Logger.Redactor().RedactString applies the family engine to rendered errors. Redaction is applied once,
 // at the log boundary, so callers never have to pre-scrub values they log.
 //
 // # Beyond the sinks
@@ -95,9 +95,9 @@
 // failure context is logged repeatedly.
 //
 // The remaining surface hangs off [Logger]. [Logger.Header] emits a banner-only
-// rule, [Logger.BuildIdentity] emits a startup banner plus the structured build
+// rule, [Logger.StartupBanner] emits a startup banner plus the structured build
 // identity event, and [Logger.Section] emits section banners. [Logger.Field] and
 // [Logger.Fields] emit aligned label/value rows ([FieldRow]) — these render in
 // every console mode, not just plain text. [Logger.Emit] logs a metrics event,
-// and [Logger.LogBuildIdentity] logs only the one-line build-identity record.
+// and [Logger.BuildIdentity] logs only the one-line build-identity record.
 package log

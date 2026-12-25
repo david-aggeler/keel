@@ -26,7 +26,7 @@ func runPipe(t *testing.T, req procexec.Request) string {
 	t.Helper()
 	out := procexec.NewCapture(1 << 16)
 	req.Stdout = out
-	p, err := procexec.ProcessStart(context.Background(), req)
+	p, err := procexec.Start(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestGitCredentialSecondReadFailsClosed(t *testing.T) {
 // DHF-TEST: keel/requirement-211, keel/ac-998, keel/ac-1072
 func TestGitCredentialPipeLimits(t *testing.T) {
 	long := redact.NewSecret(strings.Repeat("s", 4096))
-	_, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().SetGitCredential("https://h", "u", long)})
+	_, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().SetGitCredential("https://h", "u", long)})
 	if err == nil || err.Error() != "keel/exec: invalid git credential for https://h" {
 		t.Fatalf("over-long credential: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestGitCredentialPipeLimits(t *testing.T) {
 		defer f.Close()
 		files[i] = f
 	}
-	_, err = procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: gitPipeEnv(t),
+	_, err = procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: gitPipeEnv(t),
 		Configure: func(c *exec.Cmd) { c.ExtraFiles = files }})
 	if err == nil || !strings.HasPrefix(err.Error(), "keel/exec: SetGitCredential needs a free file descriptor up to 9") {
 		t.Fatalf("too many ExtraFiles: %v", err)

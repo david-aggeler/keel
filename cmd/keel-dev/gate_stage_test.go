@@ -36,7 +36,7 @@ func TestGateStageRunsOnlyTheNamedStage(t *testing.T) {
 	if err := runGateStage(context.Background(), logger, nil, root, "command-tree"); err != nil {
 		t.Fatalf("gate stage command-tree should pass over a valid tree: %v", err)
 	}
-	if got := gateStartedNames(cap.AllJSON()); len(got) != 1 || got[0] != "command-tree" {
+	if got := gateStartedNames(cap.Records()); len(got) != 1 || got[0] != "command-tree" {
 		t.Fatalf("stages started = %v, want only [command-tree]", got)
 	}
 }
@@ -84,7 +84,7 @@ func TestGateStageRefusesAnUnknownStageNamingIt(t *testing.T) {
 	}
 
 	err = runGateStage(context.Background(), discardLogger(), nil, root, "no-such-stage")
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) {
 		t.Fatalf("unknown stage error = %v, want a cli.UsageError", err)
 	}
@@ -172,7 +172,7 @@ func TestGateStageFailureMatchesTheSameStageInsideTheBattery(t *testing.T) {
 	if errors.Unwrap(batteryErr).Error() != errors.Unwrap(aloneErr).Error() {
 		t.Fatalf("failure output differs:\nalone:   %s\nbattery: %s", aloneErr.Error(), batteryErr.Error())
 	}
-	if got := gateStartedNames(aloneCap.AllJSON()); !stringSliceEqual(got, []string{"gofmt"}) {
+	if got := gateStartedNames(aloneCap.Records()); !stringSliceEqual(got, []string{"gofmt"}) {
 		t.Fatalf("stages started alone = %v, want only [gofmt]", got)
 	}
 }

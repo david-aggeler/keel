@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// ErrQuotaExhausted attributes a failed CLI-adapter run to the wrapped
+// ErrLimitReached attributes a failed CLI-adapter run to the wrapped
 // executor's own usage limit. An adapter wraps it into the failure error when,
 // and only when, the last limit state the executor reported says the limit was
 // reached, so a caller identifies the cause with errors.Is instead of matching
@@ -17,7 +17,7 @@ import (
 // wrapped, and a successful run never carries it.
 //
 // DHF-REQ: keel/requirement-161
-var ErrQuotaExhausted = errors.New("keel/exec: executor usage limit reached")
+var ErrLimitReached = errors.New("keel/exec: executor usage limit reached")
 
 // LimitReachedFraction is the used fraction at or above which a reported limit
 // state counts as reached even when the executor did not say so itself. The
@@ -50,10 +50,10 @@ type LimitState struct {
 	// ResetsAt is when the window refills. It is the zero Time when the
 	// executor did not report a reset instant.
 	ResetsAt time.Time
-	// ReachedReported is the executor's own statement that its limit is
+	// ReportedReached is the executor's own statement that its limit is
 	// reached, carried separately from UsedFraction because an executor may
 	// declare the limit hit without publishing a fraction that says so.
-	ReachedReported bool
+	ReportedReached bool
 }
 
 // Reached reports whether the executor is at its usage limit — either because
@@ -66,5 +66,5 @@ func (s LimitState) Reached() bool {
 	if !s.Reported {
 		return false
 	}
-	return s.ReachedReported || s.UsedFraction >= LimitReachedFraction
+	return s.ReportedReached || s.UsedFraction >= LimitReachedFraction
 }

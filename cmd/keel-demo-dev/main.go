@@ -20,7 +20,6 @@ import (
 	"github.com/david-aggeler/keel/cli"
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/term"
 	"github.com/david-aggeler/keel/testbridge"
 	"github.com/david-aggeler/keel/vscode"
 )
@@ -175,17 +174,17 @@ func run(argv []string) int {
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: undeclaredPayload{},
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 	})
 	if err := tree.Dispatch(ctx, words); err != nil {
-		logger.Error("keel-demo-dev failed", "error", logging.RedactErr(err).Error())
-		var usage cli.UsageError
+		logger.Error("keel-demo-dev failed", "error", logger.Redactor().RedactString(err.Error()))
+		var usage *cli.UsageError
 		if errors.As(err, &usage) {
 			return usage.ExitCode()
 		}
-		var runErr testbridge.RunError
-		if errors.As(err, &runErr) && runErr.ExitCode != 0 {
-			return runErr.ExitCode
+		var runErr *testbridge.RunError
+		if errors.As(err, &runErr) && runErr.ExitCode() != 0 {
+			return runErr.ExitCode()
 		}
 		return 1
 	}
@@ -256,13 +255,12 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 	cfg := logging.CLIProfile("keel-demo-dev")
 	switch rt.Mode {
 	case cli.ModeAI:
-		cfg.Console = logging.ConsoleSparseAI
+		cfg.Console = logging.ConsoleAI
 	case cli.ModeJSON:
 		cfg.Console = logging.ConsoleJSON
 	}
-	cfg.ConsoleVerbosity = rt.ConsoleLevel(slog.LevelWarn)
-	cfg.ForceColor = color == term.ColorAlways
-	cfg.DisableColor = color == term.ColorNever
+	cfg.ConsoleLevel = rt.ConsoleLevel(slog.LevelWarn)
+	cfg.Color = color
 	cfg.ConsoleOmitKeys = []string{"service"}
 	return cfg
 }
@@ -271,14 +269,14 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 func demoDevCommandTree(bridge testbridge.Bridge) *cli.CommandSpec {
 	// Every keel-demo-dev verb is a test-bridge protocol verb, so the whole
 	// tree declares a payload.
-	tree := declarePayload(testbridge.CommandSpec(bridge))
+	tree := declarePayload(testbridge.NewCommandSpec(bridge))
 	tree.Config = cli.Config{
-		Program:      "keel-demo-dev",
-		Version:      versionString(),
-		RootSummary:  "keel-demo-dev serves a reference consumer test bridge.",
-		Usage:        "keel-demo-dev <command> [args]",
-		HelpUsage:    "keel-demo-dev help [command]",
-		CommandUsage: "keel-demo-dev <command> --help",
+		Program:          "keel-demo-dev",
+		Version:          versionString(),
+		RootSummary:      "keel-demo-dev serves a reference consumer test bridge.",
+		ErrorUsage:       "keel-demo-dev <command> [args]",
+		HelpUsage:        "keel-demo-dev help [command]",
+		CommandHelpUsage: "keel-demo-dev <command> --help",
 	}
 	return tree
 }
@@ -412,12 +410,12 @@ func (b demoBridge) DesiredState(ctx context.Context, ids []string) (testbridge.
 // precondition row in flight rather than only its settled result (keel/ac-580).
 //
 // DHF-REQ: keel/requirement-62, keel/requirement-75
-func (demoBridge) ReconcileDesiredStateRow(ctx context.Context, req testbridge.DesiredStateRowRunRequest, emit vscode.RunEventWriter) (bool, int, error) {
+func (demoBridge) ReconcileDesiredStateRow(ctx context.Context, req testbridge.DesiredStateReconcileRequest, emit vscode.RunEventSink) (bool, int, error) {
 	decl, ok := demoPreconditionByRunID(req.RunID)
 	if !ok {
 		return false, 0, nil
 	}
-	emit(vscode.RunEvent{Event: "output", TestID: req.RunID, Message: decl.actionName + " is reconciling fake " + decl.resource})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: req.RunID, Message: decl.actionName + " is reconciling fake " + decl.resource})
 	if decl.slow {
 		if err := demoSleep(ctx, demoSlowRunDelay); err != nil {
 			return true, 1, err
@@ -426,7 +424,7 @@ func (demoBridge) ReconcileDesiredStateRow(ctx context.Context, req testbridge.D
 	if err := writeDemoPrereqReady(req.Root, decl.resource); err != nil {
 		return true, 1, err
 	}
-	emit(vscode.RunEvent{Event: "output", TestID: req.RunID, Message: decl.actionName + " reconciled fake " + decl.resource})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: req.RunID, Message: decl.actionName + " reconciled fake " + decl.resource})
 	return true, 0, nil
 }
 
@@ -456,7 +454,7 @@ func workingRoot() string {
 }
 
 // DHF-REQ: keel/requirement-62
-func (b demoBridge) Run(ctx context.Context, req testbridge.RunRequest, emit vscode.RunEventWriter) (int, error) {
+func (b demoBridge) Run(ctx context.Context, req testbridge.RunRequest, emit vscode.RunEventSink) (int, error) {
 	exitCode := 0
 	for _, id := range req.IDs {
 		code, err := b.runOne(ctx, req.Root, id, emit)
@@ -472,7 +470,7 @@ func (b demoBridge) Run(ctx context.Context, req testbridge.RunRequest, emit vsc
 
 // DHF-REQ: keel/requirement-87
 // DHF-REQ: keel/requirement-146
-func (b demoBridge) ClearState(_ context.Context, req testbridge.RunRequest, _ vscode.RunEventWriter) (int, error) {
+func (b demoBridge) ClearState(_ context.Context, req testbridge.RunRequest, _ vscode.RunEventSink) (int, error) {
 	for _, path := range []string{
 		blockStatePath(req.Root),
 		filepath.Join(req.Root, ".devtools", "keel-demo-dev", "go-lanes"),
@@ -524,7 +522,7 @@ func demoLanes(root string) ([]vscode.TestItem, error) {
 			continue
 		}
 		items[i].Conditions = append(items[i].Conditions, vscode.Condition{
-			Kind:    "prerequisite_unsatisfied",
+			Kind:    vscode.ConditionKindPrerequisiteUnsatisfied,
 			Message: blockedLaneMessage(blocked),
 		})
 	}
@@ -539,19 +537,19 @@ func blockedLaneMessage(laneID string) string {
 }
 
 // DHF-REQ: keel/requirement-87
-func (b demoBridge) runOne(ctx context.Context, root, id string, emit vscode.RunEventWriter) (int, error) {
+func (b demoBridge) runOne(ctx context.Context, root, id string, emit vscode.RunEventSink) (int, error) {
 	switch id {
 	case idBlockBadLane:
 		if err := writeBlockState(root, idLaneGoFail); err != nil {
 			return 1, err
 		}
-		emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "blocked " + idLaneGoFail})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "blocked " + idLaneGoFail})
 		return 0, nil
 	case idUnblockBadLane:
 		if err := writeBlockState(root, ""); err != nil {
 			return 1, err
 		}
-		emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "unblocked demo lanes"})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "unblocked demo lanes"})
 		return 0, nil
 	case idDataSetEmpty:
 		return selectDemoDataSet(root, id, demoDataSetEmpty, "select_empty_stopped_data_set selected empty/stopped data set", emit)
@@ -560,9 +558,9 @@ func (b demoBridge) runOne(ctx context.Context, root, id string, emit vscode.Run
 	case idDataSetFull:
 		return selectDemoDataSet(root, id, demoDataSetFull, "select_full_data_set selected full data set", emit)
 	case idLaneFakeSmoke, idTestFakeEnvironment, idTestFakeDatabase, idTestFakeServices:
-		emit(vscode.RunEvent{Event: "test_started", TestID: id})
-		emit(vscode.RunEvent{Event: "output", TestID: id, Message: "fake provisioning preview: environment/database/services need reconcile_during_run"})
-		emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "fake provisioning preview rendered"})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: id, Message: "fake provisioning preview: environment/database/services need reconcile_during_run"})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "fake provisioning preview rendered"})
 		return 0, nil
 	case idLaneSlow:
 		return runSlowDemoLane(ctx, id, emit)
@@ -576,7 +574,7 @@ func (b demoBridge) runOne(ctx context.Context, root, id string, emit vscode.Run
 			// `errored`, never `failed`: `failed` would assert an outcome for
 			// a test that never ran (keel/ac-558, keel/ac-568).
 			// DHF-REQ: keel/requirement-140
-			emit(vscode.RunEvent{Event: "errored", TestID: idLaneGoFail, Message: blockedLaneMessage(blocked)})
+			emit(vscode.RunEvent{Event: vscode.RunEventKindErrored, TestID: idLaneGoFail, Message: blockedLaneMessage(blocked)})
 			return 1, nil
 		}
 		return runGoLane(ctx, root, id, false, emit)
@@ -594,8 +592,8 @@ func (b demoBridge) runOne(ctx context.Context, root, id string, emit vscode.Run
 // even though discovery publishes those members under the slow framework family.
 //
 // DHF-REQ: keel/requirement-99
-func runSlowDemoLane(ctx context.Context, id string, emit vscode.RunEventWriter) (int, error) {
-	emit(vscode.RunEvent{Event: "test_started", TestID: id})
+func runSlowDemoLane(ctx context.Context, id string, emit vscode.RunEventSink) (int, error) {
+	emit(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
 	for _, member := range demoSlowLaneMembers {
 		code, err := runSlowDemoStep(ctx, member.id, emit)
 		if code != 0 || err != nil {
@@ -605,11 +603,11 @@ func runSlowDemoLane(ctx context.Context, id string, emit vscode.RunEventWriter)
 				event = "errored"
 				message = err.Error()
 			}
-			emit(vscode.RunEvent{Event: event, TestID: id, Message: message})
+			emit(vscode.RunEvent{Event: vscode.RunEventKind(event), TestID: id, Message: message})
 			return code, err
 		}
 	}
-	emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "slow fake provisioning lane completed"})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "slow fake provisioning lane completed"})
 	return 0, nil
 }
 
@@ -619,25 +617,25 @@ func runSlowDemoLane(ctx context.Context, id string, emit vscode.RunEventWriter)
 // (keel/ac-581).
 //
 // DHF-REQ: keel/requirement-62
-func runSlowDemoStep(ctx context.Context, id string, emit vscode.RunEventWriter) (int, error) {
-	emit(vscode.RunEvent{Event: "test_started", TestID: id})
+func runSlowDemoStep(ctx context.Context, id string, emit vscode.RunEventSink) (int, error) {
+	emit(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
 	if err := demoSleep(ctx, demoSlowRunDelay); err != nil {
 		return 1, err
 	}
-	emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "slow fake provisioning step completed"})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "slow fake provisioning step completed"})
 	return 0, nil
 }
 
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
-func runGoLane(ctx context.Context, root, id string, pass bool, emit vscode.RunEventWriter) (int, error) {
+func runGoLane(ctx context.Context, root, id string, pass bool, emit vscode.RunEventSink) (int, error) {
 	pkgDir, err := writeGoFixture(root, pass)
 	if err != nil {
 		return 1, err
 	}
-	emit(vscode.RunEvent{Event: "test_started", TestID: id})
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	emit(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	stderr := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Program: "go",
@@ -651,16 +649,16 @@ func runGoLane(ctx context.Context, root, id string, pass bool, emit vscode.RunE
 	result, waitErr := proc.Wait()
 	out := strings.TrimSpace(stdout.String() + stderr.String())
 	if out != "" {
-		emit(vscode.RunEvent{Event: "output", TestID: id, Message: out})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: id, Message: out})
 	}
 	if waitErr != nil || result.ExitCode != 0 {
-		emit(vscode.RunEvent{Event: "failed", TestID: id, Message: "real Go test failed"})
+		emit(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: "real Go test failed"})
 		if waitErr != nil {
 			return result.ExitCode, nil
 		}
 		return result.ExitCode, nil
 	}
-	emit(vscode.RunEvent{Event: "passed", TestID: id, Message: "real Go test passed"})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: "real Go test passed"})
 	return 0, nil
 }
 
@@ -695,7 +693,7 @@ func laneDiagnostic(laneName, rule, message string) vscode.TestItem {
 		ID:          idLanes + "::diagnostic::" + laneName,
 		ParentID:    idLanes,
 		Label:       "lane diagnostic: " + stated,
-		Kind:        "group",
+		Kind:        vscode.TestItemKindGroup,
 		Runnable:    false,
 		Profiles:    []string{},
 		Description: stated,
@@ -707,11 +705,11 @@ func quoted(value string) string {
 }
 
 func group(id, parent, label string) vscode.TestItem {
-	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: "group", Runnable: false, Profiles: []string{}}
+	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: vscode.TestItemKindGroup, Runnable: false, Profiles: []string{}}
 }
 
 func maintenance(id, parent, label string) vscode.TestItem {
-	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: "maintenance", Framework: "keel-demo-dev", Runner: "keel-demo-dev", RunnerLabel: "Keel Demo Dev", Runnable: true, Profiles: []string{"run"}}
+	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: vscode.TestItemKindMaintenance, Framework: "keel-demo-dev", Runner: "keel-demo-dev", RunnerLabel: "Keel Demo Dev", Runnable: true, Profiles: []string{"run"}}
 }
 
 // lane builds one demo lane item. root is the workspace the lane's run history
@@ -726,7 +724,7 @@ func lane(root, id, parent, label, description string, resources []string) vscod
 		ID:                id,
 		ParentID:          parent,
 		Label:             label,
-		Kind:              "lane",
+		Kind:              vscode.TestItemKindLane,
 		Framework:         "keel-demo-dev",
 		Runner:            "keel-demo-dev",
 		RunnerLabel:       "Keel Demo Dev",
@@ -745,7 +743,7 @@ func lane(root, id, parent, label, description string, resources []string) vscod
 //
 // DHF-REQ: keel/requirement-62
 func test(id, parent, label, description, laneID string) vscode.TestItem {
-	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: "test", Framework: "keel-demo-dev", Runner: "keel-demo-dev", RunnerLabel: "Keel Demo Dev", Runnable: true, Profiles: []string{"run"}, LaneID: laneID, Description: description}
+	return vscode.TestItem{ID: id, ParentID: parent, Label: label, Kind: vscode.TestItemKindTest, Framework: "keel-demo-dev", Runner: "keel-demo-dev", RunnerLabel: "Keel Demo Dev", Runnable: true, Profiles: []string{"run"}, LaneID: laneID, Description: description}
 }
 
 func prereq(root, runID, resource, kind, want, missing, actionName string, reusable bool) testbridge.DesiredStateRow {
@@ -879,23 +877,23 @@ func currentDemoDataSet(root string) string {
 // derivation yields the Unknown State reset peer as the sole active row.
 //
 // DHF-REQ: keel/requirement-98
-func (b demoBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveResetRequest, emit vscode.RunEventWriter) (int, error) {
+func (b demoBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveGroupResetRequest, emit vscode.RunEventSink) (int, error) {
 	if err := os.Remove(demoDataSetPath(req.Root)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return 1, err
 	}
-	emit(vscode.RunEvent{Event: "output", TestID: req.RunID, Message: "cleared active app-db data set (" + req.GroupLabel + ")"})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: req.RunID, Message: "cleared active app-db data set (" + req.GroupLabel + ")"})
 	return 0, nil
 }
 
-func selectDemoDataSet(root, id, value, message string, emit vscode.RunEventWriter) (int, error) {
+func selectDemoDataSet(root, id, value, message string, emit vscode.RunEventSink) (int, error) {
 	if err := os.MkdirAll(filepath.Dir(demoDataSetPath(root)), 0o755); err != nil {
 		return 1, err
 	}
 	if err := os.WriteFile(demoDataSetPath(root), []byte(value+"\n"), 0o644); err != nil {
 		return 1, err
 	}
-	emit(vscode.RunEvent{Event: "test_started", TestID: id})
-	emit(vscode.RunEvent{Event: "passed", TestID: id, Message: message})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
+	emit(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: message})
 	return 0, nil
 }
 

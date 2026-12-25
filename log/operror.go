@@ -20,16 +20,25 @@ type OperationalError struct {
 	// CorrelationID joins the public error to its host diagnostic.
 	CorrelationID string
 	// Public holds metadata explicitly marked safe for remote callers.
-	Public    map[string]any
-	cause     func() error
-	Op        string         // operation/handler name, e.g. "link_blocks"
-	Message   string         // human-facing summary, e.g. "cross-product link rejected"
-	Task      string         // failing task label, e.g. "ci:vet"
-	LogFile   string         // run-log file carrying the task's records
-	StartLine int            // 1-based line number of the task's first run-log record
-	ExitCode  int            // process exit code to return for this failure
-	Hint      string         // human instruction pointing at LogFile and StartLine
-	Metadata  map[string]any // structured context; string values are redacted in LogValue
+	Public     map[string]any
+	cause      func() error
+	Op         string         // operation/handler name, e.g. "link_blocks"
+	Detail     string         // human-facing summary, e.g. "cross-product link rejected"
+	Task       string         // failing task label, e.g. "ci:vet"
+	LogFile    string         // run-log file carrying the task's records
+	StartLine  int            // 1-based line number of the task's first run-log record
+	ExitStatus int            // process exit code to return for this failure
+	Hint       string         // human instruction pointing at LogFile and StartLine
+	Metadata   map[string]any // structured context; string values are redacted in LogValue
+}
+
+// ExitCode returns the process exit status, or zero on a nil receiver.
+// DHF-REQ: keel/requirement-33, keel/requirement-217
+func (e *OperationalError) ExitCode() int {
+	if e == nil {
+		return 0
+	}
+	return e.ExitStatus
 }
 
 // Error renders the public code and correlation id, or <nil> on a nil receiver.
@@ -99,8 +108,8 @@ func (e *OperationalError) LogValue() slog.Value {
 	if e.Op != "" {
 		attrs = append(attrs, slog.String("op", e.Op))
 	}
-	if e.Message != "" {
-		attrs = append(attrs, slog.String("message", e.Message))
+	if e.Detail != "" {
+		attrs = append(attrs, slog.String("message", e.Detail))
 	}
 
 	if e.Task != "" {
@@ -112,8 +121,8 @@ func (e *OperationalError) LogValue() slog.Value {
 	if e.StartLine > 0 {
 		attrs = append(attrs, slog.Int("start_line", e.StartLine))
 	}
-	if e.ExitCode != 0 {
-		attrs = append(attrs, slog.Int("exit_code", e.ExitCode))
+	if e.ExitStatus != 0 {
+		attrs = append(attrs, slog.Int("exit_code", e.ExitStatus))
 	}
 	if e.Hint != "" {
 		attrs = append(attrs, slog.String("hint", redactString(e.Hint)))

@@ -82,7 +82,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := Apply(context.Background(), Policy{MaxAge: 7 * 24 * time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-10d") || !bytes.Equal(readFile(t, dir, "log-2d"), want) || r.Sets[0].Deleted != 1 || r.Sets[0].DeletedBytes != 10 {
+		if exists(t, dir, "log-10d") || !bytes.Equal(readFile(t, dir, "log-2d"), want) || len(r.Sets[0].DeletedFiles) != 1 || r.Sets[0].DeletedBytes != 10 {
 			t.Fatalf("age result: %+v", r)
 		}
 	})
@@ -101,7 +101,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		if exists(t, a, "log-4d") || exists(t, b, "log-3d") || !exists(t, a, "log-2d") || !exists(t, b, "log-1d") || !exists(t, a, "foreign") {
 			t.Fatalf("unexpected files after shared bound: %+v", r)
 		}
-		if r.Sets[0].Deleted != 1 || r.Sets[1].Deleted != 1 {
+		if len(r.Sets[0].DeletedFiles) != 1 || len(r.Sets[1].DeletedFiles) != 1 {
 			t.Fatalf("deletions: %+v", r.Sets)
 		}
 		if got := readFile(t, a, "foreign"); !bytes.Equal(got, foreign) {
@@ -137,7 +137,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := Apply(context.Background(), Policy{Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !bytes.Equal(readFile(t, dir, "log-2d"), want) || r.Changed() || r.Sets[0].Deleted != 0 || r.Sets[0].Compressed != 0 || r.Sets[0].Totals.PlainFiles != 1 || r.Sets[0].Totals.PlainBytes != int64(len(want)) || !r.Sets[0].Totals.Oldest.Equal(testNow.Add(-48*time.Hour)) {
+		if !bytes.Equal(readFile(t, dir, "log-2d"), want) || r.Changed() || len(r.Sets[0].DeletedFiles) != 0 || len(r.Sets[0].CompressedFiles) != 0 || r.Sets[0].Totals.PlainCount != 1 || r.Sets[0].Totals.PlainBytes != int64(len(want)) || !r.Sets[0].Totals.Oldest.Equal(testNow.Add(-48*time.Hour)) {
 			t.Fatalf("zero/totals: %+v", r)
 		}
 	})
@@ -163,7 +163,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
 		totals := r.Sets[0].Totals
-		if r.Changed() || totals.PlainFiles != 2 || totals.PlainBytes != 150 || totals.CompressedFiles != 3 || totals.CompressedBytes != 60 || !totals.Oldest.Equal(testNow.Add(-41*24*time.Hour)) {
+		if r.Changed() || totals.PlainCount != 2 || totals.PlainBytes != 150 || totals.CompressedCount != 3 || totals.CompressedBytes != 60 || !totals.Oldest.Equal(testNow.Add(-41*24*time.Hour)) {
 			t.Fatalf("totals: %+v", r)
 		}
 	})
@@ -181,7 +181,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		t.Cleanup(func() { removeFile = oldRemove })
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("a", a), datedSet("b", b)})
-		if !exists(t, a, "log-2d") || exists(t, b, "log-2d") || r.Sets[0].Failed != 1 || len(r.Sets[0].Errors) != 1 || r.Sets[1].Deleted != 1 {
+		if !exists(t, a, "log-2d") || exists(t, b, "log-2d") || r.Sets[0].Failed != 1 || len(r.Sets[0].Errors) != 1 || len(r.Sets[1].DeletedFiles) != 1 {
 			t.Fatalf("failure continuation: %+v", r)
 		}
 	})
@@ -200,7 +200,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		t.Cleanup(func() { beforeFileOperation = oldHook })
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if r.Sets[0].Failed != 0 || r.Sets[0].Deleted != 1 || exists(t, dir, "log-2d") {
+		if r.Sets[0].Failed != 0 || len(r.Sets[0].DeletedFiles) != 1 || exists(t, dir, "log-2d") {
 			t.Fatalf("disappeared file: %+v", r)
 		}
 	})
@@ -218,7 +218,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		t.Cleanup(func() { readDirectory = oldReadDir })
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if r.Sets[0].Failed != 0 || r.Sets[0].Deleted != 0 {
+		if r.Sets[0].Failed != 0 || len(r.Sets[0].DeletedFiles) != 0 {
 			t.Fatalf("directory-entry disappearance: %+v", r)
 		}
 	})
@@ -237,7 +237,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		}
 		t.Cleanup(func() { beforeFileOperation = oldHook })
 		r := Apply(context.Background(), Policy{MaxBytes: 10, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if !exists(t, dir, "log-2d") || r.Sets[0].Deleted != 0 || r.Sets[0].Failed != 0 || r.Sets[0].OverBudget {
+		if !exists(t, dir, "log-2d") || len(r.Sets[0].DeletedFiles) != 0 || r.Sets[0].Failed != 0 || r.Sets[0].OverBudget {
 			t.Fatalf("disappeared size candidate: %+v", r)
 		}
 	})
@@ -323,7 +323,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			return testNow.Add(-48 * time.Hour), name == "log-2d"
 		}}
 		r := Apply(ctx, Policy{}, []FileSet{set})
-		if !r.Incomplete || r.Sets[0].Totals.PlainFiles != 0 {
+		if !r.Incomplete || r.Sets[0].Totals.PlainCount != 0 {
 			t.Fatalf("canceled final totals: %+v", r)
 		}
 	})
@@ -332,7 +332,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 		dir := t.TempDir()
 		writeFile(t, dir, "log-2d", 10)
 		r := Apply(context.Background(), Policy{MaxAge: time.Hour, Now: func() time.Time { return testNow }}, []FileSet{datedSet("first", dir), datedSet("second", dir)})
-		if exists(t, dir, "log-2d") || r.Sets[0].BytesBefore+r.Sets[1].BytesBefore != 10 || r.Sets[0].Deleted+r.Sets[1].Deleted != 1 || r.Sets[0].Failed+r.Sets[1].Failed != 0 {
+		if exists(t, dir, "log-2d") || r.Sets[0].BytesBefore+r.Sets[1].BytesBefore != 10 || len(r.Sets[0].DeletedFiles)+len(r.Sets[1].DeletedFiles) != 1 || r.Sets[0].Failed+r.Sets[1].Failed != 0 {
 			t.Fatalf("overlap result: %+v", r)
 		}
 	})
@@ -381,7 +381,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			return testNow.Add(-48 * time.Hour), strings.HasPrefix(name, "log-2d")
 		}}
 		r := Apply(context.Background(), Policy{Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-		if exists(t, dir, "log-2d.gz.tmp") || !r.Changed() || r.Sets[0].BytesBefore != 10 || r.Sets[0].BytesAfter != 0 || r.Sets[0].Totals.PlainFiles+r.Sets[0].Totals.CompressedFiles != 0 {
+		if exists(t, dir, "log-2d.gz.tmp") || !r.Changed() || r.Sets[0].BytesBefore != 10 || r.Sets[0].BytesAfter != 0 || r.Sets[0].Totals.PlainCount+r.Sets[0].Totals.CompressedCount != 0 {
 			t.Fatalf("stale temporary totals: %+v", r)
 		}
 	})
@@ -397,7 +397,7 @@ func TestApplyAgeSizeForeignZeroKeepNewestAndTotals(t *testing.T) {
 			return testNow.Add(-48 * time.Hour), name == "log-2d"
 		}}
 		r := Apply(context.Background(), Policy{}, []FileSet{set})
-		if calls != 1 || r.Sets[0].Totals.PlainFiles != 1 {
+		if calls != 1 || r.Sets[0].Totals.PlainCount != 1 {
 			t.Fatalf("matcher calls=%d report=%+v", calls, r)
 		}
 	})

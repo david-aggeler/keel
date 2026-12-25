@@ -122,8 +122,8 @@ func TestRun_FailureAtReportedLimitMatchesQuotaSentinel(t *testing.T) {
 	if err == nil {
 		t.Fatalf("Run returned nil error for an exit-1 child")
 	}
-	if !errors.Is(err, procexec.ErrQuotaExhausted) {
-		t.Errorf("errors.Is(err, ErrQuotaExhausted) = false for a failure at the reported limit; err = %v", err)
+	if !errors.Is(err, procexec.ErrLimitReached) {
+		t.Errorf("errors.Is(err, ErrLimitReached) = false for a failure at the reported limit; err = %v", err)
 	}
 	if !strings.Contains(err.Error(), "exited 1") {
 		t.Errorf("error message lost the child's exit code: %v", err)
@@ -159,8 +159,8 @@ func TestRun_FailureWithoutReportedLimitIsNotQuota(t *testing.T) {
 			if err == nil {
 				t.Fatalf("Run returned nil error for an exit-1 child")
 			}
-			if errors.Is(err, procexec.ErrQuotaExhausted) {
-				t.Errorf("errors.Is(err, ErrQuotaExhausted) = true without a reached limit; err = %v", err)
+			if errors.Is(err, procexec.ErrLimitReached) {
+				t.Errorf("errors.Is(err, ErrLimitReached) = true without a reached limit; err = %v", err)
 			}
 		})
 	}

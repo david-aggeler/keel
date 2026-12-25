@@ -22,7 +22,7 @@ func TestReports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []redact.Finding{{Rule: "value:c", Offset: 3, Length: 13, Rules: []string{"value:c"}}, {Rule: "alias", Offset: 17, Length: 5, Rules: []string{"alias"}}}
+	want := []redact.Finding{{Rule: "value:c", Offset: 3, Length: 13, MatchedRules: []string{"value:c"}}, {Rule: "alias", Offset: 17, Length: 5, MatchedRules: []string{"alias"}}}
 	if got := e.Find([]byte("é canary-7f3a9c alice")); !reflect.DeepEqual(got, want) {
 		t.Fatalf("find: %+v want %+v", got, want)
 	}
@@ -108,7 +108,7 @@ func TestReports(t *testing.T) {
 		t.Fatal("multi check counted", c.Stats())
 	}
 	r, _ := redact.NewBuilder().AddRule(redact.Rule{ID: "acme_key", Pattern: "acme_key=([A-Za-z0-9]{12})", Trigger: "acme_key="}).Build()
-	if got := r.Find([]byte("k acme_key=AbC123dEf456 end")); !reflect.DeepEqual(got, []redact.Finding{{Rule: "acme_key", Offset: 11, Length: 12, Rules: []string{"acme_key"}}}) {
+	if got := r.Find([]byte("k acme_key=AbC123dEf456 end")); !reflect.DeepEqual(got, []redact.Finding{{Rule: "acme_key", Offset: 11, Length: 12, MatchedRules: []string{"acme_key"}}}) {
 		t.Fatal(got)
 	}
 	for _, b := range []*redact.Builder{redact.NewBuilder().AddAlias("ab", "x"), redact.NewBuilder().AddAlias("alice", "x").AddAlias("alice", "y"), redact.NewBuilder().AddRule(redact.Rule{ID: "bearer", Trigger: "abc", Pattern: "abc"}), redact.NewBuilder().AddRule(redact.Rule{ID: "valid", Trigger: "abc", Pattern: "[private-value"})} {
@@ -247,7 +247,7 @@ func TestReportReviewRegressions(t *testing.T) {
 		if !errors.As(e.Check([]byte("credential=secret")), &found) {
 			t.Fatal("consumer secret accepted")
 		}
-		if !reflect.DeepEqual(found.Findings(), []redact.Finding{{Rule: "alias", Offset: 11, Length: 6, Rules: []string{"alias"}}}) {
+		if !reflect.DeepEqual(found.Findings(), []redact.Finding{{Rule: "alias", Offset: 11, Length: 6, MatchedRules: []string{"alias"}}}) {
 			t.Fatal(found.Findings())
 		}
 		if len(e.Stats()) != 0 {

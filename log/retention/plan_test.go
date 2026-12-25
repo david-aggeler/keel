@@ -102,7 +102,7 @@ func TestPlanMatchesApplyWithoutMutation(t *testing.T) {
 			for i := range a {
 				p, r := planned.Sets[i], applied.Sets[i]
 				p.Dir = r.Dir
-				if !reflect.DeepEqual(p, r) || p.Failed != 0 || p.Deleted == 0 || p.Compressed == 0 {
+				if !reflect.DeepEqual(p, r) || p.Failed != 0 || len(p.DeletedFiles) == 0 || len(p.CompressedFiles) == 0 {
 					t.Fatalf("reports: plan=%+v apply=%+v", p, r)
 				}
 				after := planSnapshot(t, b[i].Dir)
@@ -165,7 +165,7 @@ func TestPlanSymlinkCompressionMatchesApply(t *testing.T) {
 	if !reflect.DeepEqual(pr, ar) {
 		t.Fatalf("symlink reports: plan=%+v apply=%+v", pr, ar)
 	}
-	if pr.Compressed != 0 || len(pr.CompressedFiles) != 0 || pr.Failed != 1 || pr.BytesAfter != pr.BytesBefore {
+	if len(pr.CompressedFiles) != 0 || pr.Failed != 1 || pr.BytesAfter != pr.BytesBefore {
 		t.Fatalf("expected protected source after failed compression: %+v", pr)
 	}
 }
@@ -198,7 +198,7 @@ func TestPlanEncodedSizeBoundary(t *testing.T) {
 			t.Fatalf("boundary reports: %+v %+v", pr, ar)
 		}
 		if limit == int64(2*encoded.Len()) {
-			if pr.Deleted != 0 || pr.BytesAfter != limit {
+			if len(pr.DeletedFiles) != 0 || pr.BytesAfter != limit {
 				t.Fatalf("at boundary: %+v", pr)
 			}
 		} else if len(pr.DeletedFiles) == 0 {
@@ -217,14 +217,14 @@ func TestPlanByDirFileListsAndStaleTemporary(t *testing.T) {
 	compression := Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
 	for _, run := range []func(context.Context, Policy, []FileSet) Report{Plan, Apply} {
 		r := run(context.Background(), compression, sets)
-		if got := r.ByDir()[dir]; len(got.CompressedFiles) != 3 || got.Compressed != 3 {
+		if got := r.ByDir()[dir]; len(got.CompressedFiles) != 3 {
 			t.Fatalf("ByDir compression: %+v", got)
 		}
 	}
 	p := Policy{MaxAge: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}
 	for _, run := range []func(context.Context, Policy, []FileSet) Report{Plan, Apply} {
 		r := run(context.Background(), p, sets)
-		if got := r.ByDir()[dir]; len(got.DeletedFiles) != 3 || got.Deleted != 3 {
+		if got := r.ByDir()[dir]; len(got.DeletedFiles) != 3 {
 			t.Fatalf("ByDir: %+v", got)
 		}
 	}
@@ -232,7 +232,7 @@ func TestPlanByDirFileListsAndStaleTemporary(t *testing.T) {
 	writeFile(t, dir, "log-8d.gz.tmp", 10)
 	before := planSnapshot(t, dir)
 	r := Plan(context.Background(), p, []FileSet{datedSet("a", dir)})
-	if !r.Changed() || r.Sets[0].Deleted != 0 || !reflect.DeepEqual(before, planSnapshot(t, dir)) {
+	if !r.Changed() || len(r.Sets[0].DeletedFiles) != 0 || !reflect.DeepEqual(before, planSnapshot(t, dir)) {
 		t.Fatalf("stale-only plan: %+v", r)
 	}
 }

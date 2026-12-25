@@ -23,11 +23,11 @@ type Budget struct {
 	err         error
 }
 
-// New resolves the caller's limit, using DefaultMaxOutputBytes when non-positive.
+// New resolves the caller's limit, using DefaultCaptureBytes when non-positive.
 func New(limit int) *Budget {
-	source := "Request.MaxOutputBytes"
+	source := "Request.OutputBudgetBytes"
 	if limit <= 0 {
-		limit, source = procexec.DefaultMaxOutputBytes, "DefaultMaxOutputBytes"
+		limit, source = procexec.DefaultCaptureBytes, "DefaultCaptureBytes"
 	}
 	return &Budget{limit: limit, source: source}
 }

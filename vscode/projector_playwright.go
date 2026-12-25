@@ -92,8 +92,8 @@ type PlaywrightOutputEntry struct {
 // reporter output and emits test_started plus live leaf results, de-duplicating
 // against the final JSON-report projection.
 type PlaywrightProgressObserver struct {
-	Project string
-	write   RunEventWriter
+	project string
+	write   RunEventSink
 	started map[string]bool
 	final   map[string]bool
 }
@@ -101,9 +101,9 @@ type PlaywrightProgressObserver struct {
 // NewPlaywrightProgressObserver constructs a progress observer for one project.
 //
 // DHF-REQ: keel/requirement-23
-func NewPlaywrightProgressObserver(project string, write RunEventWriter) *PlaywrightProgressObserver {
+func NewPlaywrightProgressObserver(project string, write RunEventSink) *PlaywrightProgressObserver {
 	return &PlaywrightProgressObserver{
-		Project: project,
+		project: project,
 		write:   write,
 		started: map[string]bool{},
 		final:   map[string]bool{},
@@ -118,25 +118,25 @@ func (o *PlaywrightProgressObserver) Observe(stream, text string) {
 	if !strings.HasSuffix(stream, "_stdout") && stream != "stdout" {
 		return
 	}
-	if id, ok := playwrightStartedTestIDFromLine(o.Project, text); ok && !o.started[id] {
+	if id, ok := playwrightStartedTestIDFromLine(o.project, text); ok && !o.started[id] {
 		o.started[id] = true
-		o.write(RunEvent{Event: "test_started", TestID: id})
+		o.write(RunEvent{Event: RunEventKindTestStarted, TestID: id})
 	}
-	if event, ok := playwrightLiveResultEventFromLine(o.Project, text); ok && !o.final[event.TestID] {
+	if event, ok := playwrightLiveResultEventFromLine(o.project, text); ok && !o.final[event.TestID] {
 		o.final[event.TestID] = true
 		o.write(event)
 	}
 }
 
-// FinalEventTrackingWriter wraps a writer so terminal leaf events for this
+// WrapSink wraps a writer so terminal leaf events for this
 // project are recorded, suppressing a final passed/skipped that a live result
 // already reported.
 //
 // DHF-REQ: keel/requirement-23
-func (o *PlaywrightProgressObserver) FinalEventTrackingWriter(write RunEventWriter) RunEventWriter {
+func (o *PlaywrightProgressObserver) WrapSink(write RunEventSink) RunEventSink {
 	return func(event RunEvent) {
-		if strings.HasPrefix(event.TestID, "playwright::test::"+o.Project+"::") && IsTerminalRunEvent(event.Event) {
-			if o.final[event.TestID] && (event.Event == "passed" || event.Event == "skipped") {
+		if strings.HasPrefix(event.TestID, "playwright::test::"+o.project+"::") && IsTerminalRunEvent(event.Event) {
+			if o.final[event.TestID] && (event.Event == RunEventKindPassed || event.Event == RunEventKindSkipped) {
 				return
 			}
 			o.final[event.TestID] = true
@@ -160,7 +160,7 @@ func (o *PlaywrightProgressObserver) EmitUnreportedStartedAsSkipped() {
 	for _, id := range ids {
 		o.final[id] = true
 		o.write(RunEvent{
-			Event:   "skipped",
+			Event:   RunEventKindSkipped,
 			TestID:  id,
 			Message: "Playwright started this item but did not include a leaf result in the JSON report",
 		})
@@ -186,7 +186,7 @@ func playwrightStartedTestIDFromLine(project, line string) (string, bool) {
 	if title == "" {
 		return "", false
 	}
-	return TSItemID("playwright", "test", lineProject, file, StableTitleSlug(title)), true
+	return TestItemID("playwright", "test", lineProject, file, StableTitleSlug(title)), true
 }
 
 func playwrightLiveResultEventFromLine(project, line string) (RunEvent, bool) {
@@ -195,12 +195,12 @@ func playwrightLiveResultEventFromLine(project, line string) (RunEvent, bool) {
 	if match == nil {
 		return RunEvent{}, false
 	}
-	eventName := ""
+	var eventName RunEventKind
 	switch match[1] {
 	case "✓":
-		eventName = "passed"
+		eventName = RunEventKindPassed
 	case "-":
-		eventName = "skipped"
+		eventName = RunEventKindSkipped
 	default:
 		return RunEvent{}, false
 	}
@@ -223,16 +223,16 @@ func playwrightLiveResultEventFromLine(project, line string) (RunEvent, bool) {
 	}
 	return RunEvent{
 		Event:      eventName,
-		TestID:     TSItemID("playwright", "test", lineProject, file, StableTitleSlug(title)),
+		TestID:     TestItemID("playwright", "test", lineProject, file, StableTitleSlug(title)),
 		DurationMS: duration,
 	}, true
 }
 
-// NormalizePlaywrightReportPath resolves a Playwright-reported spec path to a
+// normalizePlaywrightReportPath resolves a Playwright-reported spec path to a
 // module-relative path without imposing any consumer-specific source layout.
 //
 // DHF-REQ: keel/requirement-23
-func NormalizePlaywrightReportPath(repo, path string) string {
+func normalizePlaywrightReportPath(repo, path string) string {
 	return NormalizeReportPath(repo, path)
 }
 
@@ -241,17 +241,17 @@ func NormalizePlaywrightReportPath(repo, path string) string {
 // attachments as run events.
 //
 // DHF-REQ: keel/requirement-23
-func EmitPlaywrightReportResult(repo, id, project string, report PlaywrightJSONReport, runErr error, write RunEventWriter, start time.Time) {
+func EmitPlaywrightReportResult(repo, id, project string, report PlaywrightJSONReport, runErr error, write RunEventSink, start time.Time) {
 	results := collectPlaywrightResults(project, report.Suites)
 	for _, result := range results {
 		for _, out := range result.Stdout {
 			if strings.TrimSpace(out.Text) != "" {
-				write(RunEvent{Event: "output", TestID: id, Message: strings.TrimRight(out.Text, "\r\n")})
+				write(RunEvent{Event: RunEventKindOutput, TestID: id, Message: strings.TrimRight(out.Text, "\r\n")})
 			}
 		}
 		for _, out := range result.Stderr {
 			if strings.TrimSpace(out.Text) != "" {
-				write(RunEvent{Event: "output", TestID: id, Message: strings.TrimRight(out.Text, "\r\n")})
+				write(RunEvent{Event: RunEventKindOutput, TestID: id, Message: strings.TrimRight(out.Text, "\r\n")})
 			}
 		}
 		for _, attachment := range result.Attachments {
@@ -259,7 +259,7 @@ func EmitPlaywrightReportResult(repo, id, project string, report PlaywrightJSONR
 				continue
 			}
 			write(RunEvent{
-				Event:   "artifact",
+				Event:   RunEventKindArtifact,
 				TestID:  id,
 				Message: fmt.Sprintf("%s: %s", attachment.Name, attachment.Path),
 				Artifact: &RunArtifact{
@@ -273,26 +273,26 @@ func EmitPlaywrightReportResult(repo, id, project string, report PlaywrightJSONR
 	duration := playwrightDurationMillis(results, start)
 	if report.Stats.Unexpected == 0 && len(report.Errors) == 0 && runErr == nil {
 		if report.Stats.Skipped > 0 && report.Stats.Expected == 0 {
-			write(RunEvent{Event: "skipped", TestID: id, Message: "Playwright reported all selected tests skipped", DurationMS: duration})
+			write(RunEvent{Event: RunEventKindSkipped, TestID: id, Message: "Playwright reported all selected tests skipped", DurationMS: duration})
 			return
 		}
-		write(RunEvent{Event: "passed", TestID: id, DurationMS: duration})
+		write(RunEvent{Event: RunEventKindPassed, TestID: id, DurationMS: duration})
 		return
 	}
 	message, location := playwrightFailureDiagnostic(repo, report, results)
 	if message == "Playwright failed" && runErr != nil {
 		message = runErr.Error()
 	}
-	write(RunEvent{Event: "failed", TestID: id, Message: message, Location: location, DurationMS: duration})
+	write(RunEvent{Event: RunEventKindFailed, TestID: id, Message: message, Location: location, DurationMS: duration})
 }
 
 // EmitPlaywrightReportDetails projects a Playwright report into per-test,
 // per-file, and per-project run events.
 //
 // DHF-REQ: keel/requirement-23
-func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONReport, write RunEventWriter) {
+func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONReport, write RunEventSink) {
 	projectID := "playwright::project::" + project
-	projectEvent := ""
+	var projectEvent RunEventKind
 	var projectDuration int64
 	fileRollups := map[string]RunEvent{}
 	var walk func([]PlaywrightSuite, string)
@@ -300,11 +300,11 @@ func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONRepo
 		for _, suite := range suites {
 			file := inheritedFile
 			if suite.File != "" {
-				file = NormalizePlaywrightReportPath(repo, suite.File)
+				file = normalizePlaywrightReportPath(repo, suite.File)
 			}
 			for _, spec := range suite.Specs {
-				testID := TSItemID("playwright", "test", project, file, StableTitleSlug(spec.Title))
-				event := ""
+				testID := TestItemID("playwright", "test", project, file, StableTitleSlug(spec.Title))
+				var event RunEventKind
 				var duration int64
 				seen := false
 				var message string
@@ -316,22 +316,22 @@ func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONRepo
 					for _, result := range test.Results {
 						seen = true
 						resultEvent := StatusEventName(result.Status)
-						event = MergedStatusEvent(event, resultEvent)
+						event = MergeStatusEvent(event, resultEvent)
 						duration += result.Duration
-						if resultEvent == "failed" && message == "" {
+						if resultEvent == RunEventKindFailed && message == "" {
 							message, location = playwrightFailureDiagnostic(repo, PlaywrightJSONReport{}, []PlaywrightResult{result})
 						}
 					}
 				}
 				if file != "" && seen {
 					write(RunEvent{Event: event, TestID: testID, Message: message, Location: location, DurationMS: duration})
-					fileID := TSItemID("playwright", "file", project, file, "")
+					fileID := TestItemID("playwright", "file", project, file, "")
 					rollup := fileRollups[fileID]
 					rollup.TestID = fileID
-					rollup.Event = MergedStatusEvent(rollup.Event, event)
+					rollup.Event = MergeStatusEvent(rollup.Event, event)
 					rollup.DurationMS += duration
 					fileRollups[fileID] = rollup
-					projectEvent = MergedStatusEvent(projectEvent, event)
+					projectEvent = MergeStatusEvent(projectEvent, event)
 					projectDuration += duration
 				}
 			}
@@ -344,7 +344,7 @@ func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONRepo
 	}
 	if len(report.Errors) > 0 {
 		message, location := playwrightFailureDiagnostic(repo, report, nil)
-		write(RunEvent{Event: "failed", TestID: projectID, Message: message, Location: location, DurationMS: projectDuration})
+		write(RunEvent{Event: RunEventKindFailed, TestID: projectID, Message: message, Location: location, DurationMS: projectDuration})
 		return
 	}
 	if projectEvent != "" {
@@ -356,9 +356,9 @@ func EmitPlaywrightReportDetails(repo, project string, report PlaywrightJSONRepo
 // and projects its detail events.
 //
 // DHF-REQ: keel/requirement-23
-func EmitPlaywrightReportDetailsFromFile(repo, project, path string, write RunEventWriter) error {
+func EmitPlaywrightReportDetailsFromFile(repo, project, path string, write RunEventSink) error {
 	if path == "" {
-		return errors.New("missing Playwright JSON report path")
+		return errors.New("keel/vscode: missing Playwright JSON report path")
 	}
 	body, err := os.ReadFile(path) //nolint:gosec // path is generated by the devtool under the repo-local log directory.
 	if err != nil {

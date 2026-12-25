@@ -14,15 +14,15 @@ import (
 // DHF-TEST: keel/requirement-56
 func TestHandlerSnapshotAppliesPerLevelCapAgeAndRedaction(t *testing.T) {
 	handler := recent.NewHandler(recent.Policy{
-		Info:  recent.LevelPolicy{Cap: 2, MaxAge: time.Hour},
-		Warn:  recent.LevelPolicy{Cap: 1, MaxAge: time.Hour},
-		Error: recent.LevelPolicy{Cap: 2, MaxAge: time.Nanosecond},
+		Info:  recent.LevelPolicy{MaxEntries: 2, MaxAge: time.Hour},
+		Warn:  recent.LevelPolicy{MaxEntries: 1, MaxAge: time.Hour},
+		Error: recent.LevelPolicy{MaxEntries: 2, MaxAge: time.Nanosecond},
 	})
 	logger, err := logging.New(logging.Config{
-		Service:          "api",
-		Console:          logging.ConsoleNone,
-		ConsoleVerbosity: slog.LevelDebug,
-		Handlers:         []slog.Handler{handler},
+		Service:      "api",
+		Console:      logging.ConsoleNone,
+		ConsoleLevel: slog.LevelDebug,
+		Handlers:     []slog.Handler{handler},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -81,7 +81,7 @@ func entriesAtLevel(entries []recent.Entry, level string) []recent.Entry {
 // DHF-TEST: keel/requirement-56
 func TestHandlerSnapshotPreservesGroupsAndReturnsCopies(t *testing.T) {
 	handler := recent.NewHandler(recent.Policy{
-		Info: recent.LevelPolicy{Cap: 4, MaxAge: time.Hour},
+		Info: recent.LevelPolicy{MaxEntries: 4, MaxAge: time.Hour},
 	})
 	logger, err := logging.New(logging.Config{
 		Service:  "svc",

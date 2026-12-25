@@ -15,7 +15,7 @@ import (
 // DHF-REQ: keel/requirement-220
 func testCommandSpec() *cli.CommandSpec {
 	return &cli.CommandSpec{Name: "test", Short: "Run selected tests.", Subcommands: []*cli.CommandSpec{
-		{Name: "single", Use: "test single <rung> <package> <test>", Short: "Run one exact-named Go test (unit or integration).", Positionals: []cli.PositionalSpec{{Name: "rung", Min: 1, Max: 1}, {Name: "package", Min: 1, Max: 1}, {Name: "test", Min: 1, Max: 1}}, Handler: handleTestSingle},
+		{Name: "single", UsageSuffix: "test single <rung> <package> <test>", Short: "Run one exact-named Go test (unit or integration).", Positionals: []cli.PositionalSpec{{Name: "rung", Min: 1, Max: 1}, {Name: "package", Min: 1, Max: 1}, {Name: "test", Min: 1, Max: 1}}, Handler: handleTestSingle},
 	}}
 }
 
@@ -44,7 +44,7 @@ func handleTestSingle(ctx context.Context, args []string) error {
 			matched = true
 		}
 	})
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		// Keep the observed output format stable even with GOFLAGS=-json.
 		Program: "go", Args: []string{"test", "-json=false", "-count=1", "-v", args[1], "-run", strings.Join(parts, "/")},
 		Dir: state.root, Logger: state.logger, Stdout: io.MultiWriter(stdout, observe), Stderr: stderr,

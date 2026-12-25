@@ -36,10 +36,10 @@ type LaneRun struct {
 //
 // DHF-REQ: keel/requirement-53, keel/requirement-138
 func LatestLaneRun(root, laneID string) *LaneRun {
-	return LatestRunsForIDs(root, []string{laneID})[laneID]
+	return LatestLaneRuns(root, []string{laneID})[laneID]
 }
 
-// LatestRunsForIDs answers LatestLaneRun for a whole set of ids in one pass over
+// LatestLaneRuns answers LatestLaneRun for a whole set of ids in one pass over
 // the run directory, keyed by id and holding only the ids a run is attributable
 // to. Attribution is the same rule LatestLaneRun states; the only difference is
 // cost, and the difference matters: a tree stamps every runnable item it serves
@@ -47,7 +47,7 @@ func LatestLaneRun(root, laneID string) *LaneRun {
 // streams once per item.
 //
 // DHF-REQ: keel/requirement-53, keel/requirement-138
-func LatestRunsForIDs(root string, ids []string) map[string]*LaneRun {
+func LatestLaneRuns(root string, ids []string) map[string]*LaneRun {
 	best := map[string]*LaneRun{}
 	if len(ids) == 0 {
 		return best
@@ -121,12 +121,12 @@ func runsFromStream(path string) map[string]*LaneRun {
 			continue
 		}
 		switch event.Event {
-		case "run_started":
+		case RunEventKindRunStarted:
 			if len(event.Requested) == 1 {
 				copyEvent := event
 				starts[event.Requested[0].ID] = &copyEvent
 			}
-		case "run_finished":
+		case RunEventKindRunFinished:
 			copyEvent := event
 			finishes[event.RunID] = &copyEvent
 		}

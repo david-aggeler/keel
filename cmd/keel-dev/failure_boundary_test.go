@@ -20,7 +20,7 @@ func TestFailureBoundaryHostFiles(t *testing.T) {
 	}
 	e := logging.NewOperationalError("tool.failed", errors.New("cause-4711"))
 	e.CorrelationID = "req-1"
-	e.ExitCode = 7
+	e.ExitStatus = 7
 	if code := exitFor(l.Slog(), e); code != 7 {
 		t.Fatalf("exit=%d", code)
 	}

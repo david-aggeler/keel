@@ -14,7 +14,7 @@ import (
 func TestBuildIdentity(t *testing.T) {
 	l, rc := newForTesting("svc")
 	logBuildIdentity(l, "", "")
-	rec := rc.LastJSON()
+	rec := rc.LastRecord()
 	if rec["version"] != "dev" {
 		t.Errorf("empty version should log as dev, got %v", rec["version"])
 	}
@@ -23,7 +23,7 @@ func TestBuildIdentity(t *testing.T) {
 	}
 
 	logBuildIdentity(l, "v1.2.3", "abc123")
-	rec = rc.LastJSON()
+	rec = rc.LastRecord()
 	if rec["version"] != "v1.2.3" || rec["git_commit"] != "abc123" {
 		t.Errorf("explicit identity not honored: %v", rec)
 	}
@@ -61,24 +61,24 @@ func TestNewWithJSONLAndSinkHandlers(t *testing.T) {
 
 	// Additional handler composition branch of New.
 	l, err := New(Config{
-		Service:  "svc",
-		Console:  ConsoleJSON,
-		Writer:   primary,
-		Handlers: []slog.Handler{newTestJSONHandler(file)},
+		Service:       "svc",
+		Console:       ConsoleJSON,
+		ConsoleWriter: primary,
+		Handlers:      []slog.Handler{newTestJSONHandler(file)},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	l.Info("both sinks")
-	if primary.LastJSON() == nil || file.LastJSON() == nil {
+	if primary.LastRecord() == nil || file.LastRecord() == nil {
 		t.Fatal("record missing from a sink")
 	}
 
 	// Text/JSONL file composition branches of New.
 	for _, cfg := range []Config{
-		{Service: "svc", Writer: &recordCapture{}, TextDir: dir, JSONLDir: dir},
-		{Service: "svc", Writer: &recordCapture{}, TextDir: dir},
-		{Service: "svc", Writer: &recordCapture{}, JSONLDir: dir},
+		{Service: "svc", ConsoleWriter: &recordCapture{}, TextDir: dir, JSONLDir: dir},
+		{Service: "svc", ConsoleWriter: &recordCapture{}, TextDir: dir},
+		{Service: "svc", ConsoleWriter: &recordCapture{}, JSONLDir: dir},
 	} {
 		l, err := New(cfg)
 		if err != nil {
@@ -89,7 +89,7 @@ func TestNewWithJSONLAndSinkHandlers(t *testing.T) {
 
 	// WithGroup on the composed handlers.
 	rc := &recordCapture{}
-	lg, err := New(Config{Service: "svc", ConsoleVerbosity: slog.LevelDebug, Console: ConsolePlain, Writer: rc})
+	lg, err := New(Config{Service: "svc", ConsoleLevel: slog.LevelDebug, Console: ConsoleHuman, ConsoleWriter: rc})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestNewWithJSONLAndSinkHandlers(t *testing.T) {
 	}
 	lj, rcj := newForTesting("svc")
 	lj.WithGroup("grp").Info("grouped", "k", "v")
-	if rcj.LastJSON() == nil {
+	if rcj.LastRecord() == nil {
 		t.Error("grouped JSON record lost")
 	}
 }
@@ -107,6 +107,6 @@ func TestNewWithJSONLAndSinkHandlers(t *testing.T) {
 func newTestJSONHandler(w *recordCapture) slog.Handler {
 	return slog.NewJSONHandler(w, &slog.HandlerOptions{
 		Level:       slog.LevelDebug,
-		ReplaceAttr: replaceForOpenBrain,
+		ReplaceAttr: replaceForKeel,
 	})
 }

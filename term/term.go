@@ -51,9 +51,9 @@ type Size struct {
 	Cols int
 }
 
-// DefaultSize is the size reported when neither the terminal nor the LINES
+// DefaultSize() is the size reported when neither the terminal nor the LINES
 // and COLUMNS variables supply one.
-var DefaultSize = Size{Rows: 24, Cols: 80}
+func DefaultSize() Size { return Size{Rows: 24, Cols: 80} }
 
 // Probe answers the detection questions for the standard streams. It is the
 // injection seam: [OSProbe] asks the operating system, a test supplies its
@@ -180,7 +180,7 @@ func (c Capability) Prompt() bool { return c.prompt }
 
 // Size returns the stream's terminal size, read live on every call. Each
 // dimension falls back independently: the terminal's answer, then LINES or
-// COLUMNS, then [DefaultSize]. LINES and COLUMNS are weak fallbacks — a child
+// COLUMNS, then [DefaultSize()]. LINES and COLUMNS are weak fallbacks — a child
 // inherits a frozen copy, so neither tracks a resize.
 func (c Capability) Size() Size {
 	var detected Size
@@ -192,8 +192,8 @@ func (c Capability) Size() Size {
 		getenv = os.Getenv
 	}
 	return Size{
-		Rows: dimension(detected.Rows, getenv("LINES"), DefaultSize.Rows),
-		Cols: dimension(detected.Cols, getenv("COLUMNS"), DefaultSize.Cols),
+		Rows: dimension(detected.Rows, getenv("LINES"), DefaultSize().Rows),
+		Cols: dimension(detected.Cols, getenv("COLUMNS"), DefaultSize().Cols),
 	}
 }
 
@@ -223,11 +223,11 @@ func IsTerminal(f *os.File) bool {
 	return ok && terminal
 }
 
-// FileSize reads the terminal size of f by TIOCGWINSZ. ok is false when f is
+// TerminalSize reads the terminal size of f by TIOCGWINSZ. ok is false when f is
 // not a terminal or the ioctl fails.
 //
 // DHF-REQ: keel/requirement-165
-func FileSize(f *os.File) (size Size, ok bool) {
+func TerminalSize(f *os.File) (size Size, ok bool) {
 	if f == nil {
 		return Size{}, false
 	}
@@ -273,4 +273,4 @@ func (p fileProbe) file(s Stream) *os.File {
 
 func (p fileProbe) IsTerminal(s Stream) bool { return IsTerminal(p.file(s)) }
 
-func (p fileProbe) Size(s Stream) (Size, bool) { return FileSize(p.file(s)) }
+func (p fileProbe) Size(s Stream) (Size, bool) { return TerminalSize(p.file(s)) }

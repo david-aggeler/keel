@@ -9,24 +9,18 @@ import (
 	"strings"
 )
 
-func normalizeUpOptions(opts []UpOptions) (UpOptions, error) {
-	if len(opts) == 0 {
-		return UpOptions{}, nil
-	}
-	if len(opts) > 1 {
-		return UpOptions{}, newError("up", CodeInvalidArgument, "", "at most one UpOptions value may be supplied")
-	}
-	out := opts[0]
-	switch out.Policy {
-	case "", ReplicateMissingOnly:
-		out.Policy = ReplicateMissingOnly
-	case ReplicateRefresh, ReplicateOff:
+func normalizeUpOptions(opts UpOptions) (UpOptions, error) {
+	out := opts
+	switch out.ReplicatePolicy {
+	case "", ReplicatePolicyMissingOnly:
+		out.ReplicatePolicy = ReplicatePolicyMissingOnly
+	case ReplicatePolicyRefresh, ReplicatePolicyOff:
 	default:
-		return UpOptions{}, newError("up", CodeInvalidArgument, "", "unknown replicate policy %q", out.Policy)
+		return UpOptions{}, newError("up", CodeInvalidArgument, "", "unknown replicate policy %q", out.ReplicatePolicy)
 	}
-	for _, item := range out.Replicate {
+	for _, item := range out.ReplicateItems {
 		switch item.Mode {
-		case "", ReplicateCopy, ReplicateLink:
+		case "", ReplicateModeCopy, ReplicateModeLink:
 		default:
 			return UpOptions{}, newError("up", CodeInvalidArgument, "", "unknown replicate mode %q for pattern %q", item.Mode, item.Pattern)
 		}
@@ -127,11 +121,11 @@ func patternRoot(pattern string) string {
 
 // DHF-REQ: keel/requirement-157
 func (m *Manager) replicate(ctx context.Context, op string, wt *Worktree, opts UpOptions) error {
-	if opts.Policy == ReplicateOff || len(opts.Replicate) == 0 {
+	if opts.ReplicatePolicy == ReplicatePolicyOff || len(opts.ReplicateItems) == 0 {
 		return nil
 	}
-	for _, item := range opts.Replicate {
-		result, err := m.replicateItem(ctx, op, wt.Path, opts.Policy, item)
+	for _, item := range opts.ReplicateItems {
+		result, err := m.replicateItem(ctx, op, wt.Path, opts.ReplicatePolicy, item)
 		wt.Replication = append(wt.Replication, result)
 		m.logReplicateResult(result)
 		if err != nil {
@@ -144,7 +138,7 @@ func (m *Manager) replicate(ctx context.Context, op string, wt *Worktree, opts U
 func (m *Manager) replicateItem(ctx context.Context, op, worktreePath string, policy ReplicatePolicy, item ReplicateItem) (ReplicateResult, error) {
 	mode := item.Mode
 	if mode == "" {
-		mode = ReplicateCopy
+		mode = ReplicateModeCopy
 	}
 	result := ReplicateResult{Pattern: item.Pattern, Mode: mode}
 
@@ -170,7 +164,7 @@ func (m *Manager) replicateItem(ctx context.Context, op, worktreePath string, po
 	}
 
 	result.Eligible = len(sources)
-	if mode == ReplicateLink {
+	if mode == ReplicateModeLink {
 		src := filepath.Join(m.repoRoot, filepath.FromSlash(result.Path))
 		dst := filepath.Join(worktreePath, filepath.FromSlash(result.Path))
 		if err := materializeLink(op, src, dst, policy); err != nil {
@@ -222,14 +216,14 @@ func materializedCount(worktreePath string, sources []string) int {
 }
 
 func materializeLink(op, src, dst string, policy ReplicatePolicy) error {
-	if policy == ReplicateMissingOnly {
+	if policy == ReplicatePolicyMissingOnly {
 		if _, statErr := os.Lstat(dst); statErr == nil {
 			return nil
 		} else if !os.IsNotExist(statErr) {
 			return wrapError(op, CodeReplicateFailed, dst, statErr, "inspect replicated destination %s", dst)
 		}
 	}
-	if policy == ReplicateRefresh {
+	if policy == ReplicatePolicyRefresh {
 		if err := os.RemoveAll(dst); err != nil {
 			return wrapError(op, CodeReplicateFailed, dst, err, "refresh replicated destination %s", dst)
 		}
@@ -244,14 +238,14 @@ func materializeLink(op, src, dst string, policy ReplicatePolicy) error {
 }
 
 func materializeCopy(op, src, dst string, policy ReplicatePolicy) error {
-	if policy == ReplicateMissingOnly {
+	if policy == ReplicatePolicyMissingOnly {
 		if _, statErr := os.Lstat(dst); statErr == nil {
 			return nil
 		} else if !os.IsNotExist(statErr) {
 			return wrapError(op, CodeReplicateFailed, dst, statErr, "inspect replicated destination %s", dst)
 		}
 	}
-	if policy == ReplicateRefresh {
+	if policy == ReplicatePolicyRefresh {
 		if err := os.RemoveAll(dst); err != nil {
 			return wrapError(op, CodeReplicateFailed, dst, err, "refresh replicated destination %s", dst)
 		}
@@ -396,7 +390,7 @@ func (m *Manager) logReplicateResult(result ReplicateResult) {
 func (m *Manager) logReplicateHazard(item ReplicateItem) {
 	mode := item.Mode
 	if mode == "" {
-		mode = ReplicateCopy
+		mode = ReplicateModeCopy
 	}
 	m.logReplicateResult(ReplicateResult{
 		Pattern: item.Pattern,

@@ -262,7 +262,7 @@ func TestRunShowcaseDirectReturnsStructuredFailure(t *testing.T) {
 	if !errors.As(err, &opErr) {
 		t.Fatalf("runShowcase error = %T, want OperationalError", err)
 	}
-	if opErr.ExitCode != 4 || opErr.LogFile == "" || opErr.StartLine == 0 {
+	if opErr.ExitStatus != 4 || opErr.LogFile == "" || opErr.StartLine == 0 {
 		t.Fatalf("unexpected OperationalError detail: %+v", opErr)
 	}
 	rendered := out.String()
@@ -427,7 +427,7 @@ func TestExitCodeMapping(t *testing.T) {
 	if code := exitCodeFor(logger, &logging.OperationalError{Task: "demo"}); code != 1 {
 		t.Fatalf("exitCodeFor(operational zero exit) = %d, want 1", code)
 	}
-	if got := consoleForSharedMode(cli.Mode("bogus")); got != logging.ConsolePlain {
+	if got := consoleForSharedMode(cli.Mode("bogus")); got != logging.ConsoleHuman {
 		t.Fatalf("consoleForSharedMode(bogus) = %v, want plain", got)
 	}
 	t.Chdir(t.TempDir())
@@ -529,13 +529,13 @@ func testLogger(t *testing.T, mode string, out *bytes.Buffer) *logging.Logger {
 		t.Fatalf("ParseMode(%q): %v", mode, err)
 	}
 	logger, err := logging.New(logging.Config{
-		Service:          "keel-demo-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          consoleForSharedMode(parsed),
-		Writer:           out,
-		TextDir:          t.TempDir(),
-		JSONLDir:         t.TempDir(),
-		PerRun:           true,
+		Service:       "keel-demo-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       consoleForSharedMode(parsed),
+		ConsoleWriter: out,
+		TextDir:       t.TempDir(),
+		JSONLDir:      t.TempDir(),
+		PerRunJSONL:   true,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

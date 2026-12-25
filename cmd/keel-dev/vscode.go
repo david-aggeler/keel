@@ -235,7 +235,7 @@ type laneLastRun struct {
 
 // DHF-REQ: keel/requirement-59, keel/requirement-60
 func testBridgeCommandSpec() *cli.CommandSpec {
-	spec := testbridge.CommandSpec(keelTestBridge{})
+	spec := testbridge.NewCommandSpec(keelTestBridge{})
 	return spec.Subcommands[0]
 }
 
@@ -253,7 +253,7 @@ func (keelTestBridge) DesiredState(ctx context.Context, ids []string) (testbridg
 }
 
 // DHF-REQ: keel/requirement-63, keel/requirement-99
-func (keelTestBridge) Run(ctx context.Context, req testbridge.RunRequest, writer vscode.RunEventWriter) (int, error) {
+func (keelTestBridge) Run(ctx context.Context, req testbridge.RunRequest, writer vscode.RunEventSink) (int, error) {
 	state := stateFrom(ctx)
 	root := req.Root
 	if root == "" {
@@ -267,7 +267,7 @@ func (keelTestBridge) Run(ctx context.Context, req testbridge.RunRequest, writer
 	// silently unexecuted with exit 0 (issue-92). Earlier selections keep the
 	// terminals they already emitted.
 	profile := newKeelWorkspaceProfile(root)
-	engine := vscode.NewEngine(profile)
+	engine := vscode.NewRunEngine(profile)
 	for _, id := range req.IDs {
 		exitCode, err := runVSCodeSelection(ctx, state, engine, profile, root, id, req.RunID, writer)
 		if err != nil || exitCode != 0 {
@@ -282,7 +282,7 @@ func (keelTestBridge) Run(ctx context.Context, req testbridge.RunRequest, writer
 // in a batched RunRequest is honored (requirement-99).
 //
 // DHF-REQ: keel/requirement-63, keel/requirement-99
-func runVSCodeSelection(ctx context.Context, state runState, engine *vscode.Engine, profile keelWorkspaceProfile, root, id, runID string, writer vscode.RunEventWriter) (int, error) {
+func runVSCodeSelection(ctx context.Context, state runState, engine *vscode.RunEngine, profile keelWorkspaceProfile, root, id, runID string, writer vscode.RunEventSink) (int, error) {
 	if ready := engine.Prepare(ctx, id, []string{id}, writer); !ready {
 		return 1, fmt.Errorf("vscode lane blocked")
 	}
@@ -304,7 +304,7 @@ func runVSCodeSelection(ctx context.Context, state runState, engine *vscode.Engi
 		return exitCode, err
 	}
 	if !settled {
-		writer(vscode.RunEvent{Event: "passed", TestID: id})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id})
 	}
 	return exitCode, nil
 }
@@ -315,7 +315,7 @@ func (keelTestBridge) LockExemptRun(ids []string) bool {
 }
 
 // DHF-REQ: keel/requirement-87
-func (keelTestBridge) ClearState(_ context.Context, req testbridge.RunRequest, _ vscode.RunEventWriter) (int, error) {
+func (keelTestBridge) ClearState(_ context.Context, req testbridge.RunRequest, _ vscode.RunEventSink) (int, error) {
 	if err := clearVSCodeDevtoolsState(req.Root); err != nil {
 		return 1, err
 	}
@@ -355,9 +355,9 @@ func (keelTestBridge) LaneFile(ctx context.Context) (testbridge.LaneFile, error)
 		return testbridge.LaneFile{}, err
 	}
 	generated := generatedLanesFile(families)
-	file := testbridge.LaneFile{Version: generated.Version, Lanes: make([]testbridge.LaneFileLane, 0, len(generated.Lanes))}
+	file := testbridge.LaneFile{Version: generated.Version, Lanes: make([]testbridge.LaneEntry, 0, len(generated.Lanes))}
 	for _, lane := range generated.Lanes {
-		file.Lanes = append(file.Lanes, testbridge.LaneFileLane{
+		file.Lanes = append(file.Lanes, testbridge.LaneEntry{
 			ID:            lane.ID,
 			Label:         lane.Label,
 			Description:   lane.Description,
@@ -428,7 +428,7 @@ func groupItem(id, parentID, label string) vscode.TestItem {
 		ID:       id,
 		ParentID: parentID,
 		Label:    label,
-		Kind:     "group",
+		Kind:     vscode.TestItemKindGroup,
 		Runnable: false,
 		Profiles: []string{},
 	}
@@ -489,9 +489,9 @@ func modulePathFromGoMod(data []byte) string {
 
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func probeStubBinaries(ctx context.Context, req testbridge.DesiredStateProbeRequest) testbridge.DesiredStateProbeResult {
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	stderr := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Program: "go",
@@ -573,7 +573,7 @@ func laneItem(id, label string) vscode.TestItem {
 		ID:                id,
 		ParentID:          vscodeGroupLanes,
 		Label:             label,
-		Kind:              "lane",
+		Kind:              vscode.TestItemKindLane,
 		Framework:         "go",
 		Runner:            "keel-dev",
 		RunnerLabel:       "keel-dev",
@@ -933,7 +933,7 @@ func (s lanesState) discoveryItems() []vscode.TestItem {
 		// (keel/ac-551).
 		// DHF-REQ: keel/requirement-138
 		for _, finding := range eff.findings {
-			item.Findings = append(item.Findings, vscode.Finding{Rule: finding.Rule, Severity: finding.Severity, Message: finding.Message})
+			item.Findings = append(item.Findings, vscode.Finding{Rule: finding.Rule, Severity: vscode.FindingSeverity(finding.Severity), Message: finding.Message})
 		}
 		items = append(items, item)
 		items = append(items, s.coverItems(eff)...)
@@ -951,7 +951,7 @@ func (s lanesState) coverItems(eff effectiveLane) []vscode.TestItem {
 		ID:       coversID,
 		ParentID: eff.id,
 		Label:    "covers",
-		Kind:     "group",
+		Kind:     vscode.TestItemKindGroup,
 		Runnable: false,
 		Profiles: []string{},
 	}}
@@ -973,7 +973,7 @@ func (s lanesState) coverItems(eff effectiveLane) []vscode.TestItem {
 			ID:          id,
 			ParentID:    parentID,
 			Label:       label,
-			Kind:        kind,
+			Kind:        vscode.TestItemKind(kind),
 			URI:         uri,
 			Range:       rng,
 			Runnable:    false,
@@ -1043,7 +1043,7 @@ func lanesDiagnosticItem(id, message string) vscode.TestItem {
 		ID:       "keel::lane-diagnostic::" + StableIDSegment(id),
 		ParentID: vscodeGroupLanes,
 		Label:    "lanes diagnostic: " + message,
-		Kind:     "group",
+		Kind:     vscode.TestItemKindGroup,
 		Runnable: false,
 		Profiles: []string{},
 		// DHF-REQ: keel/requirement-138
@@ -1269,7 +1269,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 		ID:                "go::root",
 		ParentID:          vscodeGroupFrameworks,
 		Label:             "Go",
-		Kind:              "root",
+		Kind:              vscode.TestItemKindRoot,
 		Framework:         "go",
 		Runner:            "go-test",
 		RunnerLabel:       "Go test",
@@ -1283,7 +1283,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 			ID:                pkgID,
 			ParentID:          "go::root",
 			Label:             pkg.rel,
-			Kind:              "package",
+			Kind:              vscode.TestItemKindPackage,
 			Framework:         "go",
 			Runner:            "go-test",
 			RunnerLabel:       "Go test",
@@ -1297,7 +1297,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 				ID:                fileID,
 				ParentID:          pkgID,
 				Label:             filepath.Base(file.rel),
-				Kind:              "file",
+				Kind:              vscode.TestItemKindFile,
 				Framework:         "go",
 				Runner:            "go-test",
 				RunnerLabel:       "Go test",
@@ -1312,7 +1312,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 				// not prose about the file: it has no run behind it and it
 				// stands until the source is fixed (keel/ac-557).
 				// DHF-REQ: keel/requirement-140
-				item.Conditions = []vscode.Condition{{Kind: "parse_error", Message: file.parseErr.Error()}}
+				item.Conditions = []vscode.Condition{{Kind: vscode.ConditionKindParseError, Message: file.parseErr.Error()}}
 			}
 			items = append(items, item)
 			for _, test := range file.tests {
@@ -1322,7 +1322,7 @@ func goTestItems(packages []discoveredGoPackage) []vscode.TestItem {
 					ID:                "go::test::" + filepath.ToSlash(pkg.rel) + "::" + testName,
 					ParentID:          fileID,
 					Label:             testName,
-					Kind:              "test",
+					Kind:              vscode.TestItemKindTest,
 					Framework:         "go",
 					Runner:            "go-test",
 					RunnerLabel:       "Go test",
@@ -1480,7 +1480,7 @@ func discoverVSIXTestItems(root string) ([]vscode.TestItem, error) {
 		ID:                "vsix::root",
 		ParentID:          vscodeGroupFrameworks,
 		Label:             "Mocha (vsix)",
-		Kind:              "root",
+		Kind:              vscode.TestItemKindRoot,
 		Framework:         "vsix",
 		Runner:            "mocha",
 		RunnerLabel:       "Mocha",
@@ -1518,7 +1518,7 @@ func discoverVSIXTestItems(root string) ([]vscode.TestItem, error) {
 			ID:                "vsix::file::" + rel,
 			ParentID:          "vsix::root",
 			Label:             filepath.Base(rel),
-			Kind:              "file",
+			Kind:              vscode.TestItemKindFile,
 			Framework:         "vsix",
 			Runner:            "mocha",
 			RunnerLabel:       "Mocha",
@@ -1536,7 +1536,7 @@ func discoverVSIXTestItems(root string) ([]vscode.TestItem, error) {
 				ID:          vsixTestID(rel, entry.slug),
 				ParentID:    "vsix::file::" + rel,
 				Label:       entry.title,
-				Kind:        "test",
+				Kind:        vscode.TestItemKindTest,
 				Framework:   "vsix",
 				Runner:      "mocha",
 				RunnerLabel: "Mocha",
@@ -1828,7 +1828,7 @@ func max(a, b int) int {
 }
 
 // DHF-REQ: keel/requirement-48
-func runVSCodeLane(ctx context.Context, logger *slog.Logger, root, laneID, runID string, maxOutputBytes int, writer vscode.RunEventWriter) (int, error) {
+func runVSCodeLane(ctx context.Context, logger *slog.Logger, root, laneID, runID string, maxOutputBytes int, writer vscode.RunEventSink) (int, error) {
 	if strings.HasPrefix(laneID, testbridge.MaintenanceGroupID+"::") {
 		return 2, cli.NewUsageError("bridge maintenance id %q must be run through test-bridge", laneID)
 	}
@@ -1917,7 +1917,7 @@ func runVSCodeLane(ctx context.Context, logger *slog.Logger, root, laneID, runID
 }
 
 // DHF-REQ: keel/requirement-51
-func runVSCodeFileLane(ctx context.Context, logger *slog.Logger, root, laneID, runID string, maxOutputBytes int, writer vscode.RunEventWriter) error {
+func runVSCodeFileLane(ctx context.Context, logger *slog.Logger, root, laneID, runID string, maxOutputBytes int, writer vscode.RunEventSink) error {
 	lanes, err := loadLanesStateWith(root, goPackageIndexFor(ctx, logger, root))
 	if err != nil {
 		return err
@@ -1971,7 +1971,7 @@ const vsixMochaResultsRel = ".vscode-test/results.jsonl"
 // even when the suite exits red so the failing case's id is stamped.
 //
 // DHF-REQ: keel/requirement-54, keel/requirement-94
-func runVSIXFileSelection(ctx context.Context, logger *slog.Logger, root string, files []string, maxOutputBytes int, writer vscode.RunEventWriter) error {
+func runVSIXFileSelection(ctx context.Context, logger *slog.Logger, root string, files []string, maxOutputBytes int, writer vscode.RunEventSink) error {
 	if _, err := exec.LookPath("pnpm"); err != nil {
 		return fmt.Errorf("vscode run vsix files: required tool %q not found on PATH", "pnpm")
 	}
@@ -2025,7 +2025,7 @@ type vsixMochaResultsTail struct {
 
 // startVSIXMochaResultsTail begins following path in the background. The file
 // need not exist yet; the reporter creates it when the suite starts.
-func startVSIXMochaResultsTail(path string, interval time.Duration, index vsixTestIndex, writer vscode.RunEventWriter) *vsixMochaResultsTail {
+func startVSIXMochaResultsTail(path string, interval time.Duration, index vsixTestIndex, writer vscode.RunEventSink) *vsixMochaResultsTail {
 	tail := &vsixMochaResultsTail{
 		path:   path,
 		lines:  newLineFuncWriter(func(line []byte) { emitMochaJSONLLine(line, index, writer) }),
@@ -2177,7 +2177,7 @@ func vsixSourceRelFromCompiled(file string) string {
 // the bridge writes its own run envelope.
 //
 // DHF-REQ: keel/requirement-94
-func emitMochaJSONLEvents(raw []byte, index vsixTestIndex, writer vscode.RunEventWriter) {
+func emitMochaJSONLEvents(raw []byte, index vsixTestIndex, writer vscode.RunEventSink) {
 	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -2192,7 +2192,7 @@ func emitMochaJSONLEvents(raw []byte, index vsixTestIndex, writer vscode.RunEven
 // the finished file was the only input.
 //
 // DHF-REQ: keel/requirement-94, keel/requirement-131
-func emitMochaJSONLLine(line []byte, index vsixTestIndex, writer vscode.RunEventWriter) {
+func emitMochaJSONLLine(line []byte, index vsixTestIndex, writer vscode.RunEventSink) {
 	var event mochaJSONLEvent
 	if err := json.Unmarshal(line, &event); err != nil {
 		return
@@ -2207,7 +2207,7 @@ func emitMochaJSONLLine(line []byte, index vsixTestIndex, writer vscode.RunEvent
 		return
 	}
 	writer(vscode.RunEvent{
-		Event:      event.Event,
+		Event:      vscode.RunEventKind(event.Event),
 		TestID:     id,
 		DurationMS: event.DurationMS,
 		Message:    event.Message,
@@ -2215,17 +2215,17 @@ func emitMochaJSONLLine(line []byte, index vsixTestIndex, writer vscode.RunEvent
 }
 
 // DHF-REQ: keel/requirement-91
-func runVSCodeVSIXSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.VSIXSelection, maxOutputBytes int, writer vscode.RunEventWriter) error {
+func runVSCodeVSIXSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.VSIXSelection, maxOutputBytes int, writer vscode.RunEventSink) error {
 	files, err := vsixSelectionFiles(root, selection)
 	if err != nil {
 		return err
 	}
 	if writer != nil {
-		writer(vscode.RunEvent{Event: "test_started", TestID: selectedID})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: selectedID})
 	}
 	if err := runVSIXFileSelection(ctx, logger, root, files, maxOutputBytes, writer); err != nil {
 		if writer != nil {
-			writer(vscode.RunEvent{Event: "failed", TestID: selectedID, Message: err.Error()})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: selectedID, Message: err.Error()})
 		}
 		return err
 	}
@@ -2272,7 +2272,7 @@ func vsixSelectionFiles(root string, selection vscode.VSIXSelection) ([]string, 
 // does.
 //
 // DHF-REQ: keel/requirement-71, keel/requirement-131
-func emitLaneGoPackageLine(line []byte, modulePath string, writer vscode.RunEventWriter) {
+func emitLaneGoPackageLine(line []byte, modulePath string, writer vscode.RunEventSink) {
 	var event vscode.GoTestJSONEvent
 	if err := json.Unmarshal(line, &event); err != nil || event.Package == "" {
 		return
@@ -2290,7 +2290,7 @@ func emitLaneGoPackageLine(line []byte, modulePath string, writer vscode.RunEven
 		writer(vscode.RunEvent{
 			Event:      vscode.StatusEventName(event.Action),
 			TestID:     testID,
-			DurationMS: vscode.GoElapsedMillis(event.Elapsed, time.Now()),
+			DurationMS: vscode.GoElapsedMS(event.Elapsed, time.Now()),
 		})
 	}
 }
@@ -2317,7 +2317,7 @@ func clearVSCodeDevtoolsState(root string) error {
 
 // DHF-REQ: keel/requirement-50
 // DHF-REQ: keel/requirement-85 (keel/ac-880)
-func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.GoSelection, maxOutputBytes int, writer vscode.RunEventWriter) error {
+func runVSCodeGoSelection(ctx context.Context, logger *slog.Logger, root, selectedID string, selection vscode.GoSelection, maxOutputBytes int, writer vscode.RunEventSink) error {
 	if selection.Kind == "file" {
 		names, err := goTestNamesInFile(root, selection.File)
 		if err != nil {
@@ -2432,12 +2432,12 @@ type goTestJSONEmitter struct {
 	selection       vscode.GoSelection
 	selectedID      string
 	modulePath      string
-	writer          vscode.RunEventWriter
+	writer          vscode.RunEventSink
 	buildOutputByID map[string]*strings.Builder
 	erroredIDs      map[string]struct{}
 }
 
-func newGoTestJSONEmitter(selection vscode.GoSelection, selectedID, modulePath string, writer vscode.RunEventWriter) *goTestJSONEmitter {
+func newGoTestJSONEmitter(selection vscode.GoSelection, selectedID, modulePath string, writer vscode.RunEventSink) *goTestJSONEmitter {
 	return &goTestJSONEmitter{
 		selection:       selection,
 		selectedID:      selectedID,
@@ -2461,8 +2461,8 @@ func (e *goTestJSONEmitter) line(line []byte) {
 	testID := vscode.GoRunEventTestID(e.selection, event, e.selectedID, e.modulePath)
 	switch event.Action {
 	case "run":
-		if event.Test != "" && vscode.OutputBelongsToGoSelection(e.selection, event) {
-			e.writer(vscode.RunEvent{Event: "test_started", TestID: testID})
+		if event.Test != "" && vscode.GoOutputBelongsToSelection(e.selection, event) {
+			e.writer(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: testID})
 		}
 	case "pass", "fail", "skip":
 		if _, errored := e.erroredIDs[testID]; errored {
@@ -2473,32 +2473,32 @@ func (e *goTestJSONEmitter) line(line []byte) {
 			// (requirement-71 AC 6).
 			return
 		}
-		if vscode.GoJSONResultBelongsToSelection(e.selection, event) {
+		if vscode.GoResultBelongsToSelection(e.selection, event) {
 			e.writer(vscode.RunEvent{
 				Event:      vscode.StatusEventName(event.Action),
 				TestID:     testID,
-				DurationMS: vscode.GoElapsedMillis(event.Elapsed, time.Now()),
+				DurationMS: vscode.GoElapsedMS(event.Elapsed, time.Now()),
 			})
 		}
 	case "output":
-		if vscode.OutputBelongsToGoSelection(e.selection, event) {
-			e.writer(vscode.RunEvent{Event: "output", TestID: testID, Message: event.Output})
+		if vscode.GoOutputBelongsToSelection(e.selection, event) {
+			e.writer(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: testID, Message: event.Output})
 		}
 	case "build-output":
-		if vscode.GoJSONResultBelongsToSelection(e.selection, event) {
+		if vscode.GoResultBelongsToSelection(e.selection, event) {
 			if e.buildOutputByID[testID] == nil {
 				e.buildOutputByID[testID] = &strings.Builder{}
 			}
 			e.buildOutputByID[testID].WriteString(event.Output)
 		}
 	case "build-fail":
-		if vscode.GoJSONResultBelongsToSelection(e.selection, event) {
+		if vscode.GoResultBelongsToSelection(e.selection, event) {
 			message := ""
 			if b := e.buildOutputByID[testID]; b != nil {
 				message = b.String()
 			}
 			e.erroredIDs[testID] = struct{}{}
-			e.writer(vscode.RunEvent{Event: "errored", TestID: testID, Message: message})
+			e.writer(vscode.RunEvent{Event: vscode.RunEventKindErrored, TestID: testID, Message: message})
 		}
 	}
 }
@@ -2546,12 +2546,12 @@ func newKeelWorkspaceProfile(root string) keelWorkspaceProfile {
 	return keelWorkspaceProfile{root: root}
 }
 
-func (p keelWorkspaceProfile) Repo() string       { return p.root }
+func (p keelWorkspaceProfile) RepoRoot() string   { return p.root }
 func (p keelWorkspaceProfile) ModulePath() string { return modulePath }
 func (p keelWorkspaceProfile) LogDir() string     { return filepath.Join(p.root, ".logs") }
 
 // DHF-REQ: keel/requirement-81
-func (p keelWorkspaceProfile) MaxOutputBytes() int { return procexec.DefaultMaxOutputBytes }
+func (p keelWorkspaceProfile) MaxOutputBytes() int { return procexec.DefaultCaptureBytes }
 func (p keelWorkspaceProfile) RemediationHint() string {
 	return "Run `go run ./cmd/keel-dev ci` from the keel module root and fix the blocked prerequisite."
 }
@@ -2584,8 +2584,8 @@ func vscodeLoggerFromContext(ctx context.Context) *slog.Logger {
 	if state := stateFrom(ctx); state.logger != nil {
 		return state.logger
 	}
-	if rt, ok := testbridge.RuntimeFrom(ctx); ok && rt.Log != nil {
-		return rt.Log
+	if rt, ok := testbridge.RuntimeFrom(ctx); ok && rt.Logger != nil {
+		return rt.Logger
 	}
 	return vscodeDiscardLogger()
 }

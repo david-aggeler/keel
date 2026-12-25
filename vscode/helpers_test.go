@@ -134,12 +134,12 @@ func TestMergeGoAggregateResult(t *testing.T) {
 
 // DHF-TEST: keel/requirement-23
 func TestGoElapsedMillis(t *testing.T) {
-	if got := GoElapsedMillis(1.5, time.Now()); got != 1500 {
-		t.Fatalf("GoElapsedMillis(1.5) = %d, want 1500", got)
+	if got := GoElapsedMS(1.5, time.Now()); got != 1500 {
+		t.Fatalf("GoElapsedMS(1.5) = %d, want 1500", got)
 	}
 	start := time.Now().Add(-20 * time.Millisecond)
-	if got := GoElapsedMillis(0, start); got < 0 {
-		t.Fatalf("GoElapsedMillis(0) = %d, want >= 0", got)
+	if got := GoElapsedMS(0, start); got < 0 {
+		t.Fatalf("GoElapsedMS(0) = %d, want >= 0", got)
 	}
 }
 

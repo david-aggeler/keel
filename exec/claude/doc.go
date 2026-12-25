@@ -3,7 +3,7 @@
 // exec facility and runs on top of keel/exec, so every call inherits the shared
 // START/END process lifecycle logging and secret redaction.
 //
-// It exists for skill-optimization harnesses (openbrain CR-0249 and successors):
+// It exists for skill-optimization harnesses (keel CR-0249 and successors):
 // measuring how a materialized skill triggers and what it costs requires many
 // structured `claude -p` calls, and shelling out ad hoc loses the usage metrics
 // the JSON output format carries. The wrapper pins stream-json output, curates

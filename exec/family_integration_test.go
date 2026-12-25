@@ -24,7 +24,7 @@ func TestFamilyChildEngine(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: level})
+				l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, ConsoleWriter: &out, ConsoleLevel: level})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -41,7 +41,7 @@ func TestFamilyChildEngine(t *testing.T) {
 					req.Logger = slog.New(slog.NewJSONHandler(&out, &slog.HandlerOptions{Level: level}))
 					req.Args[3] = "Bearer synthetic.token"
 				}
-				p, err := procexec.ProcessStart(context.Background(), req)
+				p, err := procexec.Start(context.Background(), req)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -102,7 +102,7 @@ func TestFamilyChildEngine(t *testing.T) {
 // DHF-TEST: keel/requirement-210, keel/ac-989
 func TestFamilyRunningChild(t *testing.T) {
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out, ConsoleLevel: slog.LevelDebug})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestFamilyRunningChild(t *testing.T) {
 	defer input.Close()
 	defer send.Close()
 	ready := make(chan struct{}, 1)
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "printf 'canary-7f3a9c\ncanary-'; read signal; printf '7f3a9c\n'; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
+	p, err := procexec.Start(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "printf 'canary-7f3a9c\ncanary-'; read signal; printf '7f3a9c\n'; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestFamilyOverlongChild(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n", ""} {
 		for _, size := range []int{65536, 65600} {
 			var out bytes.Buffer
-			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out, ConsoleLevel: slog.LevelDebug})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -178,7 +178,7 @@ func TestFamilyOverlongChild(t *testing.T) {
 				line = strings.Repeat("x", 65510) + "ghp_" + strings.Repeat("A", 36) + strings.Repeat("x", 50)
 			}
 			calls := 0
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(line + end), Classify: func(_, _ string) procexec.LineClass { calls++; return procexec.LineClass{} }})
+			p, err := procexec.Start(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(line + end), Classify: func(_, _ string) procexec.LineClass { calls++; return procexec.LineClass{} }})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -214,12 +214,12 @@ func TestFamilyOverlongChild(t *testing.T) {
 // DHF-TEST: keel/requirement-210, keel/ac-966
 func TestFamilyChildBlankAfterCRLF(t *testing.T) {
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out, ConsoleLevel: slog.LevelDebug})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "printf 'first\\r\\n\\nlast\\n'"}})
+	p, err := procexec.Start(context.Background(), procexec.Request{Logger: l, Program: "sh", Args: []string{"-c", "printf 'first\\r\\n\\nlast\\n'"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +236,7 @@ func TestFamilyChildBlankAfterCRLF(t *testing.T) {
 // DHF-TEST: keel/requirement-210, keel/ac-989
 func TestFamilyLateRegistrationAcrossTailCut(t *testing.T) {
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, ConsoleVerbosity: slog.LevelDebug})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out, ConsoleLevel: slog.LevelDebug})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestFamilyLateRegistrationAcrossTailCut(t *testing.T) {
 	defer input.Close()
 	defer send.Close()
 	ready := make(chan struct{}, 1)
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
+	p, err := procexec.Start(context.Background(), procexec.Request{Logger: l.Slog(), Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: input, Stdout: readyWriter{ready: ready}})
 	if err != nil {
 		t.Fatal(err)
 	}

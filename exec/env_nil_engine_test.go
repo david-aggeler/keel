@@ -42,7 +42,7 @@ func TestEnvironmentNilLoggerEngine(t *testing.T) {
 					req.Stdin = redact.NewSecret(raw).Reader()
 					label = "stdin"
 				}
-				p, err := procexec.ProcessStart(context.Background(), req)
+				p, err := procexec.Start(context.Background(), req)
 				if err != nil {
 					t.Fatal(err)
 				}

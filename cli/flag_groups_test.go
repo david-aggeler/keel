@@ -15,9 +15,9 @@ import (
 func flagRuleFlags() []FlagSpec {
 	var a, b, c string
 	return []FlagSpec{
-		{Name: "a", Value: "v", StringTarget: &a},
-		{Name: "b", Value: "v", StringTarget: &b},
-		{Name: "c", Value: "mode", Enum: []string{"x", "y"}, StringTarget: &c},
+		{Name: "a", Placeholder: "v", StringTarget: &a},
+		{Name: "b", Placeholder: "v", StringTarget: &b},
+		{Name: "c", Placeholder: "mode", Enum: []string{"x", "y"}, StringTarget: &c},
 	}
 }
 
@@ -30,10 +30,10 @@ func flagRuleFixture(groups []FlagGroup, edit func([]FlagSpec)) (*CommandSpec, *
 	}
 	called := false
 	root := parserTestRoot(&CommandSpec{
-		Name:       "run",
-		Use:        "run",
-		Flags:      flags,
-		FlagGroups: groups,
+		Name:        "run",
+		UsageSuffix: "run",
+		Flags:       flags,
+		FlagGroups:  groups,
 		Handler: func(context.Context, []string) error {
 			called = true
 			return nil
@@ -48,7 +48,7 @@ func expectUsageError(t *testing.T, root *CommandSpec, called *bool, args []stri
 	t.Helper()
 	*called = false
 	err := root.Dispatch(context.Background(), args)
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) || usage.ExitCode() != 2 || *called {
 		t.Fatalf("Dispatch(%q): err=%v (%T) called=%v, want UsageError exit 2 and no handler run", args, err, err, *called)
 	}
@@ -135,7 +135,7 @@ func TestFlagGroupWhenCondition(t *testing.T) {
 func TestHelpJSONCarriesFlagGroups(t *testing.T) {
 	group := FlagGroup{Kind: FlagGroupExactlyOne, Flags: []string{"a", "b"}, When: []FlagCondition{{Flag: "c", In: []string{"x"}}}}
 	root, _ := flagRuleFixture([]FlagGroup{group}, nil)
-	root.Subcommands = append(root.Subcommands, &CommandSpec{Name: "other", Use: "other", Handler: noopHandler})
+	root.Subcommands = append(root.Subcommands, &CommandSpec{Name: "other", UsageSuffix: "other", Handler: noopHandler})
 
 	var out bytes.Buffer
 	if err := root.RenderHelpJSON(&out); err != nil {

@@ -58,9 +58,9 @@ func TestAdapterRuntimeErrorsMaskRunSecrets(t *testing.T) {
 				}
 				var err error
 				if api == "claude" {
-					_, err = claude.Run(context.Background(), claude.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, MaxOutputBytes: ceiling})
+					_, err = claude.Run(context.Background(), claude.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, OutputBudgetBytes: ceiling})
 				} else {
-					_, err = codex.Run(context.Background(), codex.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, MaxOutputBytes: ceiling})
+					_, err = codex.Run(context.Background(), codex.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, OutputBudgetBytes: ceiling})
 				}
 				if err == nil {
 					t.Fatal("expected runtime error")
@@ -71,12 +71,12 @@ func TestAdapterRuntimeErrorsMaskRunSecrets(t *testing.T) {
 				if strings.Contains(records.String(), raw) {
 					t.Error("record leaked run secret")
 				}
-				facts, ok := procexec.FactsOf(err)
+				facts, ok := procexec.ResultOf(err)
 				if !ok {
 					t.Fatal("runtime error lost process facts")
 				}
-				if (mode == "exit" || mode == "protocol") && facts["exit_code"] != 3 {
-					t.Errorf("exit code = %v", facts["exit_code"])
+				if (mode == "exit" || mode == "protocol") && facts.Facts()["exit_code"] != 3 {
+					t.Errorf("exit code = %v", facts.Facts()["exit_code"])
 				}
 				if mode == "exit" && api == "claude" {
 					var cause *osexec.ExitError

@@ -28,7 +28,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			l, err := logging.New(logging.Config{Redactor: engine, Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+			l, err := logging.New(logging.Config{Redactor: engine, Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +42,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 			if enabled {
 				req.Logger = l
 			}
-			p, err := procexec.ProcessStart(context.Background(), req)
+			p, err := procexec.Start(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -50,7 +50,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 				t.Fatal(err)
 			}
 			count := 0
-			for _, r := range capture.AllJSON() {
+			for _, r := range capture.Records() {
 				if r["msg"] == "process secret not masked" {
 					count++
 					if r["label"] != label || r["reason"] != tc.reason || r["level"] != "WARN" || r["process_id"] == nil {
@@ -65,7 +65,7 @@ func TestEnvironmentWarnings(t *testing.T) {
 			if count != want {
 				t.Fatalf("%s warnings: %d want %d", tc.reason, count, want)
 			}
-			if !enabled && len(capture.AllJSON()) != 0 {
+			if !enabled && len(capture.Records()) != 0 {
 				t.Fatal("record without logger")
 			}
 			l.Close()
@@ -76,12 +76,12 @@ func TestEnvironmentWarnings(t *testing.T) {
 // DHF-TEST: keel/requirement-211, keel/ac-996
 func TestEnvironmentDebugNames(t *testing.T) {
 	capture := logtest.NewCapture()
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", redact.NewSecret("canary-7f3a9c")), Logger: l})
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", redact.NewSecret("canary-7f3a9c")), Logger: l})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestEnvironmentDebugNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	count := 0
-	for _, r := range capture.AllJSON() {
+	for _, r := range capture.Records() {
 		if r["msg"] != "process environment" {
 			continue
 		}

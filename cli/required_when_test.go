@@ -16,13 +16,13 @@ func requiredWhenFixture(bDefault string, extra ...FlagSpec) (*CommandSpec, *boo
 	var a, b string
 	called := false
 	flags := []FlagSpec{
-		{Name: "b", Value: "mode", Enum: []string{"x", "y", "z"}, Default: bDefault, StringTarget: &b},
-		{Name: "a", Value: "id", StringTarget: &a, RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"x", "y"}}}},
+		{Name: "b", Placeholder: "mode", Enum: []string{"x", "y", "z"}, Default: bDefault, StringTarget: &b},
+		{Name: "a", Placeholder: "id", StringTarget: &a, RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"x", "y"}}}},
 	}
 	root := parserTestRoot(&CommandSpec{
-		Name:  "run",
-		Use:   "run",
-		Flags: append(flags, extra...),
+		Name:        "run",
+		UsageSuffix: "run",
+		Flags:       append(flags, extra...),
 		Handler: func(context.Context, []string) error {
 			called = true
 			return nil
@@ -65,11 +65,11 @@ func helpJSONFlagsByName(t *testing.T, root *CommandSpec, path string) map[strin
 func TestHelpJSONFlagCarriesRequired(t *testing.T) {
 	var x, y string
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run",
+		Name:        "run",
+		UsageSuffix: "run",
 		Flags: []FlagSpec{
-			{Name: "x", Value: "v", Required: true, StringTarget: &x},
-			{Name: "y", Value: "v", StringTarget: &y},
+			{Name: "x", Placeholder: "v", Required: true, StringTarget: &x},
+			{Name: "y", Placeholder: "v", StringTarget: &y},
 		},
 		Handler: noopHandler,
 	})
@@ -88,7 +88,7 @@ func TestDispatchRejectsMissingConditionallyRequiredFlag(t *testing.T) {
 	root, called := requiredWhenFixture("")
 
 	err := root.Dispatch(context.Background(), []string{"run", "--b", "x"})
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) || usage.ExitCode() != 2 || *called {
 		t.Fatalf("Dispatch: err=%v (%T) called=%v, want UsageError exit 2 and no handler run", err, err, *called)
 	}
@@ -111,7 +111,7 @@ func TestDispatchConditionMatchesConditionFlagDefault(t *testing.T) {
 	root, called := requiredWhenFixture("x")
 
 	err := root.Dispatch(context.Background(), []string{"run"})
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) || usage.ExitCode() != 2 || *called {
 		t.Fatalf("Dispatch: err=%v (%T) called=%v, want UsageError exit 2 and no handler run", err, err, *called)
 	}
@@ -151,7 +151,7 @@ func TestHelpJSONFlagCarriesRequiredWhen(t *testing.T) {
 // DHF-TEST: keel/requirement-187 (keel/ac-815)
 func TestCommandHelpStatesFlagRequirements(t *testing.T) {
 	var c string
-	root, _ := requiredWhenFixture("", FlagSpec{Name: "c", Value: "n", Short: "Count.", Required: true, StringTarget: &c})
+	root, _ := requiredWhenFixture("", FlagSpec{Name: "c", Placeholder: "n", Description: "Count.", Required: true, StringTarget: &c})
 	var help bytes.Buffer
 	root.SetHelpOutput(&help, &help)
 
@@ -198,8 +198,8 @@ func conditionTree(flags ...FlagSpec) *CommandSpec {
 // DHF-TEST: keel/requirement-187 (keel/ac-816)
 func TestValidateTreeRejectsConditionOnUndeclaredFlag(t *testing.T) {
 	root := conditionTree(
-		FlagSpec{Name: "b", Value: "mode", Enum: []string{"x", "y", "z"}},
-		FlagSpec{Name: "a", Value: "id", RequiredWhen: []FlagCondition{{Flag: "nope", In: []string{"x"}}}},
+		FlagSpec{Name: "b", Placeholder: "mode", Enum: []string{"x", "y", "z"}},
+		FlagSpec{Name: "a", Placeholder: "id", RequiredWhen: []FlagCondition{{Flag: "nope", In: []string{"x"}}}},
 	)
 
 	err := root.ValidateTree()
@@ -216,8 +216,8 @@ func TestValidateTreeRejectsConditionOnUndeclaredFlag(t *testing.T) {
 // DHF-TEST: keel/requirement-187 (keel/ac-817)
 func TestValidateTreeRejectsConditionValueOutsideEnum(t *testing.T) {
 	root := conditionTree(
-		FlagSpec{Name: "b", Value: "mode", Enum: []string{"x", "y"}},
-		FlagSpec{Name: "a", Value: "id", RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"w"}}}},
+		FlagSpec{Name: "b", Placeholder: "mode", Enum: []string{"x", "y"}},
+		FlagSpec{Name: "a", Placeholder: "id", RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"w"}}}},
 	)
 
 	err := root.ValidateTree()
@@ -238,18 +238,18 @@ func TestValidateTreeRejectsMalformedConditions(t *testing.T) {
 	for name, root := range map[string]*CommandSpec{
 		"bool condition flag": conditionTree(
 			FlagSpec{Name: "b", BoolTarget: &flagB},
-			FlagSpec{Name: "a", Value: "id", RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"true"}}}},
+			FlagSpec{Name: "a", Placeholder: "id", RequiredWhen: []FlagCondition{{Flag: "b", In: []string{"true"}}}},
 		),
 		"self reference": conditionTree(
-			FlagSpec{Name: "a", Value: "id", Enum: []string{"x"}, RequiredWhen: []FlagCondition{{Flag: "a", In: []string{"x"}}}},
+			FlagSpec{Name: "a", Placeholder: "id", Enum: []string{"x"}, RequiredWhen: []FlagCondition{{Flag: "a", In: []string{"x"}}}},
 		),
 		"empty in": conditionTree(
-			FlagSpec{Name: "b", Value: "mode", Enum: []string{"x"}},
-			FlagSpec{Name: "a", Value: "id", RequiredWhen: []FlagCondition{{Flag: "b"}}},
+			FlagSpec{Name: "b", Placeholder: "mode", Enum: []string{"x"}},
+			FlagSpec{Name: "a", Placeholder: "id", RequiredWhen: []FlagCondition{{Flag: "b"}}},
 		),
 		"required and required when": conditionTree(
-			FlagSpec{Name: "b", Value: "mode", Enum: []string{"x"}},
-			FlagSpec{Name: "a", Value: "id", Required: true, RequiredWhen: valid},
+			FlagSpec{Name: "b", Placeholder: "mode", Enum: []string{"x"}},
+			FlagSpec{Name: "a", Placeholder: "id", Required: true, RequiredWhen: valid},
 		),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -261,8 +261,8 @@ func TestValidateTreeRejectsMalformedConditions(t *testing.T) {
 	}
 
 	ok := conditionTree(
-		FlagSpec{Name: "b", Value: "mode", Enum: []string{"x"}},
-		FlagSpec{Name: "a", Value: "id", RequiredWhen: valid},
+		FlagSpec{Name: "b", Placeholder: "mode", Enum: []string{"x"}},
+		FlagSpec{Name: "a", Placeholder: "id", RequiredWhen: valid},
 	)
 	if err := ok.ValidateTree(); err != nil {
 		t.Fatalf("ValidateTree rejected a valid condition: %v", err)

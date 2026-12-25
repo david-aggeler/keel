@@ -13,18 +13,6 @@ import (
 
 // Logger receives the START/END lifecycle records keel/exec emits for every git
 // invocation this package makes. It is satisfied by *slog.Logger.
-type Logger interface {
-	// Debug records a diagnostic detail, including each captured output line
-	// on either stream.
-	Debug(msg string, args ...any)
-	// Error records a failed git invocation: the END record of a non-zero exit
-	// and the output tail replayed with it.
-	Error(msg string, args ...any)
-	// Info records the lifecycle end of a git invocation.
-	Info(msg string, args ...any)
-	// InfoContext records the lifecycle start of a git invocation.
-	InfoContext(ctx context.Context, msg string, args ...any)
-}
 
 // gitWaitDelay bounds how long a canceled git call waits for its output pipes
 // to close after the process group is killed.
@@ -44,7 +32,7 @@ func (m *Manager) runAt(ctx context.Context, op, dir string, failureLevel slog.L
 	if dir == "" {
 		dir = m.repoRoot
 	}
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
 	stderr := procexec.NewCapture(1024 * 1024)
 	req := procexec.Request{
 		Stdout:       stdout,
@@ -62,7 +50,7 @@ func (m *Manager) runAt(ctx context.Context, op, dir string, failureLevel slog.L
 	if m.logger != nil {
 		req.Logger = m.logger
 	}
-	proc, err := procexec.ProcessStart(ctx, req)
+	proc, err := procexec.Start(ctx, req)
 	if err != nil {
 		return "", wrapError(op, CodeGit, dir, err, "start git %s", strings.Join(args, " "))
 	}

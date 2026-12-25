@@ -84,7 +84,7 @@ func TestAddURLRegistersQueryValuesAndOAuthUser(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		e, err := redact.NewBuilder().AddURL("u", u).Build()
+		e, err := redact.NewBuilder().AddSecretURL("u", u).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -97,7 +97,7 @@ func TestAddURLRegistersQueryValuesAndOAuthUser(t *testing.T) {
 	}
 	// The constant password of the token form is public and stays readable.
 	u, _ := redact.ParseSecretURL("https://" + hexToken + ":" + oauth + "@git.example/r.git")
-	e, _ := redact.NewBuilder().AddURL("u", u).Build()
+	e, _ := redact.NewBuilder().AddSecretURL("u", u).Build()
 	if got := e.RedactString("use " + oauth); got != "use "+oauth {
 		t.Errorf("constant registered: %q", got)
 	}
@@ -164,12 +164,12 @@ func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := redact.NewBuilder().AddURL("u", u).Build()
+	e, err := redact.NewBuilder().AddSecretURL("u", u).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := e.RedactString("x " + user + " y"); got != "x [REDACTED:u] y" {
-		t.Errorf("AddURL: got %q", got)
+		t.Errorf("AddSecretURL: got %q", got)
 	}
 	if len(e.Skipped()) != 0 {
 		t.Errorf("skipped: %v", e.Skipped())

@@ -18,6 +18,7 @@ func TestPublicAPISurfaceMatchesMinimalLoggerContract(t *testing.T) {
 	pkg := parseLogPackage(t)
 
 	rejectedExports := []string{
+		"RedactString", "RedactErr",
 		"NewHumanFileHandler",
 		"NewJSONFileHandler",
 		"HumanLogPath",
@@ -30,7 +31,6 @@ func TestPublicAPISurfaceMatchesMinimalLoggerContract(t *testing.T) {
 		"RecordCapture",
 		"DefaultRecentCapacity",
 		"LogBuildIdentity",
-		"ParseLevel",
 		"Metric",
 		"MetricKind",
 		"EventToolCall",
@@ -51,24 +51,23 @@ func TestPublicAPISurfaceMatchesMinimalLoggerContract(t *testing.T) {
 			t.Errorf("Config.%s is still exported; public construction should use TextDir/JSONLDir", field)
 		}
 	}
-	for _, field := range []string{"TextDir", "JSONLDir", "ConsoleVerbosity", "FileVerbosity"} {
+	for _, field := range []string{"TextDir", "JSONLDir", "ConsoleLevel", "FileLevel"} {
 		if !pkg.configFields[field] {
 			t.Errorf("Config.%s is missing from the public file-sink configuration", field)
 		}
 	}
 	if pkg.configFields["Level"] {
-		t.Error("Config.Level is still exported; use Config.ConsoleVerbosity and Config.FileVerbosity")
+		t.Error("Config.Level is still exported; use Config.ConsoleLevel and Config.FileLevel")
 	}
 
 	// Discard moved from rejected to required under keel/requirement-122
 	// (keel/ac-470): it is no longer a speculative export — keel/exec's
 	// nil-Logger fallback is its in-repo consumer.
 	requiredExports := []string{
+		"ParseLevel",
 		"Discard",
 		"FromContext",
-		"LevelFromString",
-		"LevelToString",
-		"RedactString",
+		"FormatLevel",
 		"ResolveGitCommit",
 		"WithLogger",
 	}
@@ -84,11 +83,11 @@ func TestPublicAPISurfaceMatchesMinimalLoggerContract(t *testing.T) {
 		"Section",
 		"Field",
 		"Fields",
-		"Emit",
-		"LogBuildIdentity",
+		"Metric",
+		"StartupBanner",
 		"StartDailyBuildIdentity",
 		"TextLogPath",
-		"JSONLLogPath",
+		"RunLogPath",
 	}
 	for _, name := range requiredLoggerMethods {
 		if !pkg.loggerMethods[name] {
@@ -197,7 +196,7 @@ func TestOperationalErrorAPISurface(t *testing.T) {
 			fields = append(fields, f.Name)
 		}
 	}
-	want := []string{"Code", "CorrelationID", "Public", "Op", "Message", "Task", "LogFile", "StartLine", "ExitCode", "Hint", "Metadata"}
+	want := []string{"Code", "CorrelationID", "Public", "Op", "Detail", "Task", "LogFile", "StartLine", "ExitStatus", "Hint", "Metadata"}
 	if !slices.Equal(fields, want) {
 		t.Fatalf("fields=%v", fields)
 	}

@@ -20,12 +20,12 @@ func TestProcessStartWithNilLoggerWritesNothingToTheDefaultSink(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&captured, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Program: "sh",
 		Args:    []string{"-c", "printf 'child stdout\n'; printf 'child stderr\n' >&2"},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	if _, err := proc.Wait(); err != nil {
 		t.Fatalf("Wait returned error: %v", err)
@@ -61,9 +61,9 @@ func TestProcessStartWithTypedNilLoggerIsSilentAndDoesNotPanic(t *testing.T) {
 					Args:    []string{"-c", "printf 'child stdout\n'; printf 'child stderr\n' >&2; exit " + strconv.Itoa(exit)},
 				}
 				tc.set(&req)
-				proc, err := procexec.ProcessStart(context.Background(), req)
+				proc, err := procexec.Start(context.Background(), req)
 				if err != nil {
-					t.Fatalf("ProcessStart returned error: %v", err)
+					t.Fatalf("Start returned error: %v", err)
 				}
 				res, err := proc.Wait()
 				var exitErr *osexec.ExitError

@@ -37,15 +37,15 @@ type VitestAssertionResult struct {
 // vitest report onto the selected item id.
 //
 // DHF-REQ: keel/requirement-23
-func EmitVitestReportResult(id string, report VitestJSONReport, write RunEventWriter, start time.Time) {
-	duration := VitestDurationMillis(report, start)
+func EmitVitestReportResult(id string, report VitestJSONReport, write RunEventSink, start time.Time) {
+	duration := VitestDurationMS(report, start)
 	switch {
 	case report.NumTotalTests > 0 && report.NumPendingTests == report.NumTotalTests:
-		write(RunEvent{Event: "skipped", TestID: id, Message: "Vitest reported all selected tests pending", DurationMS: duration})
+		write(RunEvent{Event: RunEventKindSkipped, TestID: id, Message: "Vitest reported all selected tests pending", DurationMS: duration})
 	case report.Success:
-		write(RunEvent{Event: "passed", TestID: id, DurationMS: duration})
+		write(RunEvent{Event: RunEventKindPassed, TestID: id, DurationMS: duration})
 	default:
-		write(RunEvent{Event: "failed", TestID: id, Message: VitestFailureMessage(report), DurationMS: duration})
+		write(RunEvent{Event: RunEventKindFailed, TestID: id, Message: VitestFailureMessage(report), DurationMS: duration})
 	}
 }
 
@@ -53,14 +53,14 @@ func EmitVitestReportResult(id string, report VitestJSONReport, write RunEventWr
 // and per-test run events.
 //
 // DHF-REQ: keel/requirement-23
-func EmitVitestReportDetails(repo string, report VitestJSONReport, write RunEventWriter) {
+func EmitVitestReportDetails(repo string, report VitestJSONReport, write RunEventSink) {
 	for _, result := range report.TestResults {
 		rel := NormalizeReportPath(repo, result.Name)
 		if rel == "" {
 			continue
 		}
-		fileID := TSItemID("vitest", "file", "", rel, "")
-		fileDuration := VitestFileDurationMillis(result)
+		fileID := TestItemID("vitest", "file", "", rel, "")
+		fileDuration := VitestFileDurationMS(result)
 		write(RunEvent{Event: StatusEventName(result.Status), TestID: fileID, Message: result.Message, DurationMS: fileDuration})
 
 		suiteRollups := map[string]RunEvent{}
@@ -71,20 +71,20 @@ func EmitVitestReportDetails(repo string, report VitestJSONReport, write RunEven
 			if titleSeen[slug] > 1 {
 				slug = fmt.Sprintf("%s-%d", slug, titleSeen[slug])
 			}
-			testID := TSItemID("vitest", "test", "", rel, slug)
+			testID := TestItemID("vitest", "test", "", rel, slug)
 			event := StatusEventName(assertion.Status)
 			message := ""
 			if len(assertion.FailureMessages) > 0 {
 				message = assertion.FailureMessages[0]
 			}
-			duration := FloatDurationMillis(assertion.Duration)
+			duration := floatDurationMillis(assertion.Duration)
 			write(RunEvent{Event: event, TestID: testID, Message: message, DurationMS: duration})
 
 			for _, ancestor := range assertion.AncestorTitles {
-				suiteID := TSItemID("vitest", "suite", "", rel, StableTitleSlug(ancestor))
+				suiteID := TestItemID("vitest", "suite", "", rel, StableTitleSlug(ancestor))
 				rollup := suiteRollups[suiteID]
 				rollup.TestID = suiteID
-				rollup.Event = MergedStatusEvent(rollup.Event, event)
+				rollup.Event = MergeStatusEvent(rollup.Event, event)
 				rollup.DurationMS += duration
 				suiteRollups[suiteID] = rollup
 			}
@@ -95,18 +95,18 @@ func EmitVitestReportDetails(repo string, report VitestJSONReport, write RunEven
 	}
 }
 
-// VitestFileDurationMillis sums the assertion durations in a vitest file result.
-func VitestFileDurationMillis(result VitestTestResult) int64 {
+// VitestFileDurationMS sums the assertion durations in a vitest file result.
+func VitestFileDurationMS(result VitestTestResult) int64 {
 	var total int64
 	for _, assertion := range result.AssertionResults {
-		total += FloatDurationMillis(assertion.Duration)
+		total += floatDurationMillis(assertion.Duration)
 	}
 	return total
 }
 
-// VitestDurationMillis sums every assertion duration in a vitest report,
+// VitestDurationMS sums every assertion duration in a vitest report,
 // falling back to wall-clock elapsed when the report carries no durations.
-func VitestDurationMillis(report VitestJSONReport, start time.Time) int64 {
+func VitestDurationMS(report VitestJSONReport, start time.Time) int64 {
 	var total float64
 	for _, result := range report.TestResults {
 		for _, assertion := range result.AssertionResults {
@@ -114,7 +114,7 @@ func VitestDurationMillis(report VitestJSONReport, start time.Time) int64 {
 		}
 	}
 	if total > 0 {
-		return FloatDurationMillis(total)
+		return floatDurationMillis(total)
 	}
 	return time.Since(start).Milliseconds()
 }

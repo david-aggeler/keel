@@ -18,14 +18,14 @@ func programTokenTree() *CommandSpec {
 			Program:     "tool",
 			Version:     "1.2.3",
 			RootSummary: "tool runs the showcase.",
-			Usage:       "tool <command> [args]",
+			ErrorUsage:  "tool <command> [args]",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "grp",
 				Short: "Parent command with nested help.",
 				Subcommands: []*CommandSpec{
-					{Name: "leaf", Use: "grp leaf <arg>", Short: "Leaf verb.", Handler: noopHandler},
+					{Name: "leaf", UsageSuffix: "grp leaf <arg>", Short: "Leaf verb.", Handler: noopHandler},
 					{Name: "other", Short: "Second leaf.", Handler: noopHandler},
 				},
 			},
@@ -114,9 +114,9 @@ func TestLeafUsageLineOpensWithTheRootProgram(t *testing.T) {
 	}
 	got := help.String()
 
-	_, after, found := strings.Cut(got, "Usage:\n")
+	_, after, found := strings.Cut(got, "ErrorUsage:\n")
 	if !found {
-		t.Fatalf("leaf help page has no Usage: block\n%s", got)
+		t.Fatalf("leaf help page has no ErrorUsage: block\n%s", got)
 	}
 	usage := strings.TrimSpace(strings.SplitN(after, "\n", 2)[0])
 	if !strings.HasPrefix(usage, "tool ") {

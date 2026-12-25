@@ -22,7 +22,7 @@ func (e *Engine) count(rule string) {
 
 // Finding describes a replacement in input bytes without retaining input.
 // Rule names the match that won the merge and chose the marker: a default
-// rule id, a consumer Rule id, "value:<label>" or "alias". Rules lists every
+// rule id, a consumer Rule id, "value:<label>" or "alias". MatchedRules lists every
 // match merged into the span, Rule first, each once, so a registered value
 // under a grammar rule stays visible.
 //
@@ -30,7 +30,7 @@ func (e *Engine) count(rule string) {
 type Finding struct {
 	Rule           string
 	Offset, Length int
-	Rules          []string
+	MatchedRules   []string
 }
 
 func newFinding(s registrySpan) Finding {
@@ -41,7 +41,7 @@ func newFinding(s registrySpan) Finding {
 			rules = append(rules, r)
 		}
 	}
-	return Finding{Rule: s.name, Offset: s.start, Length: s.end - s.start, Rules: rules}
+	return Finding{Rule: s.name, Offset: s.start, Length: s.end - s.start, MatchedRules: rules}
 }
 
 // Find reports replacements without changing counters.

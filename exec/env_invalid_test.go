@@ -29,7 +29,7 @@ func TestEnvironmentInvalidEntries(t *testing.T) {
 	}{NewEnv().SetEntries("TOKEN"), "keel/exec: invalid environment variable name"}, struct {
 		env  *Env
 		want string
-	}{NewEnv().InheritFor(Profile("unknown")), "keel/exec: unknown environment profile"}, struct {
+	}{NewEnv().InheritProfiles(EnvProfile("unknown")), "keel/exec: unknown environment profile"}, struct {
 		env  *Env
 		want string
 	}{NewEnv().Set("A", "canary\x00"), "keel/exec: invalid value for environment variable A"}, struct {
@@ -67,7 +67,7 @@ func TestEnvironmentInvalidEntries(t *testing.T) {
 		}{NewEnv().SetGitCredential("https://h", "u", secret).Set(name, "1"), "keel/exec: SetGitCredential conflicts with environment variable " + name})
 	}
 	for i, tc := range cases {
-		p, err := ProcessStart(context.Background(), Request{Program: "/bin/true", Env: tc.env})
+		p, err := Start(context.Background(), Request{Program: "/bin/true", Env: tc.env})
 		if p != nil {
 			_, _ = p.Wait()
 			t.Fatalf("case %d started child", i)

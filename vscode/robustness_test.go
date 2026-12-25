@@ -17,7 +17,7 @@ type fakeProfile struct {
 	prepare     func(ctx context.Context, laneID string) LaneReadiness
 }
 
-func (f fakeProfile) Repo() string            { return "/repo" }
+func (f fakeProfile) RepoRoot() string        { return "/repo" }
 func (f fakeProfile) ModulePath() string      { return "github.com/david-aggeler/keel" }
 func (f fakeProfile) LogDir() string          { return "/repo/.devtools/logs" }
 func (f fakeProfile) MaxOutputBytes() int     { return 16 << 20 }
@@ -32,7 +32,7 @@ func (f fakeProfile) PrepareLane(ctx context.Context, laneID string) LaneReadine
 }
 
 // capture collects emitted events for assertions.
-func capture() (RunEventWriter, *[]RunEvent) {
+func capture() (RunEventSink, *[]RunEvent) {
 	var events []RunEvent
 	w := func(e RunEvent) { events = append(events, e) }
 	return w, &events
@@ -47,7 +47,7 @@ func TestEnginePrepare_UnmetPrereqYieldsStructuredLaneBlocked(t *testing.T) {
 		},
 	}
 	emit, events := capture()
-	ready := NewEngine(prof).Prepare(context.Background(), "e2e-mock", []string{"keel::lane::e2e-mock"}, emit)
+	ready := NewRunEngine(prof).Prepare(context.Background(), "e2e-mock", []string{"keel::lane::e2e-mock"}, emit)
 	if ready {
 		t.Fatal("Prepare returned ready=true for an unmet prerequisite; want a structured lane-blocked result")
 	}
@@ -84,7 +84,7 @@ func TestEnginePrepare_UnmetPrereqYieldsStructuredLaneBlocked(t *testing.T) {
 func TestEnginePrepare_SatisfiedPrereqLetsRunProceed(t *testing.T) {
 	prof := fakeProfile{prepare: func(_ context.Context, _ string) LaneReadiness { return LaneReadiness{} }}
 	emit, events := capture()
-	if ready := NewEngine(prof).Prepare(context.Background(), "test-fast", []string{"keel::lane::test-fast"}, emit); !ready {
+	if ready := NewRunEngine(prof).Prepare(context.Background(), "test-fast", []string{"keel::lane::test-fast"}, emit); !ready {
 		t.Fatal("Prepare returned ready=false when all prerequisites were satisfied")
 	}
 	if len(*events) != 0 {
@@ -117,8 +117,8 @@ func TestNormalizeRunEvents_UnknownEventRenderedAsOutputAndLogged(t *testing.T) 
 	if !renderedUnknown {
 		t.Fatal("unknown event was not rendered as an output event (silently dropped)")
 	}
-	if !IsKnownRunEvent("run_started") || IsKnownRunEvent("heartbeat") {
-		t.Fatal("IsKnownRunEvent does not match the producer enum")
+	if !IsRunEvent("run_started") || IsRunEvent("heartbeat") {
+		t.Fatal("IsRunEvent does not match the producer enum")
 	}
 	joinedLogs := strings.Join(logs, "\n")
 	if !strings.Contains(joinedLogs, "heartbeat") {

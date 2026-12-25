@@ -20,7 +20,7 @@ func (rc *recordCapture) Write(p []byte) (int, error) {
 	return rc.buf.Write(p)
 }
 
-func (rc *recordCapture) LastJSON() map[string]any {
+func (rc *recordCapture) LastRecord() map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(rc.buf.String()), "\n")
@@ -34,7 +34,7 @@ func (rc *recordCapture) LastJSON() map[string]any {
 	return m
 }
 
-func (rc *recordCapture) AllJSON() []map[string]any {
+func (rc *recordCapture) Records() []map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	raw := strings.TrimSpace(rc.buf.String())
@@ -78,7 +78,7 @@ func jsonLogPath(dir string, service string) string {
 func safeLogService(service string) string {
 	service = strings.TrimSpace(service)
 	if service == "" {
-		return "openbrain"
+		return "keel"
 	}
 	var b strings.Builder
 	for _, r := range service {

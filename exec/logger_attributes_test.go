@@ -29,7 +29,7 @@ func requireTaskOnEveryRecord(t *testing.T, records []map[string]any) {
 // DHF-TEST: keel/requirement-192 (keel/ac-845)
 func TestRequestLoggerAttributesReachEveryChildRecord(t *testing.T) {
 	var logBuf bytes.Buffer
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  loggerWithTask(&logBuf),
 		Program: "sh",
 		Args: []string{"-c", `
@@ -39,7 +39,7 @@ func TestRequestLoggerAttributesReachEveryChildRecord(t *testing.T) {
 		`},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	records := parseJSONLogRecords(t, logBuf.String())
@@ -54,12 +54,12 @@ func TestRequestLoggerAttributesReachEveryChildRecord(t *testing.T) {
 // DHF-TEST: keel/requirement-192 (keel/ac-846)
 func TestRequestLoggerAttributesReachLaunchFailureRecords(t *testing.T) {
 	var logBuf bytes.Buffer
-	_, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	_, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  loggerWithTask(&logBuf),
 		Program: filepath.Join(t.TempDir(), "missing-program"),
 	})
 	if err == nil {
-		t.Fatal("ProcessStart returned nil error for missing program")
+		t.Fatal("Start returned nil error for missing program")
 	}
 	records := parseJSONLogRecords(t, logBuf.String())
 	if starts, ends := recordsWithEvent(records, "process_start"), recordsWithEvent(records, "process_end"); len(starts) != 1 || len(ends) != 1 {

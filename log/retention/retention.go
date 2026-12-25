@@ -53,13 +53,13 @@ type Policy struct {
 
 // Totals describes matched files after a pass.
 type Totals struct {
-	// PlainFiles is the number of matched plain files after the pass.
-	PlainFiles int
+	// PlainCount is the number of matched plain files after the pass.
+	PlainCount int
 	// PlainBytes is their combined on-disk size.
 	PlainBytes int64
-	// CompressedFiles is the number of matched codec-suffixed files after the
+	// CompressedCount is the number of matched codec-suffixed files after the
 	// pass.
-	CompressedFiles int
+	CompressedCount int
 	// CompressedBytes is their combined on-disk size.
 	CompressedBytes int64
 	// Oldest is the oldest logical timestamp after the pass, or zero when the
@@ -73,14 +73,10 @@ type SetReport struct {
 	Name string
 	// Dir is the source directory.
 	Dir string
-	// Deleted counts files deleted by age or size bounds.
-	Deleted int
 	// DeletedFiles lists deleted file names, relative to Dir.
 	DeletedFiles []string
 	// CompressedFiles lists plain source file names replaced by archives.
 	CompressedFiles []string
-	// Compressed counts plain files replaced with compressed files.
-	Compressed int
 	// DeletedBytes is the combined pre-deletion on-disk size.
 	DeletedBytes int64
 	// BytesBefore is the combined matched on-disk size before the pass.
@@ -102,7 +98,8 @@ type SetReport struct {
 	Totals Totals
 }
 
-// Report describes a complete retention pass.
+// Report describes a complete retention pass. Plan predicts actions and counts;
+// Apply reports completed actions and counts.
 type Report struct {
 	// Sets contains one report for each input FileSet, in input order.
 	Sets []SetReport
@@ -118,7 +115,7 @@ func (r Report) Changed() bool {
 		return true
 	}
 	for _, set := range r.Sets {
-		if set.Deleted > 0 || set.Compressed > 0 {
+		if len(set.DeletedFiles) > 0 || len(set.CompressedFiles) > 0 {
 			return true
 		}
 	}
@@ -131,9 +128,7 @@ func (r Report) ByDir() map[string]SetReport {
 	for _, set := range r.Sets {
 		a := byDir[set.Dir]
 		a.Dir = set.Dir
-		a.Deleted += set.Deleted
 		a.DeletedBytes = addBytes(a.DeletedBytes, set.DeletedBytes)
-		a.Compressed += set.Compressed
 		a.DeletedFiles = append(a.DeletedFiles, set.DeletedFiles...)
 		a.CompressedFiles = append(a.CompressedFiles, set.CompressedFiles...)
 		a.BytesBefore = addBytes(a.BytesBefore, set.BytesBefore)
@@ -143,9 +138,9 @@ func (r Report) ByDir() map[string]SetReport {
 		a.Errors = append(a.Errors, set.Errors...)
 		a.DirSkipped = a.DirSkipped || set.DirSkipped
 		a.OverBudget = a.OverBudget || set.OverBudget
-		a.Totals.PlainFiles += set.Totals.PlainFiles
+		a.Totals.PlainCount += set.Totals.PlainCount
 		a.Totals.PlainBytes = addBytes(a.Totals.PlainBytes, set.Totals.PlainBytes)
-		a.Totals.CompressedFiles += set.Totals.CompressedFiles
+		a.Totals.CompressedCount += set.Totals.CompressedCount
 		a.Totals.CompressedBytes = addBytes(a.Totals.CompressedBytes, set.Totals.CompressedBytes)
 		if a.Totals.Oldest.IsZero() || (!set.Totals.Oldest.IsZero() && set.Totals.Oldest.Before(a.Totals.Oldest)) {
 			a.Totals.Oldest = set.Totals.Oldest
@@ -251,7 +246,6 @@ func run(ctx context.Context, p Policy, sets []FileSet, executor passExecutor) (
 				break
 			}
 			if compressed := executor.compress(&r.Sets[e.set], e, p.Codecs[0]); compressed != nil {
-				r.Sets[e.set].Compressed++
 				r.Sets[e.set].CompressedFiles = append(r.Sets[e.set].CompressedFiles, e.name)
 				for _, existing := range entries {
 					if existing != e && canonicalPath(existing.path) == canonicalPath(compressed.path) {
@@ -608,7 +602,6 @@ func recordRemoval(report *SetReport, e *entry, executor passExecutor) bool {
 	if !executor.removeOpened(report, e) {
 		return false
 	}
-	report.Deleted++
 	report.DeletedFiles = append(report.DeletedFiles, e.name)
 	report.DeletedBytes = addBytes(report.DeletedBytes, e.size)
 	return true
@@ -785,10 +778,10 @@ func finishTotals(ctx context.Context, r *Report, entries []*entry) {
 		seen[identity] = struct{}{}
 		t := &r.Sets[e.set].Totals
 		if e.compressed {
-			t.CompressedFiles++
+			t.CompressedCount++
 			t.CompressedBytes = addBytes(t.CompressedBytes, e.size)
 		} else {
-			t.PlainFiles++
+			t.PlainCount++
 			t.PlainBytes = addBytes(t.PlainBytes, e.size)
 		}
 		if t.Oldest.IsZero() || e.stamp.Before(t.Oldest) {

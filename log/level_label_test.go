@@ -2,6 +2,7 @@ package log_test
 
 import (
 	"bytes"
+	"github.com/david-aggeler/keel/term"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -17,27 +18,25 @@ var humanLevelLabel = regexp.MustCompile(`^\d{2}:\d{2}:\d{2} (DEBUG|INFO|WARN|ER
 // DHF-TEST: keel/requirement-171, keel/ac-732
 func TestHumanConsoleEveryLineCarriesItsLevelLabelUnderEveryProfile(t *testing.T) {
 	profiles := []struct {
-		name         string
-		level        slog.Level
-		forceColor   bool
-		disableColor bool
+		name  string
+		level slog.Level
+		color term.ColorPolicy
 	}{
 		{name: "default", level: slog.LevelInfo},
 		{name: "verbose", level: slog.LevelDebug},
 		{name: "quiet", level: slog.LevelWarn},
-		{name: "color-on", level: slog.LevelInfo, forceColor: true},
-		{name: "color-off", level: slog.LevelInfo, disableColor: true},
+		{name: "color-on", level: slog.LevelInfo, color: term.ColorAlways},
+		{name: "color-off", level: slog.LevelInfo, color: term.ColorNever},
 	}
 	for _, p := range profiles {
 		t.Run(p.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := mustNewLogger(t, logging.Config{
-				Service:          "svc",
-				Console:          logging.ConsolePlain,
-				ConsoleVerbosity: p.level,
-				Writer:           &buf,
-				ForceColor:       p.forceColor,
-				DisableColor:     p.disableColor,
+				Service:       "svc",
+				Console:       logging.ConsoleHuman,
+				ConsoleLevel:  p.level,
+				ConsoleWriter: &buf,
+				Color:         p.color,
 			})
 			logger.Header("level-label probe", "1.2.3")
 			logger.Info("info record")

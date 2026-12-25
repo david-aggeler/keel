@@ -14,7 +14,7 @@ import (
 func TestStructAttributeKeepsFieldsAfterAKeywordPassword(t *testing.T) {
 	const secret = "hunter2secret"
 	var console bytes.Buffer
-	logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &console})
+	logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &console})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,7 +6,7 @@ import (
 	"encoding/base64"
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/internal/redactdata"
-	redaction "github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -20,11 +20,11 @@ func TestRecordPassGeneratorIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	builder := redaction.NewBuilder()
+	builder := redact.NewBuilder()
 	for _, line := range data.ChildLines {
 		if line.Kind != "" {
 			for _, span := range line.Spans {
-				builder.AddSecret("fixture", redaction.NewSecret(span.Value))
+				builder.AddSecret("fixture", redact.NewSecret(span.Value))
 			}
 		}
 	}
@@ -34,7 +34,7 @@ func TestRecordPassGeneratorIntegration(t *testing.T) {
 	}
 	var console, injected bytes.Buffer
 	dir := t.TempDir()
-	logger, err := New(Config{Console: ConsoleJSON, Writer: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{slog.NewJSONHandler(&injected, nil)}})
+	logger, err := New(Config{Console: ConsoleJSON, ConsoleWriter: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{slog.NewJSONHandler(&injected, nil)}})
 	if err != nil {
 		t.Fatal(err)
 	}

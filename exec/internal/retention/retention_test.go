@@ -14,13 +14,13 @@ import (
 func TestDefaultAndExplicitBudgets(t *testing.T) {
 	for _, limit := range []int{0, -1} {
 		b := New(limit)
-		if b.limit != procexec.DefaultMaxOutputBytes {
+		if b.limit != procexec.DefaultCaptureBytes {
 			t.Fatalf("resolved limit = %d", b.limit)
 		}
-		if err := b.Reserve(procexec.DefaultMaxOutputBytes); err != nil {
+		if err := b.Reserve(procexec.DefaultCaptureBytes); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.Reserve(1); !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "DefaultMaxOutputBytes") {
+		if err := b.Reserve(1); !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "DefaultCaptureBytes") {
 			t.Fatalf("default error = %v", err)
 		}
 	}
@@ -28,7 +28,7 @@ func TestDefaultAndExplicitBudgets(t *testing.T) {
 	if err := b.Reserve(10); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Reserve(1); !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "10 bytes (Request.MaxOutputBytes)") {
+	if err := b.Reserve(1); !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "10 bytes (Request.OutputBudgetBytes)") {
 		t.Fatalf("explicit error = %v", err)
 	}
 	b.Release(10)

@@ -8,7 +8,7 @@ import (
 // Capture is a caller-held, bounded output writer. Writes are safe concurrently,
 // including when the same Capture receives stdout and stderr. Chunk order is
 // the order in which writes acquire the capture lock. Do not copy a Capture.
-// Construct it with NewCapture; its zero value uses DefaultMaxOutputBytes.
+// Construct it with NewCapture; its zero value uses DefaultCaptureBytes.
 //
 // DHF-REQ: keel/requirement-202
 type Capture struct {
@@ -19,7 +19,7 @@ type Capture struct {
 }
 
 // NewCapture keeps the first limit bytes. A non-positive limit selects
-// DefaultMaxOutputBytes; there is no unbounded mode. Exactly limit bytes fit.
+// DefaultCaptureBytes; there is no unbounded mode. Exactly limit bytes fit.
 // A write that exceeds the limit returns the number kept and an error wrapping
 // ErrOutputLimitExceeded that names the limit and its source.
 //
@@ -32,8 +32,8 @@ func NewCapture(limit int) *Capture {
 
 func (c *Capture) defaultLimit() {
 	if c.limit <= 0 {
-		c.limit = DefaultMaxOutputBytes
-		c.source = "DefaultMaxOutputBytes"
+		c.limit = DefaultCaptureBytes
+		c.source = "DefaultCaptureBytes"
 	}
 }
 

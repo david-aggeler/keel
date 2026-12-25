@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/term"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -29,7 +30,7 @@ func TestProcessStartPlainCommandStreamsCapturesAndReturnsExitCode(t *testing.T)
 	var streamedOut bytes.Buffer
 	var streamedErr bytes.Buffer
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Program: "sh",
 		Args: []string{
 			"-c",
@@ -39,7 +40,7 @@ func TestProcessStartPlainCommandStreamsCapturesAndReturnsExitCode(t *testing.T)
 		Stderr: &streamedErr,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 
 	result, err := proc.Wait()
@@ -60,13 +61,13 @@ func TestProcessStartPlainCommandStreamsCapturesAndReturnsExitCode(t *testing.T)
 // DHF-TEST: keel/requirement-81
 func TestProcessStartOutputCapKillsChildAndReturnsDistinctError(t *testing.T) {
 	var out, stderr bytes.Buffer
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Program:        "sh",
 		Args:           []string{"-c", "printf 'abc'; printf 'def' >&2; printf 'after-cap'; sleep 5"},
 		MaxOutputBytes: 5, Stdout: &out, Stderr: &stderr,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 
 	result, err := proc.Wait()
@@ -86,7 +87,7 @@ func TestProcessStartOutputUnderCapCompletesNormally(t *testing.T) {
 	var streamedOut bytes.Buffer
 	var streamedErr bytes.Buffer
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Program:        "sh",
 		Args:           []string{"-c", "printf 'abc'; printf 'de' >&2"},
 		MaxOutputBytes: 6,
@@ -94,7 +95,7 @@ func TestProcessStartOutputUnderCapCompletesNormally(t *testing.T) {
 		Stderr:         &streamedErr,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 
 	_, err = proc.Wait()
@@ -112,14 +113,14 @@ func TestProcessStartOutputUnderCapCompletesNormally(t *testing.T) {
 // DHF-TEST: keel/requirement-81 (keel/ac-886)
 func TestProcessStartWriterUsesExplicitOutputLimit(t *testing.T) {
 	var streamedOut bytes.Buffer
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Program:        "sh",
 		Args:           []string{"-c", "printf 'abcdefgh'"},
 		Stdout:         &streamedOut,
 		MaxOutputBytes: 5,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	if _, err := proc.Wait(); !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Wait error = %v, want ErrOutputLimitExceeded", err)
@@ -130,15 +131,15 @@ func TestProcessStartWriterUsesExplicitOutputLimit(t *testing.T) {
 func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		Service:          "procexec-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "procexec-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	longArg := strings.Repeat("long-visible-argument-", 12)
 	secret := "super-secret-token"
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args: []string{
@@ -150,7 +151,7 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 		Env: procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	result, err := proc.Wait()
 	if err != nil {
@@ -213,19 +214,19 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 func TestProcessWaitIsIdempotentAndEmitsProcessEndOnce(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		Service:          "procexec-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "procexec-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", "printf once"},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 
 	first, err := proc.Wait()
@@ -270,16 +271,16 @@ func TestRequestLoggerContractIncludesErrorForFailureRouting(t *testing.T) {
 // DHF-TEST: keel/requirement-1
 func TestProcessStartHumanLifecycleShowsFullCommandWithoutEllipsis(t *testing.T) {
 	var logBuf bytes.Buffer
-	logger := mustLogger(t, logging.Config{Console: logging.ConsolePlain, Service: "procexec-test", Writer: &logBuf, DisableColor: true})
+	logger := mustLogger(t, logging.Config{Console: logging.ConsoleHuman, Service: "procexec-test", ConsoleWriter: &logBuf, Color: term.ColorNever})
 	longArg := strings.Repeat("visible-human-argument-", 12)
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", "printf done", longArg},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	if _, err := proc.Wait(); err != nil {
 		t.Fatalf("Wait returned error: %v", err)
@@ -301,13 +302,13 @@ func TestProcessStartHumanLifecycleShowsFullCommandWithoutEllipsis(t *testing.T)
 func TestProcessStartLogsChildOutputAsCleanPerLineRecords(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		Service:          "procexec-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "procexec-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args: []string{
@@ -316,7 +317,7 @@ func TestProcessStartLogsChildOutputAsCleanPerLineRecords(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart returned error: %v", err)
+		t.Fatalf("Start returned error: %v", err)
 	}
 	if _, err := proc.Wait(); err != nil {
 		t.Fatalf("Wait returned error: %v", err)
@@ -406,17 +407,17 @@ func TestProcessStartClassifiesChildOutputAtConfiguredLevel(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
 		Console:          logging.ConsoleJSON,
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &logBuf,
+		ConsoleLevel:     slog.LevelDebug,
+		ConsoleWriter:    &logBuf,
 		ChildOutputLevel: slog.LevelWarn,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", "echo child-out; echo child-err 1>&2"},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	if _, err := proc.Wait(); err != nil {
 		t.Fatalf("Wait: %v", err)

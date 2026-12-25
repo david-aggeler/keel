@@ -28,7 +28,7 @@ func (c *testCapture) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-func (c *testCapture) AllJSON() []map[string]any {
+func (c *testCapture) Records() []map[string]any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	raw := strings.TrimSpace(c.buf.String())
@@ -48,10 +48,10 @@ func (c *testCapture) AllJSON() []map[string]any {
 func testLogger(service string) (*logging.Logger, *testCapture) {
 	cap := &testCapture{}
 	logger, err := logging.New(logging.Config{
-		Service:          service,
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           cap,
+		Service:       service,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: cap,
 	})
 	if err != nil {
 		panic(err)
@@ -96,8 +96,8 @@ func TestRun_LiveSmoke(t *testing.T) {
 	if strings.TrimSpace(res.Text) == "" {
 		t.Error("result text is empty; want the model's reply")
 	}
-	if res.NumTurns < 1 {
-		t.Errorf("NumTurns = %d; want >= 1", res.NumTurns)
+	if res.Turns < 1 {
+		t.Errorf("NumTurns = %d; want >= 1", res.Turns)
 	}
 	if res.Usage.TotalInput() == 0 {
 		t.Error("token usage is zero; result event not parsed from real claude")
@@ -125,7 +125,7 @@ func TestClaudeStreamWriterErrFlushesTrailingLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saw bool
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		if d, _ := rec["detail"].(string); d == "tail" {
 			saw = true
 		}
@@ -188,7 +188,7 @@ func TestConsumeLineEdges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if n := len(cap.AllJSON()); n != 0 {
+	if n := len(cap.Records()); n != 0 {
 		t.Errorf("edge lines should produce no progress records, got %d", n)
 	}
 }

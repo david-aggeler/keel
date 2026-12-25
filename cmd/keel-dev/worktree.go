@@ -41,7 +41,7 @@ func worktreeCommandSpec() *cli.CommandSpec {
 		Subcommands: []*cli.CommandSpec{
 			{
 				Name:         "up",
-				Use:          "worktree up [--base <ref>] <name>",
+				UsageSuffix:  "worktree up [--base <ref>] <name>",
 				Short:        "Create the worktree for a work item, or reuse the one already there.",
 				HelpCategory: "Lifecycle",
 				ExitCodes:    exitCodes,
@@ -49,16 +49,16 @@ func worktreeCommandSpec() *cli.CommandSpec {
 				Flags: []cli.FlagSpec{
 					{
 						Name:         "base",
-						Value:        "ref",
-						Short:        "Cut a newly created branch from this ref instead of the local default branch.",
+						Placeholder:  "ref",
+						Description:  "Cut a newly created branch from this ref instead of the local default branch.",
 						StringTarget: &upBase,
 					},
 					{
 						Name:         "replicate",
-						Value:        "missing_only|refresh|off",
-						Default:      string(worktree.ReplicateMissingOnly),
-						Short:        "Control declared gitignored-item replication during bring-up.",
-						Enum:         []string{string(worktree.ReplicateMissingOnly), string(worktree.ReplicateRefresh), string(worktree.ReplicateOff)},
+						Placeholder:  "missing_only|refresh|off",
+						Default:      string(worktree.ReplicatePolicyMissingOnly),
+						Description:  "Control declared gitignored-item replication during bring-up.",
+						Enum:         []string{string(worktree.ReplicatePolicyMissingOnly), string(worktree.ReplicatePolicyRefresh), string(worktree.ReplicatePolicyOff)},
 						StringTarget: &upReplicate,
 					},
 				},
@@ -66,7 +66,7 @@ func worktreeCommandSpec() *cli.CommandSpec {
 			},
 			{
 				Name:         "resume",
-				Use:          "worktree resume <name>",
+				UsageSuffix:  "worktree resume <name>",
 				Short:        "Re-attach a worktree to a branch that already exists.",
 				HelpCategory: "Lifecycle",
 				ExitCodes:    exitCodes,
@@ -75,50 +75,50 @@ func worktreeCommandSpec() *cli.CommandSpec {
 			},
 			{
 				Name:         "down",
-				Use:          "worktree down [--force] <name>",
+				UsageSuffix:  "worktree down [--force] <name>",
 				Short:        "Remove a work item's worktree, keeping its branch.",
 				HelpCategory: "Lifecycle",
 				ExitCodes:    exitCodes,
 				Positionals:  []cli.PositionalSpec{{Name: "name", Min: 1, Max: 1}},
 				Flags: []cli.FlagSpec{{
-					Name:       "force",
-					Short:      "Remove the checkout even though it still holds work.",
-					BoolTarget: &downForce,
+					Name:        "force",
+					Description: "Remove the checkout even though it still holds work.",
+					BoolTarget:  &downForce,
 				}},
 				Handler: handleWorktreeDown(&downForce),
 			},
 			{
 				Name:         "branch-delete",
-				Use:          "worktree branch-delete [--force] <name>",
+				UsageSuffix:  "worktree branch-delete [--force] <name>",
 				Short:        "Delete a work item's branch after its checkout is gone.",
 				HelpCategory: "Lifecycle",
 				ExitCodes:    exitCodes,
 				Positionals:  []cli.PositionalSpec{{Name: "name", Min: 1, Max: 1}},
 				Flags: []cli.FlagSpec{{
-					Name:       "force",
-					Short:      "Delete the branch even when it is not merged.",
-					BoolTarget: &branchDeleteForce,
+					Name:        "force",
+					Description: "Delete the branch even when it is not merged.",
+					BoolTarget:  &branchDeleteForce,
 				}},
 				Handler: handleWorktreeBranchDelete(&branchDeleteForce),
 			},
 			{
 				Name:         "status",
-				Use:          "worktree status <name> | worktree status --glob <pattern>",
+				UsageSuffix:  "worktree status <name> | worktree status --glob <pattern>",
 				Short:        "Report a work item's checkout, or every checkout matching a pattern.",
 				HelpCategory: "Reports",
 				ExitCodes:    exitCodes,
 				Positionals:  []cli.PositionalSpec{{Name: "name", Min: 0, Max: 1}},
 				Flags: []cli.FlagSpec{{
 					Name:         "glob",
-					Value:        "pattern",
-					Short:        "Report every registered checkout whose directory matches the pattern.",
+					Placeholder:  "pattern",
+					Description:  "Report every registered checkout whose directory matches the pattern.",
 					StringTarget: &statusGlob,
 				}},
 				Handler: handleWorktreeStatus(&statusGlob),
 			},
 			{
 				Name:         "compare",
-				Use:          "worktree compare <name>",
+				UsageSuffix:  "worktree compare <name>",
 				Short:        "Report a branch against its base ref, without rendering a verdict.",
 				HelpCategory: "Reports",
 				ExitCodes:    exitCodes,
@@ -247,7 +247,7 @@ func classifyWorktreeArgvError(tree *cli.CommandSpec, words []string, err error)
 	if err == nil {
 		return nil
 	}
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) {
 		return err
 	}
@@ -425,21 +425,21 @@ func (b *worktreeBinding) up(ctx context.Context, name string, policy worktree.R
 		return worktreeExit("up", err)
 	}
 	created, err := b.manager.Up(ctx, name, worktree.UpOptions{
-		Replicate: replicateItems,
-		Policy:    policy,
+		ReplicateItems:  replicateItems,
+		ReplicatePolicy: policy,
 	})
 	if err != nil {
 		return worktreeExit("up", err)
 	}
 
 	switch created.Outcome {
-	case worktree.OutcomeCreated:
+	case worktree.UpCreated:
 		b.logger.Info("worktree created", "worktree", created.Path, "branch", created.Branch, "base", created.Base, "base_sha", created.BaseSHA, "outcome", string(created.Outcome))
 		return b.emit("up", name, created.Path)
-	case worktree.OutcomeAttached:
+	case worktree.UpAttached:
 		b.logger.Info("worktree attached", "worktree", created.Path, "branch", created.Branch, "outcome", string(created.Outcome))
 		return b.emit("up", name, created.Path)
-	case worktree.OutcomeReused:
+	case worktree.UpReused:
 		b.logger.Info("worktree already exists; no-op", "worktree", created.Path, "branch", created.Branch, "outcome", string(created.Outcome))
 		return b.emit("up-noop", name, created.Path)
 	default:
@@ -543,21 +543,21 @@ func (b *worktreeBinding) resume(ctx context.Context, name string) error {
 	if err := b.ensureWorktreesDir(); err != nil {
 		return err
 	}
-	attached, err := b.manager.Up(ctx, name)
+	attached, err := b.manager.Up(ctx, name, worktree.UpOptions{})
 	if err != nil {
 		return worktreeExit("resume", err)
 	}
 	switch attached.Outcome {
-	case worktree.OutcomeAttached:
+	case worktree.UpAttached:
 		b.logger.Info("worktree attached", "worktree", attached.Path, "branch", attached.Branch, "outcome", string(attached.Outcome))
 		return b.emit("resume", name, attached.Path)
-	case worktree.OutcomeReused:
+	case worktree.UpReused:
 		b.logger.Info("worktree already registered; no-op", "worktree", attached.Path, "branch", attached.Branch, "outcome", string(attached.Outcome))
 		return b.emit("resume-noop", name, attached.Path)
 	default:
 		b.logger.Info("worktree resume reached non-attach outcome", "worktree", attached.Path, "branch", attached.Branch, "outcome", string(attached.Outcome))
 		return worktreeFailure("resume", worktree.CodeBranchMissing,
-			"branch %s reached outcome %q, want %q", branch, attached.Outcome, worktree.OutcomeAttached)
+			"branch %s reached outcome %q, want %q", branch, attached.Outcome, worktree.UpAttached)
 	}
 }
 
@@ -660,9 +660,9 @@ func (b *worktreeBinding) status(ctx context.Context, name string) error {
 		"base_sha", state.BaseSHA,
 		"ahead", state.Ahead,
 		"behind", state.Behind,
-		"blockers", len(state.Stale.Blockers),
+		"blockers", len(state.Blockers.Blockers),
 	)
-	for _, blocker := range state.Stale.Blockers {
+	for _, blocker := range state.Blockers.Blockers {
 		b.logBlocker(blocker)
 	}
 	return b.emitStatus(name, b.reportPath(name, state.Path), exists, state.Registered, state.Base, state.BaseSHA)
@@ -786,12 +786,12 @@ func (b *worktreeBinding) ensureWorktreesDir() error {
 // DHF-REQ: keel/requirement-24
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func gitProbe(ctx context.Context, logger *slog.Logger, dir string, args ...string) (string, int, error) {
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
 	request := procexec.Request{Stdout: stdout, Stderr: io.Discard, Program: "git", Args: args, Dir: dir, FailureLevel: slog.LevelDebug}
 	if logger != nil {
 		request.Logger = logger
 	}
-	process, err := procexec.ProcessStart(ctx, request)
+	process, err := procexec.Start(ctx, request)
 	if err != nil {
 		return "", -1, worktreeFailure("probe", worktree.CodeGit, "could not start git %s: %v", strings.Join(args, " "), err)
 	}
@@ -954,10 +954,10 @@ func (b *worktreeBinding) logBlocker(blocker worktree.Blocker) {
 // it carries one.
 func (b *worktreeBinding) reportBlockers(err error) {
 	var typed *worktree.Error
-	if !errors.As(err, &typed) || typed.Report == nil {
+	if !errors.As(err, &typed) || typed.Blockers == nil {
 		return
 	}
-	for _, blocker := range typed.Report.Blockers {
+	for _, blocker := range typed.Blockers.Blockers {
 		b.logBlocker(blocker)
 	}
 }
@@ -965,9 +965,9 @@ func (b *worktreeBinding) reportBlockers(err error) {
 // worktreeFailure builds a refusal carrying the taxonomy's exit status.
 func worktreeFailure(op string, code worktree.ErrorCode, format string, args ...any) error {
 	return &logging.OperationalError{
-		Op:       "worktree " + op,
-		Message:  fmt.Sprintf(format, args...),
-		ExitCode: int(code),
+		Op:         "worktree " + op,
+		Detail:     fmt.Sprintf(format, args...),
+		ExitStatus: int(code),
 	}
 }
 
@@ -987,6 +987,6 @@ func worktreeExit(op string, err error) error {
 	}
 	e := logging.NewOperationalError("", err)
 	e.Op = "worktree " + op
-	e.ExitCode = int(code)
+	e.ExitStatus = int(code)
 	return e
 }

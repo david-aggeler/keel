@@ -88,7 +88,7 @@ func consumerRun(t *testing.T, argv ...string) (console, text, jsonl string) {
 	dir := t.TempDir()
 	var buf bytes.Buffer
 	cfg := loggerConfig(parseRuntime(t, argv...))
-	cfg.Writer = &buf
+	cfg.ConsoleWriter = &buf
 	cfg.TextDir = dir
 	cfg.JSONLDir = dir
 	logger, err := logging.New(cfg)

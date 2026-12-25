@@ -2,19 +2,19 @@ package exec
 
 import "errors"
 
-// Facts returns the public facts of a child run.
+// Facts returns exit_code, elapsed_ms, kill_reason, stdout_bytes and stderr_bytes.
 // DHF-REQ: keel/requirement-218
 func (r Result) Facts() map[string]any {
-	return map[string]any{"exit_code": r.ExitCode, "elapsed_ms": r.Duration.Milliseconds(), "kill_reason": r.KillReason, "stdout_bytes": r.StdoutBytes, "stderr_bytes": r.StderrBytes}
+	return map[string]any{"exit_code": r.ExitCode, "elapsed_ms": r.Duration.Milliseconds(), "kill_reason": string(r.KillReason), "stdout_bytes": r.StdoutBytes, "stderr_bytes": r.StderrBytes}
 }
 
-// FactsOf finds the child run attached to err.
-func FactsOf(err error) (map[string]any, bool) {
+// ResultOf finds the child run attached to err.
+func ResultOf(err error) (Result, bool) {
 	var carried *resultError
 	if errors.As(err, &carried) {
-		return carried.result.Facts(), true
+		return carried.result, true
 	}
-	return nil, false
+	return Result{}, false
 }
 
 // WithResult attaches a child run to an error.

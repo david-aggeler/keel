@@ -22,7 +22,7 @@ func TestEveryKindRedaction(t *testing.T) {
 		for i, value := range values {
 			t.Run(strings.Join([]string{string(rune('a' + i)), map[bool]string{true: "multi", false: "single"}[multi]}, "/"), func(t *testing.T) {
 				var console, injected bytes.Buffer
-				cfg := logging.Config{Console: logging.ConsoleJSON, Writer: &console}
+				cfg := logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &console}
 				dir := t.TempDir()
 				if multi {
 					cfg.TextDir = dir
@@ -88,7 +88,7 @@ func (panicLog) LogValue() slog.Value { panic("canary-7f3a9c") }
 func TestEveryKindPanic(t *testing.T) {
 	for _, v := range []any{panicError{}, panicJSON{}, panicText{}, panicString{}, panicLog{}} {
 		var b bytes.Buffer
-		l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &b})
+		l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &b})
 		if err != nil {
 			t.Fatal(err)
 		}

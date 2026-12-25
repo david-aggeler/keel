@@ -20,7 +20,7 @@ import (
 	"github.com/david-aggeler/keel/internal/credentialkey"
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	"github.com/david-aggeler/keel/log/retention"
-	redaction "github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/term"
 )
 
@@ -28,10 +28,10 @@ import (
 type Console string
 
 const (
-	// ConsoleSparseAI emits sparse JSON events used by agent-oriented runs.
-	ConsoleSparseAI Console = "sparse-ai"
-	// ConsolePlain emits the human-readable console formatter.
-	ConsolePlain Console = "plain"
+	// ConsoleAI emits sparse JSON events used by agent-oriented runs.
+	ConsoleAI Console = "ai"
+	// ConsoleHuman emits the human-readable console formatter.
+	ConsoleHuman Console = "human"
 	// ConsoleJSON emits verbose JSON records to the console writer.
 	ConsoleJSON Console = "json"
 	// ConsoleNone disables the console sink.
@@ -47,27 +47,27 @@ const (
 type Config struct {
 	// Redactor selects the shared family engine; nil uses redact.Default().
 	// DHF-REQ: keel/requirement-210
-	Redactor *redaction.Engine
+	Redactor *redact.Engine
 	// Service is the value stamped into the "service" field of every record.
 	Service string
-	// ConsoleVerbosity is the minimum severity emitted to the console sink.
+	// ConsoleLevel is the minimum severity emitted to the console sink.
 	// Nil -> Info.
-	ConsoleVerbosity slog.Leveler
-	// FileVerbosity is the minimum severity emitted to text and JSONL file
+	ConsoleLevel slog.Leveler
+	// FileLevel is the minimum severity emitted to text and JSONL file
 	// sinks. Nil -> Debug.
-	FileVerbosity slog.Leveler
-	// Console selects the console rendering. Empty → ConsoleSparseAI.
+	FileLevel slog.Leveler
+	// Console selects the console rendering. Empty → ConsoleAI.
 	Console Console
-	// Writer is the console sink destination. Nil → os.Stderr: diagnostics
+	// ConsoleWriter is the console sink destination. Nil → os.Stderr: diagnostics
 	// never default onto the payload stream. Set it to a bytes.Buffer (or any
 	// io.Writer) to capture console output in tests.
-	Writer io.Writer
-	// WarnWriter, when non-nil, splits the console sink by severity: records
-	// at Warn and above go to WarnWriter, records at Info and below go to
-	// Writer. Each record reaches exactly one of the two. Nil → no split;
-	// every console record goes to Writer. [ServiceProfile] sets it to
+	ConsoleWriter io.Writer
+	// ConsoleWarnWriter, when non-nil, splits the console sink by severity: records
+	// at Warn and above go to ConsoleWarnWriter, records at Info and below go to
+	// ConsoleWriter. Each record reaches exactly one of the two. Nil → no split;
+	// every console record goes to ConsoleWriter. [ServiceProfile] sets it to
 	// os.Stderr so log aggregators can tag severity by stream.
-	WarnWriter io.Writer
+	ConsoleWarnWriter io.Writer
 	// TextDir, when non-empty, opens a daily human-readable .log file sink.
 	TextDir string
 	// JSONLDir, when non-empty, opens a daily JSON Lines .jsonl file sink.
@@ -80,19 +80,14 @@ type Config struct {
 	// them. Writer locks are no-ops on other platforms, where external retention
 	// does not guarantee protection of active file paths.
 	FileRetention time.Duration
-	// PerRun, when true, makes JSONLDir use a per-invocation JSON Lines file
+	// PerRunJSONL, when true, makes JSONLDir use a per-invocation JSON Lines file
 	// whose path and line counter back RunLogPath and RunLogLine. When false,
 	// JSONLDir uses the daily rolling JSONL file.
-	PerRun bool
+	PerRunJSONL bool
 	// SourceInFiles keeps automatic caller source enabled for text file sinks.
 	SourceInFiles bool
-	// ForceColor forces ANSI color on the console sink even when the writer is
-	// not a terminal and even when NO_COLOR is set: it is the explicit
-	// policy, as a --color=always flag would be. Ignored when DisableColor is
-	// true. With neither set, keel/term decides from detection and environment.
-	ForceColor bool
-	// DisableColor suppresses ANSI color on the console sink unconditionally.
-	DisableColor bool
+	// Color selects the explicit console color policy.
+	Color term.ColorPolicy
 
 	// ConsoleOmitKeys suppresses selected attrs from the human console sink.
 	// Machine JSON logging is intentionally unaffected.
@@ -154,10 +149,10 @@ func FromContext(ctx context.Context) *slog.Logger {
 }
 
 // DHF-REQ: keel/requirement-5, keel/requirement-20, keel/requirement-170
-// replaceForOpenBrain renames "time" -> "ts" (RFC3339Nano), keeps slog-native
+// replaceForKeel renames "time" -> "ts" (RFC3339Nano), keeps slog-native
 // uppercase levels, drops "source", and redacts rendered string values before
 // they reach either the JSON or console sink.
-func replaceForOpenBrain(groups []string, a slog.Attr) slog.Attr {
+func replaceForKeel(groups []string, a slog.Attr) slog.Attr {
 	if _, ok := a.Value.Any().(redacted.Value); ok {
 		if isSensitiveAttrKey(a.Key) {
 			a.Value = slog.StringValue("[REDACTED]")
@@ -198,18 +193,18 @@ func formatEventTime(t time.Time) string {
 }
 
 // DHF-REQ: keel/requirement-20, keel/requirement-206, keel/ac-1031
-func replaceForOpenBrainFile(groups []string, a slog.Attr) slog.Attr {
+func replaceForKeelFile(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == slog.SourceKey {
 		return a
 	}
 	// Drop the proof only at JSON rendering, so slog uses its ordinary string
 	// encoder rather than the proof's HTML-escaping JSON marshaler.
-	return unsealProofAttr(replaceForOpenBrain(groups, a))
+	return unsealProofAttr(replaceForKeel(groups, a))
 }
 
 // DHF-REQ: keel/requirement-206, keel/ac-1031
 func replaceForConsole(groups []string, a slog.Attr) slog.Attr {
-	a = replaceForOpenBrain(groups, a)
+	a = replaceForKeel(groups, a)
 	if isContextKey(a.Key) {
 		return slog.Attr{}
 	}
@@ -259,15 +254,15 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	if cfg.FailureTailLines < 0 || cfg.FailureTailLines > 1000 {
 		return nil, fmt.Errorf("keel/log: FailureTailLines must be between 0 and 1000: %d", cfg.FailureTailLines)
 	}
-	consoleVerbosity := cfg.ConsoleVerbosity
+	consoleVerbosity := cfg.ConsoleLevel
 	if consoleVerbosity == nil {
 		consoleVerbosity = slog.LevelInfo
 	}
-	fileVerbosity := cfg.FileVerbosity
+	fileVerbosity := cfg.FileLevel
 	if fileVerbosity == nil {
 		fileVerbosity = slog.LevelDebug
 	}
-	w := cfg.Writer
+	w := cfg.ConsoleWriter
 	if w == nil {
 		// Diagnostics default to stderr; stdout is reserved for payload a
 		// consumer's verb declares.
@@ -278,15 +273,15 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	handlers := make([]slog.Handler, 0, 3+len(cfg.Handlers))
 	console := cfg.Console
 	if console == "" {
-		console = ConsoleSparseAI
+		console = ConsoleAI
 	}
 	if low := newConsoleSink(console, w, consoleVerbosity, cfg); low != nil {
-		if cfg.WarnWriter != nil {
+		if cfg.ConsoleWarnWriter != nil {
 			// The split is one console sink with two destinations. It sits in
 			// the handler list, below the single redaction pass the fan-out
 			// applies, so both branches see the same redacted record.
 			// DHF-REQ: keel/requirement-167
-			low = severitySplitHandler{low: low, high: newConsoleSink(console, cfg.WarnWriter, consoleVerbosity, cfg)}
+			low = severitySplitHandler{low: low, high: newConsoleSink(console, cfg.ConsoleWarnWriter, consoleVerbosity, cfg)}
 		}
 		handlers = append(handlers, low)
 	}
@@ -307,7 +302,7 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	var runLogPath string
 	var runLog *lineCountingWriteCloser
 	if cfg.JSONLDir != "" {
-		h, path, counter, err := newJSONFileHandler(cfg.JSONLDir, cfg.Service, cfg.PerRun, cfg.SourceInFiles, fileVerbosity)
+		h, path, counter, err := newJSONFileHandler(cfg.JSONLDir, cfg.Service, cfg.PerRunJSONL, cfg.SourceInFiles, fileVerbosity)
 		if err != nil {
 			closeAll(closers)
 			return nil, fmt.Errorf("keel/log: open jsonl sink: %w", err)
@@ -334,13 +329,13 @@ func newLogger(cfg Config, now func() time.Time, apply retentionApplyFunc) (*Log
 	if len(handlers) == 0 {
 		handlers = append(handlers, slog.NewJSONHandler(io.Discard, &slog.HandlerOptions{
 			Level:       consoleVerbosity,
-			ReplaceAttr: replaceForOpenBrain,
+			ReplaceAttr: replaceForKeel,
 		}))
 	}
 
 	engine := cfg.Redactor
 	if engine == nil {
-		engine = redaction.Default()
+		engine = redact.Default()
 	}
 	family := &loggerFamily{}
 	family.engine.Store(engine)
@@ -377,10 +372,10 @@ func newConsoleSink(console Console, w io.Writer, level slog.Leveler, cfg Config
 			Level:       level,
 			ReplaceAttr: replaceForConsole,
 		})
-	case ConsoleSparseAI:
+	case ConsoleAI:
 		return newSparseAIHandler(w, level)
 	default:
-		return newConsoleHandler(w, level, consoleColor(w, cfg.ForceColor, cfg.DisableColor), cfg.ConsoleOmitKeys)
+		return newConsoleHandler(w, level, consoleColor(w, cfg.Color), cfg.ConsoleOmitKeys)
 	}
 }
 
@@ -442,18 +437,7 @@ func (l *Logger) TextLogPath() string {
 	return l.textLogPath
 }
 
-// JSONLLogPath returns the JSONL file path opened by this logger, or an empty
-// string when JSONLDir is not configured.
-//
-// DHF-REQ: keel/requirement-56
-func (l *Logger) JSONLLogPath() string {
-	if l == nil {
-		return ""
-	}
-	return l.jsonlLogPath
-}
-
-// RunLogPath returns the JSONL run-log path selected by Config.PerRun, or the
+// RunLogPath returns the JSONL run-log path selected by Config.PerRunJSONL, or the
 // JSONL file path for the current logger when JSONLDir is configured.
 //
 // DHF-REQ: keel/requirement-19
@@ -564,12 +548,6 @@ func (l *Logger) WithGroup(name string) *Logger {
 	return &Logger{family: l.family, base: l.slog().WithGroup(name), closers: l.closers, textLogPath: l.textLogPath, jsonlLogPath: l.jsonlLogPath, runLogPath: l.runLogPath, runLog: l.runLog, sourceInFiles: l.sourceInFiles, childLevel: l.childLevel, failureTail: l.failureTail}
 }
 
-// Event emits an INFO record with event_type set to verb.
-func (l *Logger) Event(verb, msg string, fields ...any) {
-	args := append([]any{"event_type", verb}, fields...)
-	l.slog().Info(msg, l.argsWithAutoSource(args)...)
-}
-
 // DHF-REQ: keel/requirement-20
 func (l *Logger) argsWithAutoSource(args []any) []any {
 	if l == nil || !l.sourceInFiles {
@@ -588,10 +566,10 @@ func (l *Logger) argsWithAutoSource(args []any) []any {
 // Header emits a ruled banner only, rendered per console mode.
 func (l *Logger) Header(title string, version string) { header(l.slog(), title, version) }
 
-// BuildIdentity emits a startup banner and a structured build identity record.
+// StartupBanner emits a startup banner and a structured build identity record.
 //
 // DHF-REQ: keel/requirement-32
-func (l *Logger) BuildIdentity(title, version, gitCommit string) {
+func (l *Logger) StartupBanner(title, version, gitCommit string) {
 	buildIdentity(l.slog(), title, version, gitCommit)
 }
 
@@ -604,11 +582,11 @@ func (l *Logger) Field(label string, value any) { l.Fields([]FieldRow{{Label: la
 // Fields emits aligned label/value rows.
 func (l *Logger) Fields(rows []FieldRow) { fields(l.slog(), rows) }
 
-// Emit logs a metrics event at Info level.
-func (l *Logger) Emit(event string, attrs ...slog.Attr) { emit(l.slog(), event, attrs...) }
+// Metric logs a metrics event at Info level.
+func (l *Logger) Metric(event string, attrs ...slog.Attr) { emit(l.slog(), event, attrs...) }
 
-// LogBuildIdentity logs a single build identity record.
-func (l *Logger) LogBuildIdentity(version, gitCommit string) {
+// BuildIdentity logs a single build identity record.
+func (l *Logger) BuildIdentity(version, gitCommit string) {
 	logBuildIdentity(l.slog(), version, gitCommit)
 }
 
@@ -636,7 +614,7 @@ func (l *Logger) Close() error {
 type redactionPass struct {
 	snapshot bool
 	family   *loggerFamily
-	engine   *redaction.Engine
+	engine   *redact.Engine
 	scans    atomic.Uint64
 	after    func()
 }
@@ -659,7 +637,7 @@ func (p *redactionPass) scan(s string) string {
 
 type boundCache struct {
 	mu     sync.Mutex
-	engine *redaction.Engine
+	engine *redact.Engine
 	attrs  []slog.Attr
 }
 
@@ -781,11 +759,11 @@ func (h multiHandler) WithGroup(name string) slog.Handler {
 	}
 	return h
 }
-func (h multiHandler) Redactor() *redaction.Engine {
+func (h multiHandler) Redactor() *redact.Engine {
 	if h.pass != nil && h.pass.family != nil {
 		return h.pass.family.engine.Load()
 	}
-	return redaction.Default()
+	return redact.Default()
 }
 func (h multiHandler) FamilyLogger() *Logger {
 	if h.pass != nil && h.pass.family != nil {
@@ -944,7 +922,7 @@ func (h *sparseAIHandler) Handle(_ context.Context, r slog.Record) error {
 	event := "log"
 	fields := make(map[string]any)
 	for _, attr := range attrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || attr.Key == "module" {
 			continue
 		}
@@ -994,7 +972,7 @@ func (h *sparseAIHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	next := h.clone()
 	next.attrs = slicesClone(h.attrs)
 	for _, attr := range attrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		if attr.Equal(slog.Attr{}) || attr.Key == "" {
 			continue
 		}
@@ -1049,7 +1027,7 @@ func sparseFieldValue(v slog.Value) any {
 		attrs := v.Group()
 		out := make(map[string]any, len(attrs))
 		for _, attr := range attrs {
-			attr = replaceForOpenBrain(nil, attr)
+			attr = replaceForKeel(nil, attr)
 			if attr.Equal(slog.Attr{}) || attr.Key == "" {
 				continue
 			}
@@ -1114,7 +1092,7 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 	// when the message rendered empty.
 	needSpace := rendered != ""
 	for _, attr := range boundAttrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		key := attr.Key
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || isContextKey(key) || h.omits(key) || skipKeys[key] {
 			continue
@@ -1128,7 +1106,7 @@ func (h *consoleHandler) Handle(_ context.Context, r slog.Record) error {
 		b.WriteString(formatConsoleValueColor(attr.Value, h.color))
 	}
 	for _, attr := range recordAttrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		key := groupedKey(h.groups, attr.Key)
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || isContextKey(attr.Key) || h.omits(key) || skipKeys[key] {
 			continue
@@ -1184,7 +1162,7 @@ func writeConsoleBannerLine(b *strings.Builder, t time.Time, level slog.Level, c
 func bannerAttr(groups []string, boundAttrs []slog.Attr, recordAttrs []slog.Attr) string {
 	for _, attrs := range [][]slog.Attr{boundAttrs, recordAttrs} {
 		for _, attr := range attrs {
-			attr = replaceForOpenBrain(groups, attr)
+			attr = replaceForKeel(groups, attr)
 			if attr.Key == "banner" && attr.Value.Kind() == slog.KindString {
 				return attr.Value.String()
 			}
@@ -1196,7 +1174,7 @@ func bannerAttr(groups []string, boundAttrs []slog.Attr, recordAttrs []slog.Attr
 func bannerText(key string, groups []string, boundAttrs []slog.Attr, recordAttrs []slog.Attr) string {
 	for _, attrs := range [][]slog.Attr{boundAttrs, recordAttrs} {
 		for _, attr := range attrs {
-			attr = replaceForOpenBrain(groups, attr)
+			attr = replaceForKeel(groups, attr)
 			if attr.Key == key && attr.Value.Kind() == slog.KindString {
 				return attr.Value.String()
 			}
@@ -1209,7 +1187,7 @@ func (h *consoleHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	next := h.clone()
 	next.attrs = slicesClone(h.attrs)
 	for _, attr := range attrs {
-		attr = replaceForOpenBrain(nil, attr)
+		attr = replaceForKeel(nil, attr)
 		attr.Key = groupedKey(h.groups, attr.Key)
 		key := attr.Key
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || isContextKey(attr.Key) || next.omits(key) {
@@ -1257,7 +1235,7 @@ func (h *consoleHandler) consoleMessage(msg string, boundAttrs []slog.Attr, reco
 	}
 	detail := ""
 	for _, attr := range boundAttrs {
-		attr = replaceForOpenBrain(nil, attr)
+		attr = replaceForKeel(nil, attr)
 		key := attr.Key
 		switch attr.Key {
 		case "detail":
@@ -1272,7 +1250,7 @@ func (h *consoleHandler) consoleMessage(msg string, boundAttrs []slog.Attr, reco
 		}
 	}
 	for _, attr := range recordAttrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		key := groupedKey(h.groups, attr.Key)
 		switch attr.Key {
 		case "detail":
@@ -1383,19 +1361,11 @@ func levelColor(level slog.Level) string {
 }
 
 // consoleColor asks keel/term whether the console writer may carry color. keel/log
-// holds no color opinion of its own: DisableColor and ForceColor become the
-// explicit [term.ColorPolicy], so ForceColor beats NO_COLOR and DisableColor
-// beats both. A writer that is not an *os.File is never a terminal. The file
+// applies the explicit [term.ColorPolicy], with detection and environment
+// deciding automatic color. A writer that is not an *os.File is never a terminal. The file
 // sits in the probe's stdout slot only because a probe answers per stream;
 // keel/term reads nothing else from that choice for Color.
-func consoleColor(w io.Writer, force bool, disable bool) bool {
-	policy := term.ColorAuto
-	switch {
-	case disable:
-		policy = term.ColorNever
-	case force:
-		policy = term.ColorAlways
-	}
+func consoleColor(w io.Writer, policy term.ColorPolicy) bool {
 	f, _ := w.(*os.File)
 	return term.New(term.Config{
 		Stream: term.Stdout,
@@ -1485,7 +1455,7 @@ func newJSONFileHandler(dir string, service string, perRun bool, source bool, le
 		Handler: slog.NewJSONHandler(w, &slog.HandlerOptions{
 			AddSource:   source,
 			Level:       level,
-			ReplaceAttr: replaceForOpenBrainFile,
+			ReplaceAttr: replaceForKeelFile,
 		}),
 		close: w.Close,
 	}, path, w, nil
@@ -1583,7 +1553,7 @@ func (h *humanFileHandler) Handle(_ context.Context, r slog.Record) error {
 	// comment in consoleHandler.Handle. keel/requirement-148.
 	needSpace := rendered != ""
 	for _, attr := range boundAttrs {
-		attr = replaceForOpenBrain(nil, attr)
+		attr = replaceForKeel(nil, attr)
 		key := attr.Key
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || attr.Key == "service" {
 			continue
@@ -1597,7 +1567,7 @@ func (h *humanFileHandler) Handle(_ context.Context, r slog.Record) error {
 		b.WriteString(formatConsoleValue(attr.Value))
 	}
 	for _, attr := range recordAttrs {
-		attr = replaceForOpenBrain(h.groups, attr)
+		attr = replaceForKeel(h.groups, attr)
 		key := groupedKey(h.groups, attr.Key)
 		if attr.Equal(slog.Attr{}) || attr.Key == "" || attr.Key == "service" {
 			continue
@@ -1622,7 +1592,7 @@ func (h *humanFileHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	next := h.clone()
 	next.attrs = slicesClone(h.attrs)
 	for _, attr := range attrs {
-		attr = replaceForOpenBrain(nil, attr)
+		attr = replaceForKeel(nil, attr)
 		attr.Key = groupedKey(h.groups, attr.Key)
 		next.attrs = append(next.attrs, attr)
 	}
@@ -1682,7 +1652,7 @@ func sourceFromAttrs(groups []string, attrs []slog.Attr) string {
 
 func serviceFromAttrs(attrs []slog.Attr) string {
 	for _, attr := range attrs {
-		attr = replaceForOpenBrain(nil, attr)
+		attr = replaceForKeel(nil, attr)
 		if attr.Key == "service" && attr.Value.Kind() == slog.KindString {
 			return attr.Value.String()
 		}
@@ -1732,7 +1702,7 @@ func applyFileRetention(cfg Config, activeTextPath, activeJSONLPath string, now 
 	if cfg.JSONLDir != "" {
 		dailyActivePath := activeJSONLPath
 		perRunActivePath := ""
-		if cfg.PerRun {
+		if cfg.PerRunJSONL {
 			dailyActivePath = ""
 			perRunActivePath = activeJSONLPath
 		}
@@ -1809,7 +1779,7 @@ func decimalDigits(value string) bool {
 func safeLogService(service string) string {
 	service = strings.TrimSpace(service)
 	if service == "" {
-		return "openbrain"
+		return "keel"
 	}
 	var b strings.Builder
 	for _, r := range service {
@@ -1918,8 +1888,8 @@ func (rc *recordCapture) Write(p []byte) (int, error) {
 	return rc.buf.Write(p)
 }
 
-// LastJSON returns the last complete JSON line as a map, or nil.
-func (rc *recordCapture) LastJSON() map[string]any {
+// LastRecord returns the last complete JSON line as a map, or nil.
+func (rc *recordCapture) LastRecord() map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(rc.buf.String()), "\n")
@@ -1933,10 +1903,10 @@ func (rc *recordCapture) LastJSON() map[string]any {
 	return m
 }
 
-// AllJSON returns every captured log line as a slice of parsed maps, in
+// Records returns every captured log line as a slice of parsed maps, in
 // emission order. Lines that fail JSON parsing are skipped. Returns a non-nil
 // empty slice when the buffer is empty.
-func (rc *recordCapture) AllJSON() []map[string]any {
+func (rc *recordCapture) Records() []map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	raw := strings.TrimSpace(rc.buf.String())
@@ -1984,7 +1954,7 @@ func newForTesting(service string) (*slog.Logger, *recordCapture) {
 	rc := &recordCapture{}
 	h := slog.NewJSONHandler(rc, &slog.HandlerOptions{
 		Level:       slog.LevelDebug,
-		ReplaceAttr: replaceForOpenBrain,
+		ReplaceAttr: replaceForKeel,
 	})
 	return slog.New(multiHandler{handlers: []slog.Handler{h}, mandatoryHandlers: 1}).With("service", service), rc
 }
@@ -2002,33 +1972,15 @@ func newConsoleForTesting(service string) (*slog.Logger, *recordCapture) {
 // --- Error redaction ---
 
 // redactString strips DSN passwords and bearer tokens from a rendered string.
-// The single shared implementation behind both RedactErr and RedactString. (KD7.)
 func redactString(s string) string {
-	return redaction.Default().RedactString(s)
+	return redact.Default().RedactString(s)
 }
 
-// RedactString strips DSN passwords and bearer tokens from a rendered string.
-//
-// DHF-REQ: keel/requirement-56
-func RedactString(s string) string {
-	return redactString(s)
-}
-
-// RedactErr walks the error string and strips DSN passwords and bearer tokens.
-// Returns nil for nil input. Delegates regex work to redactString; flatten-no-wrap
-// contract is unchanged — errors.Is/As do NOT see through a redacted error.
-func RedactErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf("%s", redactString(err.Error()))
-}
-
-// LevelFromString converts keel's lowercase level vocabulary to a slog level.
+// ParseLevel converts keel's lowercase level vocabulary to a slog level.
 // Empty input defaults to Info; unknown non-empty input is rejected.
 //
 // DHF-REQ: keel/requirement-56
-func LevelFromString(s string) (slog.Level, error) {
+func ParseLevel(s string) (slog.Level, error) {
 	switch strings.TrimSpace(s) {
 	case "":
 		return slog.LevelInfo, nil
@@ -2045,11 +1997,11 @@ func LevelFromString(s string) (slog.Level, error) {
 	}
 }
 
-// LevelToString converts slog's standard levels to keel's lowercase
+// FormatLevel converts slog's standard levels to keel's lowercase
 // vocabulary. Non-standard slog levels use slog's rendering in lowercase.
 //
 // DHF-REQ: keel/requirement-56
-func LevelToString(level slog.Level) string {
+func FormatLevel(level slog.Level) string {
 	switch level {
 	case slog.LevelDebug:
 		return "debug"
@@ -2069,13 +2021,9 @@ func parseLevel(s string) slog.Level {
 	if s == "warning" {
 		return slog.LevelWarn
 	}
-	level, err := LevelFromString(s)
+	level, err := ParseLevel(s)
 	if err != nil {
 		return slog.LevelInfo
 	}
 	return level
 }
-
-// Ensure RedactErr returns a plain error without wrapping (so errors.Is
-// does not leak through).
-var _ error = RedactErr(errors.New("test"))

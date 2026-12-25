@@ -184,7 +184,7 @@ type Config struct {
 	// Program is the executable name shown in generated usage. It is required on
 	// the root node: ValidateTree rejects a tree whose root leaves it empty, and
 	// there is no fallback to a node's own Name. The root's value wins tree-wide
-	// — InheritConfig copies it over any value a descendant declares — so one
+	// — inheritRootConfig copies it over any value a descendant declares — so one
 	// tree names one program on every help page and every usage line.
 	Program string
 	// Version is the optional program version rendered as the first root-help
@@ -195,13 +195,13 @@ type Config struct {
 	// Usage is the root usage line, without the leading "usage:" prefix, that
 	// Dispatch quotes in its usage errors. Root help does not render it: the
 	// root help synopsis is generated from GlobalFlagSpecs and GlobalFlags.
-	Usage string
+	ErrorUsage string
 	// HelpUsage is the root help entry-point usage line.
 	HelpUsage string
-	// CommandUsage is the per-command help entry-point usage line.
-	CommandUsage string
+	// CommandHelpUsage is the per-command help entry-point usage line.
+	CommandHelpUsage string
 	// GlobalFlags are parsed by Start and rendered in the root help global flag
-	// table. Value flags bind through StringTarget and boolean flags bind through
+	// table. Placeholder flags bind through StringTarget and boolean flags bind through
 	// BoolTarget.
 	GlobalFlags []FlagSpec
 	// ModeHelp contains optional output-mode prose appended to the keel-owned
@@ -237,13 +237,13 @@ type Handler func(context.Context, []string) error
 type CommandSpec struct {
 	// Name is the command token used for tree navigation.
 	Name string
-	// Use is the explicit usage suffix for this command.
-	Use string
+	// UsageSuffix is the explicit usage suffix for this command.
+	UsageSuffix string
 	// Short is the one-line summary shown in command lists.
 	Short string
 	// Long is optional longer command help prose.
 	Long string
-	// Args describes positional arguments when Use is not supplied.
+	// Args describes positional arguments when UsageSuffix is not supplied.
 	Args string
 	// HelpCategory is an optional display-only label. Generated help lists the
 	// command under a "<HelpCategory>:" heading among its siblings in its
@@ -271,18 +271,18 @@ type CommandSpec struct {
 }
 
 // FlagSpec describes one command or global flag row in generated help. Name is
-// stored without leading dashes, Value is an optional placeholder, Default is
-// appended to the description when present, and Short is the operator-facing
+// stored without leading dashes, Placeholder is an optional placeholder, Default is
+// appended to the description when present, and Description is the operator-facing
 // explanation.
 type FlagSpec struct {
 	// Name is the flag name without leading dashes.
 	Name string
-	// Value is the optional value placeholder shown after the flag name.
-	Value string
+	// Placeholder is the optional value placeholder shown after the flag name.
+	Placeholder string
 	// Default is the optional default value shown in help.
 	Default string
-	// Short is the flag description.
-	Short string
+	// Description is the flag description.
+	Description string
 	// Alias is an optional single-letter short flag without a leading dash.
 	Alias string
 	// Enum limits value flags to the listed values.
@@ -396,13 +396,13 @@ type UsageError struct {
 
 // NewUsageError returns a UsageError with a formatted message suitable for
 // direct display in CLI diagnostics.
-func NewUsageError(format string, args ...any) UsageError {
-	return UsageError{Err: fmt.Errorf(format, args...)}
+func NewUsageError(format string, args ...any) *UsageError {
+	return &UsageError{Err: fmt.Errorf(format, args...)}
 }
 
 // Error returns the usage diagnostic text, or an empty string for a zero-value
 // UsageError.
-func (e UsageError) Error() string {
+func (e *UsageError) Error() string {
 	if e.Err == nil {
 		return ""
 	}
@@ -411,10 +411,10 @@ func (e UsageError) Error() string {
 
 // Unwrap returns the underlying usage diagnostic so callers can use errors.Is
 // and errors.As with wrapped usage failures.
-func (e UsageError) Unwrap() error { return e.Err }
+func (e *UsageError) Unwrap() error { return e.Err }
 
 // ExitCode returns the process exit code for usage errors.
-func (e UsageError) ExitCode() int { return 2 }
+func (e *UsageError) ExitCode() int { return 2 }
 
 // Start is the entry point of a keel/cli program. It parses the shared
 // position-independent global flags of argv against the tree and serves every
@@ -438,7 +438,7 @@ func (e UsageError) ExitCode() int { return 2 }
 //
 // DHF-REQ: keel/requirement-172, keel/requirement-57, keel/requirement-100, keel/requirement-153, keel/requirement-155, keel/requirement-164
 func (c *CommandSpec) Start(argv []string) (cfg RuntimeConfig, words []string, code int, done bool) {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	stdout, stderr := c.helpStreams()
 	cfg, words, err := c.parseGlobals(argv)
 	if err == nil {
@@ -448,7 +448,7 @@ func (c *CommandSpec) Start(argv []string) (cfg RuntimeConfig, words []string, c
 		c.measureHelpWidth(cfg, term.Stderr)
 		fmt.Fprintf(stderr, "%s: %s\n\n", c.program(), err)
 		c.writeRootHelp(stderr)
-		return RuntimeConfig{}, nil, UsageError{}.ExitCode(), true
+		return RuntimeConfig{}, nil, (&UsageError{}).ExitCode(), true
 	}
 	switch {
 	case cfg.version:
@@ -474,7 +474,7 @@ func (c *CommandSpec) Start(argv []string) (cfg RuntimeConfig, words []string, c
 		// error whose help text is the root help.
 		c.measureHelpWidth(cfg, term.Stderr)
 		c.writeRootHelp(stderr)
-		return RuntimeConfig{}, nil, UsageError{}.ExitCode(), true
+		return RuntimeConfig{}, nil, (&UsageError{}).ExitCode(), true
 	}
 	return cfg, words, 0, false
 }
@@ -497,7 +497,7 @@ func (c *CommandSpec) serveTopicHelp(cfg RuntimeConfig, path []string) int {
 	help.Reset()
 	_ = c.writeTopicHelp(&help, path)
 	_, _ = stderr.Write(help.Bytes())
-	return UsageError{}.ExitCode()
+	return (&UsageError{}).ExitCode()
 }
 
 // rootUsageError reports an unknown flag-shaped word that precedes every
@@ -702,7 +702,7 @@ func (l consumerGlobalLookup) parse(arg string, argv []string, index *int) (bool
 		if err := l.markSeen(flag); err != nil {
 			return true, err
 		}
-		if flag.Value == "" {
+		if flag.Placeholder == "" {
 			if hasValue {
 				parsed, err := parseBoolFlagValue(value)
 				if err != nil {
@@ -734,7 +734,7 @@ func (l consumerGlobalLookup) parse(arg string, argv []string, index *int) (bool
 		if err := l.markSeen(flag); err != nil {
 			return true, err
 		}
-		if flag.Value == "" {
+		if flag.Placeholder == "" {
 			if flag.BoolTarget != nil {
 				*flag.BoolTarget = true
 			}
@@ -800,11 +800,11 @@ func (c *CommandSpec) commandNode(argv []string, consumer consumerGlobalLookup) 
 func consumerConsumesFollowingValue(arg string, consumer consumerGlobalLookup) bool {
 	if strings.HasPrefix(arg, "--") && !strings.Contains(arg, "=") {
 		flag, ok := consumer.byName[strings.TrimPrefix(arg, "--")]
-		return ok && flag.Value != ""
+		return ok && flag.Placeholder != ""
 	}
 	if len(arg) == 2 && strings.HasPrefix(arg, "-") {
 		flag, ok := consumer.byAlias[strings.TrimPrefix(arg, "-")]
-		return ok && flag.Value != ""
+		return ok && flag.Placeholder != ""
 	}
 	return false
 }
@@ -840,17 +840,17 @@ func ParseMode(mode string) (Mode, error) {
 	}
 }
 
-// Usage returns the generated usage line for this command at path. Explicit Use
+// Usage returns the generated usage line for this command at path. Explicit UsageSuffix
 // text wins; otherwise the root Config or the command's Args/Subcommands fill in
 // the command-specific suffix.
 func (c *CommandSpec) Usage(path []string) string {
 	program := c.program()
-	if c.Use != "" {
-		return "usage: " + program + " " + c.Use
+	if c.UsageSuffix != "" {
+		return "usage: " + program + " " + c.UsageSuffix
 	}
 	if len(path) == 0 {
-		if c.Config.Usage != "" {
-			return "usage: " + c.Config.Usage
+		if c.Config.ErrorUsage != "" {
+			return "usage: " + c.Config.ErrorUsage
 		}
 		return "usage: " + program + " <command> [args]"
 	}
@@ -858,7 +858,7 @@ func (c *CommandSpec) Usage(path []string) string {
 	if c.Args != "" {
 		parts = append(parts, c.Args)
 	} else if len(c.Subcommands) > 0 {
-		parts = append(parts, SubcommandAlternates(c.Subcommands))
+		parts = append(parts, subcommandAlternates(c.Subcommands))
 	}
 	return "usage: " + c.invocation(parts)
 }
@@ -907,7 +907,7 @@ func (c *CommandSpec) Child(name string) (*CommandSpec, bool) {
 //
 // DHF-REQ: keel/requirement-100, keel/requirement-104, keel/requirement-153, keel/requirement-155, keel/requirement-169, keel/requirement-172
 func (c *CommandSpec) Dispatch(ctx context.Context, args []string) error {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	if len(args) > 0 && args[0] == "help" {
 		stdout, stderr := c.helpStreams()
 		var help bytes.Buffer
@@ -933,7 +933,7 @@ func (c *CommandSpec) Dispatch(ctx context.Context, args []string) error {
 		if c.Config.RootHandler != nil {
 			return c.Config.RootHandler(ctx, nil)
 		}
-		return UsageError{Err: fmt.Errorf("%s", c.Usage(nil))}
+		return &UsageError{Err: fmt.Errorf("%s", c.Usage(nil))}
 	}
 	if len(matched) == 0 {
 		return unknownTokenError(args[0], c.Subcommands, c.Usage(nil))
@@ -942,7 +942,7 @@ func (c *CommandSpec) Dispatch(ctx context.Context, args []string) error {
 		if len(remaining) > 0 {
 			return unknownTokenError(remaining[0], node.Subcommands, node.Usage(matched))
 		}
-		return UsageError{Err: fmt.Errorf("%s", node.conciseHelp(matched))}
+		return &UsageError{Err: fmt.Errorf("%s", node.conciseHelp(matched))}
 	}
 	handlerArgs, err := node.parseCommandArgs(matched, remaining)
 	if err != nil {
@@ -960,14 +960,14 @@ const suggestionMaxDistance = 2
 // command word; a near-miss word names its nearest sibling.
 //
 // DHF-REQ: keel/requirement-169
-func unknownTokenError(token string, siblings []*CommandSpec, usage string) UsageError {
+func unknownTokenError(token string, siblings []*CommandSpec, usage string) *UsageError {
 	if len(token) > 1 && token[0] == '-' {
-		return UsageError{Err: fmt.Errorf("unknown flag %q\n%s", token, usage)}
+		return &UsageError{Err: fmt.Errorf("unknown flag %q\n%s", token, usage)}
 	}
 	if name, ok := nearestCommand(token, siblings); ok {
-		return UsageError{Err: fmt.Errorf("unknown command %q\ndid you mean %q?\n%s", token, name, usage)}
+		return &UsageError{Err: fmt.Errorf("unknown command %q\ndid you mean %q?\n%s", token, name, usage)}
 	}
-	return UsageError{Err: fmt.Errorf("unknown command %q\n%s", token, usage)}
+	return &UsageError{Err: fmt.Errorf("unknown command %q\n%s", token, usage)}
 }
 
 // nearestCommand returns the sibling name closest to token by edit distance
@@ -1109,7 +1109,7 @@ func (c *CommandSpec) parseLongFlag(arg string, remaining []string, index *int, 
 	}
 	flag, ok := c.flagByName(name)
 	if !ok {
-		return false, nil, UsageError{Err: fmt.Errorf("unknown flag %q", arg)}
+		return false, nil, &UsageError{Err: fmt.Errorf("unknown flag %q", arg)}
 	}
 	if !flag.hasTarget() {
 		return false, []string{arg}, nil
@@ -1132,7 +1132,7 @@ func (c *CommandSpec) parseLongFlag(arg string, remaining []string, index *int, 
 	}
 	if !hasValue {
 		if *index+1 >= len(remaining) {
-			return false, nil, UsageError{Err: fmt.Errorf("--%s requires a value", name)}
+			return false, nil, &UsageError{Err: fmt.Errorf("--%s requires a value", name)}
 		}
 		*index++
 		value = remaining[*index]
@@ -1154,7 +1154,7 @@ func (c *CommandSpec) parseShortFlags(arg string, remaining []string, index *int
 		alias := body[pos : pos+1]
 		flag, ok := c.flagByAlias(alias)
 		if !ok {
-			return false, nil, UsageError{Err: fmt.Errorf("unknown flag %q", "-"+alias)}
+			return false, nil, &UsageError{Err: fmt.Errorf("unknown flag %q", "-"+alias)}
 		}
 		if !flag.hasTarget() {
 			return false, []string{arg}, nil
@@ -1168,10 +1168,10 @@ func (c *CommandSpec) parseShortFlags(arg string, remaining []string, index *int
 			continue
 		}
 		if len(body) > 1 {
-			return false, nil, UsageError{Err: fmt.Errorf("flag -%s requires a separate value", alias)}
+			return false, nil, &UsageError{Err: fmt.Errorf("flag -%s requires a separate value", alias)}
 		}
 		if *index+1 >= len(remaining) {
-			return false, nil, UsageError{Err: fmt.Errorf("-%s requires a value", alias)}
+			return false, nil, &UsageError{Err: fmt.Errorf("-%s requires a value", alias)}
 		}
 		*index++
 		if err := flag.setValue(remaining[*index]); err != nil {
@@ -1203,10 +1203,10 @@ func (c *CommandSpec) checkRequiredFlags(seen map[string]bool, supplied map[stri
 			continue
 		}
 		if f.Required {
-			return UsageError{Err: fmt.Errorf("required flag --%s missing\n%s", f.Name, c.Usage(matched))}
+			return &UsageError{Err: fmt.Errorf("required flag --%s missing\n%s", f.Name, c.Usage(matched))}
 		}
 		if holds, ok := c.firstHolding(f.RequiredWhen, seen, supplied); ok {
-			return UsageError{Err: fmt.Errorf("required flag --%s missing (required when %s)\n%s", f.Name, holds, c.Usage(matched))}
+			return &UsageError{Err: fmt.Errorf("required flag --%s missing (required when %s)\n%s", f.Name, holds, c.Usage(matched))}
 		}
 	}
 	return nil
@@ -1222,7 +1222,7 @@ func (c *CommandSpec) checkForbiddenFlags(seen map[string]bool, supplied map[str
 			continue
 		}
 		if holds, ok := c.firstHolding(f.ForbiddenWhen, seen, supplied); ok {
-			return UsageError{Err: fmt.Errorf("--%s not allowed when %s\n%s", f.Name, holds, c.Usage(matched))}
+			return &UsageError{Err: fmt.Errorf("--%s not allowed when %s\n%s", f.Name, holds, c.Usage(matched))}
 		}
 	}
 	return nil
@@ -1259,7 +1259,7 @@ func (c *CommandSpec) checkFlagGroups(seen map[string]bool, supplied map[string]
 		default:
 			continue
 		}
-		return UsageError{Err: fmt.Errorf("%s%s\n%s", msg, suffix, c.Usage(matched))}
+		return &UsageError{Err: fmt.Errorf("%s%s\n%s", msg, suffix, c.Usage(matched))}
 	}
 	return nil
 }
@@ -1324,7 +1324,7 @@ func (c *CommandSpec) validatePositionals(matched, args []string) error {
 		max += spec.Max
 	}
 	if len(args) < min || (!unbounded && len(args) > max) {
-		return UsageError{Err: fmt.Errorf("invalid positional arity: got %d, want %s\n%s", len(args), c.positionalArityText(), c.Usage(matched))}
+		return &UsageError{Err: fmt.Errorf("invalid positional arity: got %d, want %s\n%s", len(args), c.positionalArityText(), c.Usage(matched))}
 	}
 	return nil
 }
@@ -1380,7 +1380,7 @@ func (f FlagSpec) setValue(value string) error {
 			}
 		}
 		if !ok {
-			return UsageError{Err: fmt.Errorf("invalid --%s %q: expected one of: %s", f.Name, value, strings.Join(f.Enum, ", "))}
+			return &UsageError{Err: fmt.Errorf("invalid --%s %q: expected one of: %s", f.Name, value, strings.Join(f.Enum, ", "))}
 		}
 	}
 	switch {
@@ -1392,7 +1392,7 @@ func (f FlagSpec) setValue(value string) error {
 		}
 		*f.StringSliceTarget = append(*f.StringSliceTarget, value)
 	default:
-		return UsageError{Err: fmt.Errorf("--%s does not accept a value", f.Name)}
+		return &UsageError{Err: fmt.Errorf("--%s does not accept a value", f.Name)}
 	}
 	return nil
 }
@@ -1404,7 +1404,7 @@ func parseBoolFlagValue(value string) (bool, error) {
 	case "false", "0", "no", "off":
 		return false, nil
 	default:
-		return false, UsageError{Err: fmt.Errorf("invalid bool flag value %q", value)}
+		return false, &UsageError{Err: fmt.Errorf("invalid bool flag value %q", value)}
 	}
 }
 
@@ -1426,7 +1426,7 @@ func (c *CommandSpec) match(path []string) (*CommandSpec, []string, []string) {
 // ValidateTree checks keel's first-party command-tree invariants: the root
 // declares a non-empty Config.Program, command paths are at most two tokens
 // below the program, nodes do not mix a handler with children, and any bare
-// verb a Use string enumerates directly after a namespace path resolves to a
+// verb a UsageSuffix string enumerates directly after a namespace path resolves to a
 // child node.
 //
 // The root Config.Program check is a Config identity invariant rather than a
@@ -1480,10 +1480,10 @@ func (c *CommandSpec) validateTree(path []string, root bool) error {
 }
 
 func (c *CommandSpec) validateUseEnumeratedVerbNodes(path []string) error {
-	if c.Use == "" || len(path) == 0 {
+	if c.UsageSuffix == "" || len(path) == 0 {
 		return nil
 	}
-	fields := strings.Fields(c.Use)
+	fields := strings.Fields(c.UsageSuffix)
 	if len(fields) <= len(path) {
 		return nil
 	}
@@ -1505,7 +1505,7 @@ func (c *CommandSpec) validateUseEnumeratedVerbNodes(path []string) error {
 			}
 		}
 		if !ok {
-			return fmt.Errorf("command %q Use enumerates verb %q that is not a child command", strings.Join(path, " "), verb)
+			return fmt.Errorf("command %q UsageSuffix enumerates verb %q that is not a child command", strings.Join(path, " "), verb)
 		}
 	}
 	return nil
@@ -1695,28 +1695,28 @@ func commandPath(path []string, fallback string) string {
 // DHF-REQ: keel/requirement-100, keel/requirement-101, keel/requirement-166
 func GlobalFlagSpecs() []FlagSpec {
 	return []FlagSpec{
-		{Name: "mode", Value: "human|ai|json", Default: "human", Enum: []string{"human", "ai", "json"}, Short: "Select the console output protocol."},
-		{Name: "verbose", Alias: "v", Short: "Include debug-level console detail."},
-		{Name: "quiet", Alias: "q", Short: "Show only warnings and errors on the console; log files are unchanged."},
-		{Name: "color", Value: "auto|always|never", Default: "auto", Enum: []string{"auto", "always", "never"}, Short: "Set the console color policy; an explicit value outranks NO_COLOR."},
-		{Name: "no-input", Short: "Never prompt for input."},
-		{Name: "plain", Short: "Pipeline output: no color, no animation, and no prompting."},
-		{Name: "no-header", Short: "Suppress the run header for machine protocol consumers."},
-		{Name: "help", Alias: "h", Short: "Print generated help and exit."},
-		{Name: "help-all", Short: "Print root help plus every command topic and exit."},
-		{Name: "help-json", Short: "Print the full command tree as a JSON inventory and exit."},
-		{Name: "version", Short: "Print version and exit."},
+		{Name: "mode", Placeholder: "human|ai|json", Default: "human", Enum: []string{"human", "ai", "json"}, Description: "Select the console output protocol."},
+		{Name: "verbose", Alias: "v", Description: "Include debug-level console detail."},
+		{Name: "quiet", Alias: "q", Description: "Show only warnings and errors on the console; log files are unchanged."},
+		{Name: "color", Placeholder: "auto|always|never", Default: "auto", Enum: []string{"auto", "always", "never"}, Description: "Set the console color policy; an explicit value outranks NO_COLOR."},
+		{Name: "no-input", Description: "Never prompt for input."},
+		{Name: "plain", Description: "Pipeline output: no color, no animation, and no prompting."},
+		{Name: "no-header", Description: "Suppress the run header for machine protocol consumers."},
+		{Name: "help", Alias: "h", Description: "Print generated help and exit."},
+		{Name: "help-all", Description: "Print root help plus every command topic and exit."},
+		{Name: "help-json", Description: "Print the full command tree as a JSON inventory and exit."},
+		{Name: "version", Description: "Print version and exit."},
 	}
 }
 
-// ModeHelpLines returns the canonical --mode ai|json output-mode description keel
+// modeHelpLines returns the canonical --mode ai|json output-mode description keel
 // owns. The help-only mode topic emits these lines so the mode protocol is
 // documented once from keel; a consumer's Config.ModeHelp contributes only
 // additional binary-specific lines (for example, where it writes structured
 // logs).
 //
 // DHF-REQ: keel/requirement-101
-func ModeHelpLines() []string {
+func modeHelpLines() []string {
 	return []string{
 		"human renders plain console output.",
 		"ai emits sparse AI-readable records.",
@@ -1757,7 +1757,7 @@ func mergeGlobalFlags(extra []FlagSpec) []FlagSpec {
 //
 // DHF-REQ: keel/requirement-101
 func mergeModeHelp(extra []string) []string {
-	canonical := ModeHelpLines()
+	canonical := modeHelpLines()
 	seen := make(map[string]bool, len(canonical))
 	for _, line := range canonical {
 		seen[line] = true
@@ -1808,7 +1808,7 @@ type helpSection struct {
 // renderHelpHeader writes the header every help page shares: the
 // "<program> v<version>" identity line from Config.Version, then what was asked
 // for — a title line with its indented summary on a command topic, or the root
-// summary paragraph at root — then the Usage: block. Both renderers call it, so
+// summary paragraph at root — then the ErrorUsage: block. Both renderers call it, so
 // the identity line and the header ordering have one source and root help reads
 // the same way as every topic below it. The identity line is omitted whenever
 // Config.Version is empty. Inside the composite dump (section.composite) the
@@ -1854,7 +1854,7 @@ func (c *CommandSpec) renderHelpHeader(w io.Writer, section helpSection, title, 
 	if wrote {
 		fmt.Fprintln(w)
 	}
-	fmt.Fprintln(w, "Usage:")
+	fmt.Fprintln(w, "ErrorUsage:")
 	for _, line := range usage {
 		if line != "" {
 			fmt.Fprintf(w, "  %s\n", line)
@@ -1879,18 +1879,18 @@ func (c *CommandSpec) helpTitle(path []string) string {
 // writeRootHelp writes generated root help from Config, global flags,
 // first-level command summaries, trailing guidance, and help-only topic summaries.
 // The global flag rows and the --mode ai|json output-mode description are
-// keel-owned (GlobalFlagSpecs, ModeHelpLines); Config.GlobalFlags and
+// keel-owned (GlobalFlagSpecs, modeHelpLines); Config.GlobalFlags and
 // Config.ModeHelp are additive — consumer-only extras rendered after keel's
 // canonical entries, with any keel-owned re-declarations de-duped.
 //
 // DHF-REQ: keel/requirement-101, keel/requirement-111
 func (c *CommandSpec) writeRootHelp(w io.Writer) {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	c.renderRootHelp(w, helpSection{})
 }
 
 func (c *CommandSpec) renderRootHelp(w io.Writer, section helpSection) {
-	usage := append(wrapSynopsis(c.rootSynopsisParts(), c.Config.helpWidth-2), c.Config.HelpUsage, c.Config.CommandUsage)
+	usage := append(wrapSynopsis(c.rootSynopsisParts(), c.Config.helpWidth-2), c.Config.HelpUsage, c.Config.CommandHelpUsage)
 	c.renderHelpHeader(w, section, "", c.Config.RootSummary, usage)
 	if globals := mergeGlobalFlags(c.Config.GlobalFlags); len(globals) > 0 {
 		fmt.Fprintln(w)
@@ -1928,8 +1928,8 @@ func (c *CommandSpec) rootSynopsisParts() []string {
 		if f.Alias != "" {
 			spelling = "-" + f.Alias + "|" + spelling
 		}
-		if f.Value != "" {
-			spelling += " " + f.Value
+		if f.Placeholder != "" {
+			spelling += " " + f.Placeholder
 		}
 		parts = append(parts, "["+spelling+"]")
 	}
@@ -1970,7 +1970,7 @@ func wrapSynopsis(parts []string, width int) []string {
 //
 // DHF-REQ: keel/requirement-155
 func (c *CommandSpec) writeTopicHelp(w io.Writer, path []string) error {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	node, topic, matched, remaining, ok := c.findTopic(path, true)
 	if !ok || len(remaining) > 0 {
 		fmt.Fprintf(w, "unknown help topic %q\n", strings.Join(path, " "))
@@ -2066,7 +2066,7 @@ func (c *CommandSpec) renderHelpOnlyTopicSection(w io.Writer, section helpSectio
 //
 // DHF-REQ: keel/requirement-57
 func (c *CommandSpec) writeAllHelp(w io.Writer) {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	identity := c.program()
 	if c.Config.Version != "" {
 		identity += " v" + c.Config.Version
@@ -2101,7 +2101,7 @@ func (c *CommandSpec) renderAllCommandHelp(w io.Writer, path []string) {
 type helpJSONFlag struct {
 	Name          string              `json:"name"`
 	Aliases       []string            `json:"aliases,omitempty"`
-	Value         string              `json:"value"`
+	Placeholder   string              `json:"value"`
 	Enum          []string            `json:"enum,omitempty"`
 	Default       string              `json:"default"`
 	Description   string              `json:"description"`
@@ -2162,10 +2162,10 @@ func helpJSONFlags(specs []FlagSpec) []helpJSONFlag {
 		flags = append(flags, helpJSONFlag{
 			Name:          f.Name,
 			Aliases:       aliases,
-			Value:         f.Value,
+			Placeholder:   f.Placeholder,
 			Enum:          append([]string(nil), f.Enum...),
 			Default:       f.Default,
-			Description:   f.Short,
+			Description:   f.Description,
 			Required:      f.Required,
 			RequiredWhen:  helpJSONConditions(f.RequiredWhen),
 			ForbiddenWhen: helpJSONConditions(f.ForbiddenWhen),
@@ -2216,7 +2216,7 @@ type helpJSONCommand struct {
 //
 // DHF-REQ: keel/requirement-100, keel/requirement-101
 func (c *CommandSpec) writeHelpJSON(w io.Writer) error {
-	c.InheritConfig()
+	c.inheritRootConfig()
 	invocable := c.Config.RootHandler != nil
 	commands := []helpJSONCommand{{
 		Path:      c.program(),
@@ -2384,8 +2384,8 @@ func commandHelpCategory(cmd *CommandSpec) string {
 func printFlagRows(w io.Writer, flags []FlagSpec, helpWidth int) {
 	for _, f := range flags {
 		value := ""
-		if f.Value != "" {
-			value = " " + f.Value
+		if f.Placeholder != "" {
+			value = " " + f.Placeholder
 		}
 		def := ""
 		if f.Default != "" {
@@ -2396,7 +2396,7 @@ func printFlagRows(w io.Writer, flags []FlagSpec, helpWidth int) {
 			alias = "-" + f.Alias + ", "
 		}
 		fmt.Fprintf(w, "  %s--%s%s\n", alias, f.Name, value)
-		printWrapped(w, "      ", "      ", f.Short+def+requirementSuffix(f)+forbiddenSuffix(f), helpWidth)
+		printWrapped(w, "      ", "      ", f.Description+def+requirementSuffix(f)+forbiddenSuffix(f), helpWidth)
 	}
 }
 
@@ -2512,9 +2512,9 @@ func printExitCodeRows(w io.Writer, codes []ExitCodeSpec) {
 	}
 }
 
-// SubcommandAlternates returns a pipe-separated command-name list in command
+// subcommandAlternates returns a pipe-separated command-name list in command
 // tree order for generated usage strings.
-func SubcommandAlternates(commands []*CommandSpec) string {
+func subcommandAlternates(commands []*CommandSpec) string {
 	names := make([]string, 0, len(commands))
 	for _, child := range commands {
 		names = append(names, child.Name)
@@ -2523,9 +2523,9 @@ func SubcommandAlternates(commands []*CommandSpec) string {
 }
 
 // SimpleSpecs builds sorted leaf command specs from descriptions, using prefix
-// plus each map key as the Use text. It is a convenience for static topic lists
+// plus each map key as the UsageSuffix text. It is a convenience for static topic lists
 // whose commands only need generated help.
-func SimpleSpecs(prefix string, descriptions map[string]string) []*CommandSpec {
+func simpleSpecs(prefix string, descriptions map[string]string) []*CommandSpec {
 	keys := make([]string, 0, len(descriptions))
 	for name := range descriptions {
 		keys = append(keys, name)
@@ -2533,12 +2533,12 @@ func SimpleSpecs(prefix string, descriptions map[string]string) []*CommandSpec {
 	sort.Strings(keys)
 	specs := make([]*CommandSpec, 0, len(keys))
 	for _, name := range keys {
-		specs = append(specs, &CommandSpec{Name: name, Use: prefix + " " + name, Short: descriptions[name]})
+		specs = append(specs, &CommandSpec{Name: name, UsageSuffix: prefix + " " + name, Short: descriptions[name]})
 	}
 	return specs
 }
 
-// InheritConfig propagates the root program name to every descendant and fills
+// inheritRootConfig propagates the root program name to every descendant and fills
 // missing child Config values from the root configuration, so child usage and
 // help render with the same program name and root shell.
 //
@@ -2547,7 +2547,7 @@ func SimpleSpecs(prefix string, descriptions map[string]string) []*CommandSpec {
 // carry a different one.
 //
 // DHF-REQ: keel/requirement-152
-func (c *CommandSpec) InheritConfig() {
+func (c *CommandSpec) inheritRootConfig() {
 	c.inheritConfig(c.Config)
 }
 
@@ -2572,7 +2572,7 @@ func (c *CommandSpec) inheritConfig(cfg Config) {
 
 // program returns the one program token for this tree. It is a pure read of the
 // inherited Config.Program and has no fallback: ValidateTree rejects an empty
-// root value and InheritConfig copies the root's value to every descendant, so
+// root value and inheritRootConfig copies the root's value to every descendant, so
 // every call site — the help identity line, the generated usage line, and the
 // subcommand-listing prefix strip — resolves the same token at every depth.
 //

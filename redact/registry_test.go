@@ -37,8 +37,8 @@ func TestRegistryOpaqueWriter(t *testing.T) {
 func TestRegistryContract(t *testing.T) {
 	type registry interface {
 		AddSecret(string, redact.Secret) *redact.Builder
-		AddBasic(string, string, redact.Secret) *redact.Builder
-		AddURL(string, redact.SecretURL) *redact.Builder
+		AddBasicAuth(string, string, redact.Secret) *redact.Builder
+		AddSecretURL(string, redact.SecretURL) *redact.Builder
 		ExcludePublicDefaults(...string) *redact.Builder
 	}
 	b := redact.NewBuilder()
@@ -69,12 +69,12 @@ func TestRegistryContract(t *testing.T) {
 // DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-961, keel/ac-987, keel/ac-988, keel/ac-963
 func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 	secret := "p&s/\"<w> 9Zq"
-	b := redact.NewBuilder().AddSecret("db", redact.NewSecret(secret)).AddBasic("basic", "app", redact.NewSecret(secret))
+	b := redact.NewBuilder().AddSecret("db", redact.NewSecret(secret)).AddBasicAuth("basic", "app", redact.NewSecret(secret))
 	u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "A" + "b" + "3" + "d" + "E" + "5" + "g" + "H" + ":" + "x" + "-" + "o" + "a" + "u" + "t" + "h" + "-" + "b" + "a" + "s" + "i" + "c" + "@" + "h" + "/" + "r"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.AddURL("gh", u)
+	b.AddSecretURL("gh", u)
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-961, keel/ac-987
 func TestRegistryBasicValidationAndExclusion(t *testing.T) {
-	e, err := redact.NewBuilder().AddBasic("short", "a-very-long-user", redact.NewSecret("tiny")).AddBasic("public", "app", redact.NewSecret("postgres")).ExcludePublicDefaults("postgres").Build()
+	e, err := redact.NewBuilder().AddBasicAuth("short", "a-very-long-user", redact.NewSecret("tiny")).AddBasicAuth("public", "app", redact.NewSecret("postgres")).ExcludePublicDefaults("postgres").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestRegistryURLOriginalSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := redact.NewBuilder().AddURL("db", u).Build()
+	e, err := redact.NewBuilder().AddSecretURL("db", u).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

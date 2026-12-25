@@ -69,25 +69,25 @@ func (a RunAttribution) Stamp(e RunEvent) RunEvent {
 
 // knownRunEvents is the closed set of event values the producer emits and
 // validates its own output against. Consumers tolerate anything outside it.
-var knownRunEvents = map[string]struct{}{
-	"run_started":  {},
-	"test_started": {},
-	"output":       {},
-	"passed":       {},
-	"failed":       {},
-	"errored":      {},
-	"cancelled":    {},
-	"skipped":      {},
-	"cleared":      {},
-	"artifact":     {},
-	"run_finished": {},
+var knownRunEvents = map[RunEventKind]struct{}{
+	RunEventKindRunStarted:  {},
+	RunEventKindTestStarted: {},
+	RunEventKindOutput:      {},
+	RunEventKindPassed:      {},
+	RunEventKindFailed:      {},
+	RunEventKindErrored:     {},
+	RunEventKindCancelled:   {},
+	RunEventKindSkipped:     {},
+	RunEventKindCleared:     {},
+	RunEventKindArtifact:    {},
+	RunEventKindRunFinished: {},
 }
 
-// IsKnownRunEvent reports whether event is one of the producer's closed enum
+// IsRunEvent reports whether event is one of the producer's closed enum
 // values. A consumer renders anything else as output rather than dropping it.
 //
 // DHF-REQ: keel/requirement-23
-func IsKnownRunEvent(event string) bool {
+func IsRunEvent(event RunEventKind) bool {
 	_, ok := knownRunEvents[event]
 	return ok
 }
@@ -109,7 +109,7 @@ func IsKnownRunEvent(event string) bool {
 // when it emitted one, else the synthetic non-zero code). logf may be nil.
 //
 // DHF-REQ: keel/requirement-23, keel/requirement-116
-func NormalizeRunEvents(r io.Reader, producerErr error, emit RunEventWriter, logf func(string), requestedIDs ...string) int {
+func NormalizeRunEvents(r io.Reader, producerErr error, emit RunEventSink, logf func(string), requestedIDs ...string) int {
 	sawTerminal := false
 	terminalExit := 0
 	faultRecipients := append([]string(nil), requestedIDs...)
@@ -124,23 +124,23 @@ func NormalizeRunEvents(r io.Reader, producerErr error, emit RunEventWriter, log
 		var event RunEvent
 		if err := json.Unmarshal([]byte(line), &event); err != nil || event.Event == "" {
 			// Non-JSON or event-less line: tolerate as output, do not abort.
-			emit(RunEvent{Event: "output", Message: line})
+			emit(RunEvent{Event: RunEventKindOutput, Message: line})
 			continue
 		}
-		if !IsKnownRunEvent(event.Event) {
+		if !IsRunEvent(event.Event) {
 			if logf != nil {
 				logf(fmt.Sprintf("unknown run event %q rendered as output", event.Event))
 			}
-			emit(RunEvent{Event: "output", Message: line})
+			emit(RunEvent{Event: RunEventKindOutput, Message: line})
 			continue
 		}
-		if event.Event == "run_finished" {
+		if event.Event == RunEventKindRunFinished {
 			sawTerminal = true
 			if event.ExitCode != nil {
 				terminalExit = *event.ExitCode
 			}
 		}
-		if event.Event == "run_started" {
+		if event.Event == RunEventKindRunStarted {
 			faultRecipients = appendRequestedRunIDs(faultRecipients, event.Requested)
 		}
 		emit(event)
@@ -157,24 +157,24 @@ func NormalizeRunEvents(r io.Reader, producerErr error, emit RunEventWriter, log
 	if producerErr != nil {
 		msg = "run producer failed: " + producerErr.Error()
 	}
-	EmitErroredForTestIDs(faultRecipients, msg, emit)
+	EmitRunError(faultRecipients, msg, emit)
 	code := 1
-	emit(RunEvent{Event: "run_finished", Message: msg, ExitCode: &code})
+	emit(RunEvent{Event: RunEventKindRunFinished, Message: msg, ExitCode: &code})
 	return code
 }
 
-func appendRequestedRunIDs(ids []string, requested []RunRequest) []string {
+func appendRequestedRunIDs(ids []string, requested []RequestedItem) []string {
 	for _, request := range requested {
 		ids = append(ids, request.ID)
 	}
 	return ids
 }
 
-// EmitErroredForTestIDs reports a run fault against every affected requested id.
+// EmitRunError reports a run fault against every affected requested id.
 // When no id is known, it preserves the historical run-scoped output event.
 //
 // DHF-REQ: keel/requirement-116
-func EmitErroredForTestIDs(testIDs []string, message string, emit RunEventWriter) {
+func EmitRunError(testIDs []string, message string, emit RunEventSink) {
 	seen := map[string]struct{}{}
 	for _, id := range testIDs {
 		if id == "" {
@@ -184,10 +184,10 @@ func EmitErroredForTestIDs(testIDs []string, message string, emit RunEventWriter
 			continue
 		}
 		seen[id] = struct{}{}
-		emit(RunEvent{Event: "errored", TestID: id, Message: message})
+		emit(RunEvent{Event: RunEventKindErrored, TestID: id, Message: message})
 	}
 	if len(seen) == 0 {
-		emit(RunEvent{Event: "errored", Message: message})
+		emit(RunEvent{Event: RunEventKindErrored, Message: message})
 	}
 }
 
@@ -228,31 +228,31 @@ func blockedSummary(blocked []BlockedPrereq) string {
 // when a prerequisite cannot be met. It returns the non-zero exit code.
 //
 // DHF-REQ: keel/requirement-23
-func EmitLaneBlocked(testIDs []string, blocked []BlockedPrereq, hint string, emit RunEventWriter) int {
+func EmitLaneBlocked(testIDs []string, blocked []BlockedPrereq, hint string, emit RunEventSink) int {
 	summary := blockedSummary(blocked)
 	message := "lane blocked: " + summary
 	if hint != "" {
 		message = message + "\n" + hint
 	}
 	for _, id := range testIDs {
-		emit(RunEvent{Event: "failed", TestID: id, Message: message})
+		emit(RunEvent{Event: RunEventKindFailed, TestID: id, Message: message})
 	}
 	code := 1
-	emit(RunEvent{Event: "run_finished", Message: "lane blocked: " + summary, ExitCode: &code})
+	emit(RunEvent{Event: RunEventKindRunFinished, Message: "lane blocked: " + summary, ExitCode: &code})
 	return code
 }
 
-// --- Engine glue ---
+// --- RunEngine glue ---
 
-// Engine is the consumer-neutral run engine. It holds only the WorkspaceProfile
+// RunEngine is the consumer-neutral run engine. It holds only the WorkspaceProfile
 // port, so it imports nothing consumer-specific; a consumer dev tool supplies
 // the profile.
-type Engine struct {
+type RunEngine struct {
 	profile WorkspaceProfile
 }
 
-// NewEngine builds an Engine over a WorkspaceProfile.
-func NewEngine(p WorkspaceProfile) *Engine { return &Engine{profile: p} }
+// NewRunEngine builds an RunEngine over a WorkspaceProfile.
+func NewRunEngine(p WorkspaceProfile) *RunEngine { return &RunEngine{profile: p} }
 
 // Prepare drives the profile's lane preparation ahead of a run. When a
 // prerequisite cannot be met it emits the structured lane-blocked result (using
@@ -260,7 +260,7 @@ func NewEngine(p WorkspaceProfile) *Engine { return &Engine{profile: p} }
 // ready=true and the run may proceed.
 //
 // DHF-REQ: keel/requirement-23
-func (e *Engine) Prepare(ctx context.Context, laneID string, testIDs []string, emit RunEventWriter) (ready bool) {
+func (e *RunEngine) Prepare(ctx context.Context, laneID string, testIDs []string, emit RunEventSink) (ready bool) {
 	readiness := e.profile.PrepareLane(ctx, laneID)
 	if readiness.Ready() {
 		return true

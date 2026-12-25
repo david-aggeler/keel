@@ -18,13 +18,6 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 )
 
-type processLogger interface {
-	Debug(msg string, args ...any)
-	Error(msg string, args ...any)
-	Info(msg string, args ...any)
-	InfoContext(ctx context.Context, msg string, args ...any)
-}
-
 // Event is one decoded JSONL line from the codex event stream.
 type Event struct {
 	// Type is the "type" field of the JSONL event line ("" if absent).
@@ -45,14 +38,13 @@ type Result struct {
 	// ThreadID is the codex thread id from the thread.started event, when
 	// present. It is the join key to codex's rollout transcript.
 	ThreadID string
-	// Final is the last line read regardless of JSON validity; on a truncated
+	// LastEvent is the last line read regardless of JSON validity; on a truncated
 	// or killed run it may not be codex's terminal `result` event.
-	Final *Event
-	// ExitCode is the process exit code.
-	ExitCode int
-	// Raw is the verbatim stdout (each line + "\n"). Blank lines are preserved
+	LastEvent *Event
+
+	// RawStdout is the verbatim stdout (each line + "\n"). Blank lines are preserved
 	// here but excluded from Events.
-	Raw []byte
+	RawStdout []byte
 	// Limit is the last usage-limit state codex reported on this run's event
 	// stream, last-wins because the value is a running measurement rather than
 	// an accumulation. Its zero value means codex reported none, which
@@ -82,13 +74,13 @@ type Request struct {
 	// ExtraArgs are caller passthrough flags (sandbox/approvals), placed
 	// before the prompt positional arg.
 	ExtraArgs []string
-	// MaxOutputBytes bounds output retained by this adapter: decoded events,
-	// every raw copy (Result.Raw and Event.Raw), and stderr share one budget.
-	// A non-positive value uses [procexec.DefaultMaxOutputBytes]. Overflow kills
+	// OutputBudgetBytes bounds output retained by this adapter: decoded events,
+	// every raw copy (Result.RawStdout and Event.Raw), and stderr share one budget.
+	// A non-positive value uses [procexec.DefaultCaptureBytes]. Overflow kills
 	// the child and returns ErrOutputLimitExceeded with no Result.
 	//
 	// DHF-REQ: keel/requirement-81
-	MaxOutputBytes int
+	OutputBudgetBytes int
 	// Env is the complete child environment when non-nil. Nil gives only
 	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
@@ -101,7 +93,7 @@ type Request struct {
 	// than emitting outside the caller's formatter, file sinks, and redaction.
 	//
 	// DHF-REQ: keel/requirement-122
-	Logger processLogger
+	Logger procexec.Logger
 }
 
 // Run executes one `codex exec --json` call, streaming events as they arrive.
@@ -153,8 +145,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	}
 	defer devNull.Close()
 
-	budget := retention.New(req.MaxOutputBytes)
-	stderr := procexec.NewCapture(req.MaxOutputBytes)
+	budget := retention.New(req.OutputBudgetBytes)
+	stderr := procexec.NewCapture(req.OutputBudgetBytes)
 	res := &Result{}
 	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger, budget: budget}
 
@@ -168,7 +160,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		return text
 	}
 
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
@@ -193,13 +185,13 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	}
 
 	processResult, waitErr := proc.Wait()
-	res.ExitCode = processResult.ExitCode
+
 	res.Process = processResult
 	defer func() {
 		runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), processResult)
 	}()
 	if n := len(res.Events); n > 0 {
-		res.Final = &res.Events[n-1]
+		res.LastEvent = &res.Events[n-1]
 	}
 	scanErr := stdout.Err()
 
@@ -232,7 +224,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// inspectable; with no events there is nothing to hand back.
 	//
 	// DHF-REQ: keel/requirement-134
-	if outcome := procexec.DecideCLIOutcome(res.ExitCode, terminalEventFailed(res.Final), 0); outcome.Failed {
+	if outcome := procexec.DecideCLIOutcome(res.Process.ExitCode, terminalEventFailed(res.LastEvent), 0); outcome.Failed {
 		err := attributeQuota(fmt.Errorf("keel/exec/codex: %s %s — stderr: %s",
 			bin, outcome.Reason, strings.TrimSpace(stderr.String())), res.Limit)
 		if len(res.Events) == 0 {
@@ -266,7 +258,7 @@ func attributeQuota(err error, limit procexec.LimitState) error {
 	if err == nil || !limit.Reached() {
 		return err
 	}
-	return fmt.Errorf("%w — %w", err, procexec.ErrQuotaExhausted)
+	return fmt.Errorf("%w — %w", err, procexec.ErrLimitReached)
 }
 
 // codexRateLimitWindow is one window of codex's rate_limits object. Every field
@@ -327,7 +319,7 @@ func decodeLimitState(line []byte) (procexec.LimitState, bool) {
 	}
 
 	state := procexec.LimitState{Reported: true}
-	state.ReachedReported = limits.ReachedType != nil && *limits.ReachedType != ""
+	state.ReportedReached = limits.ReachedType != nil && *limits.ReachedType != ""
 	// primary is codex's headline window; secondary stands in when codex
 	// reports only the narrower one.
 	window := limits.Primary
@@ -381,7 +373,7 @@ type eventStreamWriter struct {
 	redact  func(string) string
 	res     *Result
 	onEvent func(Event)
-	logger  processLogger
+	logger  procexec.Logger
 	lines   retention.Lines
 	budget  *retention.Budget
 	err     error
@@ -409,11 +401,11 @@ func (w *eventStreamWriter) Err() error {
 // DHF-REQ: keel/requirement-204
 func (w *eventStreamWriter) consumeLine(line []byte) error {
 	var err error
-	w.res.Raw, err = retention.Append(w.budget, w.res.Raw, line...)
+	w.res.RawStdout, err = retention.Append(w.budget, w.res.RawStdout, line...)
 	if err != nil {
 		return err
 	}
-	w.res.Raw, err = retention.Append(w.budget, w.res.Raw, '\n')
+	w.res.RawStdout, err = retention.Append(w.budget, w.res.RawStdout, '\n')
 	if err != nil {
 		return err
 	}
@@ -588,7 +580,7 @@ func decodeThreadID(line []byte) string {
 
 // Version returns codex's reported version by running `<bin> --version`. An
 // empty bin resolves "codex" on PATH. Output is trimmed; a spawn failure or
-// non-zero exit returns the error. openbrain-client logs this at startup so the
+// non-zero exit returns the error. keel-client logs this at startup so the
 // codex build driving a tail is recorded — no feedback loop without logs.
 func Version(ctx context.Context, bin string) (string, error) {
 	if bin == "" {
@@ -601,7 +593,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	const versionLimit = 64 * 1024
 	budget := retention.New(versionLimit)
 	out, stderr := procexec.NewCapture(versionLimit), procexec.NewCapture(versionLimit)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
 		Env:     versionEnv(),

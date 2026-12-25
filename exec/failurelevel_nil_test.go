@@ -33,17 +33,17 @@ func TestTypedNilFailureLevelReportsFailedExitAtError(t *testing.T) {
 func TestTypedNilFailureLevelReportsStartFailureAtError(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:       logger,
 		Program:      "/nonexistent",
 		FailureLevel: typedNilFailureLevel,
 	})
 	if err == nil {
-		t.Fatalf("ProcessStart(/nonexistent) error = nil, process = %#v", proc)
+		t.Fatalf("Start(/nonexistent) error = nil, process = %#v", proc)
 	}
 	records := parseJSONLogRecords(t, logBuf.String())
 	starts := recordsWithEvent(records, "process_start")

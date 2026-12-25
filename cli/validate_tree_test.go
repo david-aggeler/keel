@@ -204,8 +204,8 @@ func TestValidateTreeRejectsNilChildBeforeUseStringVerbResolution(t *testing.T) 
 		Config: Config{Program: "tool"},
 		Subcommands: []*CommandSpec{
 			{
-				Name: "admin",
-				Use:  "admin missing",
+				Name:        "admin",
+				UsageSuffix: "admin missing",
 				Subcommands: []*CommandSpec{
 					{Name: "status", Handler: noopHandler},
 					nil,
@@ -233,9 +233,9 @@ func TestValidateTreeRejectsUseStringEnumeratedVerbWithoutChildNode(t *testing.T
 		Config: Config{Program: "tool"},
 		Subcommands: []*CommandSpec{
 			{
-				Name:  "admin",
-				Use:   "admin missing",
-				Short: "Administrative commands.",
+				Name:        "admin",
+				UsageSuffix: "admin missing",
+				Short:       "Administrative commands.",
 				Subcommands: []*CommandSpec{
 					{Name: "status", Handler: noopHandler},
 					{Name: "repair", Handler: noopHandler},
@@ -247,7 +247,7 @@ func TestValidateTreeRejectsUseStringEnumeratedVerbWithoutChildNode(t *testing.T
 
 	err := root.ValidateTree()
 	if err == nil {
-		t.Fatal("ValidateTree accepted a Use string that enumerates a non-node verb")
+		t.Fatal("ValidateTree accepted a UsageSuffix string that enumerates a non-node verb")
 	}
 	if !strings.Contains(err.Error(), "admin") || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("enumerated verb error = %q, want offending path and verb", err.Error())
@@ -260,7 +260,7 @@ func TestValidateTreeRejectsCommandThatShadowsHelpOnlyTopic(t *testing.T) {
 		Name:   "tool",
 		Config: Config{Program: "tool"},
 		Subcommands: []*CommandSpec{
-			{Name: "mode", Use: "mode", Short: "Shadow the help-only topic.", Handler: noopHandler},
+			{Name: "mode", UsageSuffix: "mode", Short: "Shadow the help-only topic.", Handler: noopHandler},
 		},
 	}
 
@@ -280,9 +280,9 @@ func TestValidateTreeAllowsResolvedAlternatesAndPlaceholderUseText(t *testing.T)
 		Config: Config{Program: "tool"},
 		Subcommands: []*CommandSpec{
 			{
-				Name:  "workflow",
-				Use:   "workflow inspect|replay",
-				Short: "Workflow commands.",
+				Name:        "workflow",
+				UsageSuffix: "workflow inspect|replay",
+				Short:       "Workflow commands.",
 				Subcommands: []*CommandSpec{
 					{Name: "inspect", Handler: noopHandler},
 					{Name: "replay", Handler: noopHandler},
@@ -291,8 +291,8 @@ func TestValidateTreeAllowsResolvedAlternatesAndPlaceholderUseText(t *testing.T)
 			{
 				Name: "worktree",
 				Subcommands: []*CommandSpec{
-					{Name: "status", Use: "worktree status <name> | worktree status --glob <pattern>", Handler: noopHandler},
-					{Name: "resume", Use: "worktree resume <name>", Handler: noopHandler},
+					{Name: "status", UsageSuffix: "worktree status <name> | worktree status --glob <pattern>", Handler: noopHandler},
+					{Name: "resume", UsageSuffix: "worktree resume <name>", Handler: noopHandler},
 				},
 			},
 		},

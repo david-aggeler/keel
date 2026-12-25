@@ -6,6 +6,7 @@ package log
 import (
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/term"
 	"io"
 	"log/slog"
 	"os"
@@ -48,9 +49,9 @@ func TestLoggerContextMethodsWithGroupAndCaptureAllJSON(t *testing.T) {
 	grouped.WarnContext(ctx, "warn message")
 	grouped.ErrorContext(ctx, "error message")
 
-	records := rc.AllJSON()
+	records := rc.Records()
 	if len(records) != 4 {
-		t.Fatalf("AllJSON returned %d records, want 4: %#v", len(records), records)
+		t.Fatalf("Records returned %d records, want 4: %#v", len(records), records)
 	}
 	levels := []string{"DEBUG", "INFO", "WARN", "ERROR"}
 	for i, level := range levels {
@@ -64,8 +65,8 @@ func TestLoggerContextMethodsWithGroupAndCaptureAllJSON(t *testing.T) {
 	}
 
 	rc.Reset()
-	if got := rc.AllJSON(); len(got) != 0 {
-		t.Fatalf("AllJSON after Reset = %#v, want empty", got)
+	if got := rc.Records(); len(got) != 0 {
+		t.Fatalf("Records after Reset = %#v, want empty", got)
 	}
 }
 
@@ -185,18 +186,18 @@ func TestConsoleLevelsAndColor(t *testing.T) {
 	// Non-file writer: never colored under auto. Force is the explicit policy
 	// and beats NO_COLOR; disable beats force.
 	rc := &recordCapture{}
-	if consoleColor(rc, false, false) {
+	if consoleColor(rc, term.ColorAuto) {
 		t.Error("non-file writer should not enable color")
 	}
-	if consoleColor(rc, true, true) {
+	if consoleColor(rc, term.ColorNever) {
 		t.Error("disable must beat force")
 	}
 	t.Setenv("NO_COLOR", "1")
-	if !consoleColor(rc, true, false) {
+	if !consoleColor(rc, term.ColorAlways) {
 		t.Error("force must beat NO_COLOR")
 	}
 	t.Setenv("NO_COLOR", "")
-	if !consoleColor(rc, true, false) {
+	if !consoleColor(rc, term.ColorAlways) {
 		t.Error("force should enable color for non-file writers")
 	}
 }
@@ -208,14 +209,14 @@ func TestHeaderSectionFieldsNilLogger(t *testing.T) {
 	logger.Section("sec")
 	logger.Field("label", 1)
 	logger.Fields([]FieldRow{{Label: "a", Value: 1}, {Label: "longer", Value: 2}})
-	logger.Emit("event")
-	logger.LogBuildIdentity("v1", "c")
+	logger.Metric("event")
+	logger.BuildIdentity("v1", "c")
 }
 
 // DHF-TEST: keel/requirement-11, keel/requirement-29
 func TestLoggerLifecycleHelpersCoverNilAndFileBranches(t *testing.T) {
 	var logger *Logger
-	if logger.TextLogPath() != "" || logger.JSONLLogPath() != "" || logger.RunLogPath() != "" || logger.RunLogLine() != 0 {
+	if logger.TextLogPath() != "" || logger.RunLogPath() != "" || logger.RunLogPath() != "" || logger.RunLogLine() != 0 {
 		t.Fatal("nil logger accessors should return zero values")
 	}
 
@@ -252,7 +253,7 @@ func TestLoggerLifecycleHelpersCoverNilAndFileBranches(t *testing.T) {
 	defer f.Close()
 	t.Setenv("NO_COLOR", "")
 	t.Setenv("TERM", "xterm-256color")
-	if consoleColor(f, false, false) {
+	if consoleColor(f, term.ColorAuto) {
 		t.Fatal("regular file should not enable color without force")
 	}
 	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
@@ -260,7 +261,7 @@ func TestLoggerLifecycleHelpersCoverNilAndFileBranches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer devNull.Close()
-	if consoleColor(devNull, false, false) {
+	if consoleColor(devNull, term.ColorAuto) {
 		t.Fatal("/dev/null is a character device, not a terminal; it must not enable color")
 	}
 }

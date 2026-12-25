@@ -54,7 +54,7 @@ func TestGitFailuresPropagateAsTypedErrors(t *testing.T) {
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: stubGit(t), Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=")...)})
 	ctx := context.Background()
 
-	if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeGit) {
 		t.Errorf("up = %v, want CodeGit", err)
 	}
 	if _, err := m.Down(ctx, "unit-1", worktree.DownOptions{}); !isCode(err, worktree.CodeGit) {
@@ -66,12 +66,12 @@ func TestGitFailuresPropagateAsTypedErrors(t *testing.T) {
 	if _, err := m.Compare(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("compare = %v, want CodeGit", err)
 	}
-	if _, err := m.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := m.ResetToBase(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("reset = %v, want CodeGit", err)
 	}
 
 	missing := newManager(t, worktree.Config{RepoRoot: root, Base: "main", GitBin: filepath.Join(t.TempDir(), "absent-git")})
-	if _, err := missing.Up(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := missing.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeGit) {
 		t.Errorf("up with a git binary that cannot start = %v, want CodeGit", err)
 	}
 }
@@ -176,7 +176,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree", "rev-parse", "rev-list"),
 		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=not-a-count")...),
 	})
-	if _, err := unreadableCounts.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := unreadableCounts.ResetToBase(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("reset with unreadable counts = %v, want CodeGit", err)
 	}
 
@@ -184,7 +184,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree", "rev-parse", "rev-list"),
 		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree rev-parse rev-list", "KEEL_STUB_LIST="+list, "KEEL_STUB_REV_OUT=0")...),
 	})
-	if _, err := resetFails.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
+	if _, err := resetFails.ResetToBase(ctx, "unit-1"); !isCode(err, worktree.CodeGit) {
 		t.Errorf("reset whose git reset fails = %v, want CodeGit", err)
 	}
 
@@ -192,7 +192,7 @@ func TestResetFreshSurfacesGitFailures(t *testing.T) {
 		RepoRoot: root, Base: "main", GitBin: stubGit(t, "worktree"),
 		Env: procexec.NewEnv().SetEntries(stubEnv("KEEL_STUB_OK=worktree", "KEEL_STUB_LIST=worktree "+path+"\nbranch refs/heads/other\n\n")...),
 	})
-	if _, err := branchMismatch.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
+	if _, err := branchMismatch.ResetToBase(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
 		t.Errorf("reset of a checkout on another branch = %v, want CodeConflict", err)
 	}
 }
@@ -205,7 +205,7 @@ func TestDetachedCheckoutReportsOrphanCommits(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}

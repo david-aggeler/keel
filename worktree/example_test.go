@@ -35,7 +35,7 @@ func Example_abandonedBranch() {
 	}
 	ctx := context.Background()
 
-	wt, err := m.Up(ctx, "spike-1")
+	wt, err := m.Up(ctx, "spike-1", worktree.UpOptions{})
 	if err != nil {
 		panic(err)
 	}

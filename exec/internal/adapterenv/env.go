@@ -13,7 +13,7 @@ import (
 func New(configuration string, proxies bool) *procexec.Env {
 	env := procexec.NewEnv().Inherit(configuration)
 	if proxies {
-		return env.InheritFor()
+		return env.InheritProfiles()
 	}
 	for _, name := range strings.Fields(envprofile.Base) {
 		if !strings.HasSuffix(strings.ToLower(name), "_proxy") {

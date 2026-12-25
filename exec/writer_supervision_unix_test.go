@@ -47,7 +47,7 @@ func TestOutputFailureEscalatesGracefulCancel(t *testing.T) {
 				wantError, wantReason = procexec.ErrOutputLimitExceeded, "output_limit"
 			}
 			start := time.Now()
-			p, err := procexec.ProcessStart(ctx, req)
+			p, err := procexec.Start(ctx, req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestOutputFailureKillsSIGPIPEIgnoringProcessGroup(t *testing.T) {
 				wantError = procexec.ErrOutputLimitExceeded
 			}
 			start := time.Now()
-			p, err := procexec.ProcessStart(ctx, req)
+			p, err := procexec.Start(ctx, req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -128,7 +128,7 @@ func TestOutputFailureFallsBackToProcessKillWithoutCancel(t *testing.T) {
 	sentinel := errors.New("writer failure without Cancel")
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	p, err := procexec.ProcessStart(ctx, procexec.Request{
+	p, err := procexec.Start(ctx, procexec.Request{
 		Program: "sh", Args: []string{"-c", "printf fail; exec sleep 10"},
 		Stdout:    outputWriterFunc(func([]byte) (int, error) { return 0, sentinel }),
 		Configure: func(cmd *exec.Cmd) { cmd.Cancel = nil },

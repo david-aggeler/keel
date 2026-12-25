@@ -16,7 +16,7 @@ func TestDesiredStateDocumentUsesDesiredStateVocabulary(t *testing.T) {
 		GeneratedAt: time.Unix(4, 0).UTC(),
 		Groups: []DesiredStateGroup{{
 			Label: "Test Preconditions",
-			Rows: []DesiredState{{
+			Rows: []DesiredStateRow{{
 				Resource: "db",
 				Kind:     "service",
 				Desired:  "up",

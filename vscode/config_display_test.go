@@ -27,9 +27,9 @@ func TestConfigUpgradeMigratesV3ToCurrentEnablingEveryClass(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	res, err := UpgradeTestBridgeConfig(root)
+	res, err := upgradeTestBridgeConfig(root)
 	if err != nil {
-		t.Fatalf("UpgradeTestBridgeConfig: %v", err)
+		t.Fatalf("upgradeTestBridgeConfig: %v", err)
 	}
 	if !res.Changed || res.FromVersion != 3 || res.ToVersion != CurrentConfigVersion {
 		t.Fatalf("upgrade result = %+v, want a change from 3 to %d", res, CurrentConfigVersion)
@@ -82,14 +82,14 @@ func TestConfigUpgradeIsIdempotentAtCurrent(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"version":3,"command":"bin/custom","args":[],"displayName":"Custom"}`+"\n"), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	if _, err := UpgradeTestBridgeConfig(root); err != nil {
+	if _, err := upgradeTestBridgeConfig(root); err != nil {
 		t.Fatalf("first upgrade: %v", err)
 	}
 	first, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	res, err := UpgradeTestBridgeConfig(root)
+	res, err := upgradeTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("second upgrade: %v", err)
 	}
@@ -163,7 +163,7 @@ func TestDisplayConfigDefaultsEveryAbsentClassToEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadTestBridgeConfig: %v", err)
 	}
-	want := DisplayConfig{Description: true, LastRun: true, DesiredState: true, Findings: false}
+	want := DisplayConfig{Description: true, LastRun: true, DesiredStateRow: true, Findings: false}
 	if cfg.Display == nil || *cfg.Display != want {
 		t.Fatalf("display = %+v, want %+v", cfg.Display, want)
 	}
@@ -200,10 +200,10 @@ func TestDisplayConfigRoundTripsThroughJSON(t *testing.T) {
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(decoded) != len(DisplayClassOrder)+1 {
-		t.Fatalf("display config has %d keys, want one per class plus the ordinal toggle (%d)", len(decoded), len(DisplayClassOrder)+1)
+	if len(decoded) != len(DisplayClassOrder())+1 {
+		t.Fatalf("display config has %d keys, want one per class plus the ordinal toggle (%d)", len(decoded), len(DisplayClassOrder())+1)
 	}
-	for _, class := range DisplayClassOrder {
+	for _, class := range DisplayClassOrder() {
 		if !decoded[string(class)] {
 			t.Fatalf("display config carries no enabled key %q; got %v", class, decoded)
 		}
@@ -240,7 +240,7 @@ func TestDisplayConfigCarriesTheOrdinalToggleOffByDefault(t *testing.T) {
 		t.Fatalf("display = %+v, want the ordinal toggle enabled", cfg.Display)
 	}
 	// Enabling one toggle must not disable the classes the workspace never named.
-	for _, class := range DisplayClassOrder {
+	for _, class := range DisplayClassOrder() {
 		if !cfg.DisplayOrDefault().Enabled(class) {
 			t.Fatalf("class %q lost its default while the ordinal toggle was set", class)
 		}

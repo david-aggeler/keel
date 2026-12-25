@@ -119,7 +119,7 @@ func TestAdapterProgressSecrets(t *testing.T) {
 			result, e := Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
 			err = e
 			if result != nil {
-				exit = result.ExitCode
+				exit = result.Process.ExitCode
 			} else {
 				exit = -1
 			}
@@ -127,13 +127,13 @@ func TestAdapterProgressSecrets(t *testing.T) {
 			result, e := codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
 			err = e
 			if result != nil {
-				exit = result.ExitCode
+				exit = result.Process.ExitCode
 			} else {
 				exit = -1
 			}
 		}
-		facts, ok := procexec.FactsOf(err)
-		if err == nil || !ok || facts["exit_code"] != 3 || (exit != -1 && exit != 3) {
+		facts, ok := procexec.ResultOf(err)
+		if err == nil || !ok || facts.Facts()["exit_code"] != 3 || (exit != -1 && exit != 3) {
 			t.Fatalf("%s outcome: exit=%d err=%v", adapter, exit, err)
 		}
 		if !strings.Contains(err.Error(), "[REDACTED:DB_PW]") {

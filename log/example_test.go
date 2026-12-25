@@ -61,7 +61,7 @@ func declaresFunc(file *ast.File, name string) bool {
 // DHF-TEST: keel/user_need-1 (keel/ac-48)
 func ExampleNew() {
 	var buf bytes.Buffer
-	logger, err := logging.New(logging.Config{Service: "demo", Console: logging.ConsoleJSON, Writer: &buf})
+	logger, err := logging.New(logging.Config{Service: "demo", Console: logging.ConsoleJSON, ConsoleWriter: &buf})
 	if err != nil {
 		fmt.Println(err)
 		return

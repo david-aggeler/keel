@@ -10,11 +10,11 @@ import (
 	"time"
 )
 
-// LevelPolicy configures retention for one slog level bucket. Both Cap and
+// LevelPolicy configures retention for one slog level bucket. Both MaxEntries and
 // MaxAge must be positive for that level to be retained.
 type LevelPolicy struct {
-	// Cap is the maximum number of entries retained for this level.
-	Cap int
+	// MaxEntries is the maximum number of entries retained for this level.
+	MaxEntries int
 	// MaxAge is the maximum age retained for this level.
 	MaxAge time.Duration
 }
@@ -86,7 +86,7 @@ func activePolicies(policy Policy) map[slog.Level]LevelPolicy {
 		slog.LevelWarn:  policy.Warn,
 		slog.LevelError: policy.Error,
 	} {
-		if p.Cap > 0 && p.MaxAge > 0 {
+		if p.MaxEntries > 0 && p.MaxAge > 0 {
 			out[level] = p
 		}
 	}
@@ -126,8 +126,8 @@ func (h *Handler) Handle(_ context.Context, record slog.Record) error {
 	defer h.state.mu.Unlock()
 	h.state.nextSeq++
 	entries := append(h.state.buffers[level], retainedEntry{entry: entry, seq: h.state.nextSeq})
-	if len(entries) > policy.Cap {
-		entries = append([]retainedEntry(nil), entries[len(entries)-policy.Cap:]...)
+	if len(entries) > policy.MaxEntries {
+		entries = append([]retainedEntry(nil), entries[len(entries)-policy.MaxEntries:]...)
 	}
 	h.state.buffers[level] = entries
 	return nil

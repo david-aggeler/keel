@@ -397,10 +397,10 @@ func TestPlaywrightFinalReportSkipsDuplicateLivePassedEvents(t *testing.T) {
 	}
 	observer.final[live.TestID] = true
 
-	observer.FinalEventTrackingWriter(func(event RunEvent) {
+	observer.WrapSink(func(event RunEvent) {
 		events = append(events, event)
 	})(live)
-	observer.FinalEventTrackingWriter(func(event RunEvent) {
+	observer.WrapSink(func(event RunEvent) {
 		events = append(events, event)
 	})(RunEvent{
 		Event:      "passed",
@@ -422,7 +422,7 @@ func TestPlaywrightProgressObserverSkipsStartedItemsMissingFinalReportEvents(t *
 	startedID := "playwright::test::e2e-mock::web/tests/e2e/login.spec.ts::logs-in"
 	observer.started[startedID] = true
 
-	observer.FinalEventTrackingWriter(func(event RunEvent) {
+	observer.WrapSink(func(event RunEvent) {
 		events = append(events, event)
 	})(RunEvent{
 		Event:  "passed",

@@ -127,16 +127,16 @@ func assertStringFlagTarget(t *testing.T, spec *cli.CommandSpec, name string, en
 	t.Helper()
 	flag, ok := flagByName(spec, name)
 	if !ok {
-		t.Fatalf("%s missing --%s", spec.Use, name)
+		t.Fatalf("%s missing --%s", spec.UsageSuffix, name)
 	}
 	if flag.StringTarget == nil {
-		t.Fatalf("%s --%s StringTarget is nil", spec.Use, name)
+		t.Fatalf("%s --%s StringTarget is nil", spec.UsageSuffix, name)
 	}
 	if !stringSlicesEqual(flag.Enum, enum) {
-		t.Fatalf("%s --%s enum = %#v, want %#v", spec.Use, name, flag.Enum, enum)
+		t.Fatalf("%s --%s enum = %#v, want %#v", spec.UsageSuffix, name, flag.Enum, enum)
 	}
 	if flag.Required != required {
-		t.Fatalf("%s --%s required = %t, want %t", spec.Use, name, flag.Required, required)
+		t.Fatalf("%s --%s required = %t, want %t", spec.UsageSuffix, name, flag.Required, required)
 	}
 }
 
@@ -144,16 +144,16 @@ func assertStringSliceFlagTarget(t *testing.T, spec *cli.CommandSpec, name strin
 	t.Helper()
 	flag, ok := flagByName(spec, name)
 	if !ok {
-		t.Fatalf("%s missing --%s", spec.Use, name)
+		t.Fatalf("%s missing --%s", spec.UsageSuffix, name)
 	}
 	if flag.StringSliceTarget == nil {
-		t.Fatalf("%s --%s StringSliceTarget is nil", spec.Use, name)
+		t.Fatalf("%s --%s StringSliceTarget is nil", spec.UsageSuffix, name)
 	}
 	if flag.Repeatable != repeatable {
-		t.Fatalf("%s --%s repeatable = %t, want %t", spec.Use, name, flag.Repeatable, repeatable)
+		t.Fatalf("%s --%s repeatable = %t, want %t", spec.UsageSuffix, name, flag.Repeatable, repeatable)
 	}
 	if flag.Required != required {
-		t.Fatalf("%s --%s required = %t, want %t", spec.Use, name, flag.Required, required)
+		t.Fatalf("%s --%s required = %t, want %t", spec.UsageSuffix, name, flag.Required, required)
 	}
 }
 
@@ -161,10 +161,10 @@ func assertBoolFlagTarget(t *testing.T, spec *cli.CommandSpec, name string) {
 	t.Helper()
 	flag, ok := flagByName(spec, name)
 	if !ok {
-		t.Fatalf("%s missing --%s", spec.Use, name)
+		t.Fatalf("%s missing --%s", spec.UsageSuffix, name)
 	}
 	if flag.BoolTarget == nil {
-		t.Fatalf("%s --%s BoolTarget is nil", spec.Use, name)
+		t.Fatalf("%s --%s BoolTarget is nil", spec.UsageSuffix, name)
 	}
 }
 

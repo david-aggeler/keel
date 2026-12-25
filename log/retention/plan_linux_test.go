@@ -90,7 +90,7 @@ func TestPlanReleasesWriterProbeBeforeEncoding(t *testing.T) {
 		}
 	}}
 	r := Plan(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{codec}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("a", dir)})
-	if r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+	if r.Sets[0].Failed != 0 || len(r.Sets[0].CompressedFiles) != 1 {
 		t.Fatalf("probe release report: %+v", r)
 	}
 }

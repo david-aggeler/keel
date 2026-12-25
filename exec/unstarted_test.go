@@ -22,7 +22,7 @@ func TestWaitProcessNotStarted(t *testing.T) {
 				if result != want || err == nil || err.Error() != "keel/exec: process not started" {
 					t.Errorf("Wait() = %+v, %v; want %+v and process not started", result, err, want)
 				}
-				if facts, ok := procexec.FactsOf(err); ok || facts != nil {
+				if facts, ok := procexec.ResultOf(err); ok || facts != (procexec.Result{}) {
 					t.Errorf("error before start carries a run: %v, %v", facts, ok)
 				}
 			}()

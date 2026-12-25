@@ -74,7 +74,7 @@ func bindRunState(ctx context.Context, state runState) context.Context {
 	return testbridge.WithRuntime(ctx, testbridge.Runtime{
 		Root:     state.root,
 		Protocol: state.protocol,
-		Log:      state.logger,
+		Logger:   state.logger,
 		RunID:    newVSCodeRunID,
 	})
 }
@@ -89,30 +89,30 @@ func commandTree() *cli.CommandSpec {
 	tree := &cli.CommandSpec{
 		Name: "keel-dev",
 		Config: cli.Config{
-			Program:      "keel-dev",
-			Version:      versionString(),
-			RootSummary:  "keel-dev is keel's development CLI.",
-			Usage:        "keel-dev [--mode human|ai|json] [--no-header] [-v|--verbose] <command> [args]",
-			HelpUsage:    "keel-dev help [command]",
-			CommandUsage: "keel-dev <command> --help",
+			Program:          "keel-dev",
+			Version:          versionString(),
+			RootSummary:      "keel-dev is keel's development CLI.",
+			ErrorUsage:       "keel-dev [--mode human|ai|json] [--no-header] [-v|--verbose] <command> [args]",
+			HelpUsage:        "keel-dev help [command]",
+			CommandHelpUsage: "keel-dev <command> --help",
 			// keel/cli owns and renders the shared global flags and the --mode
 			// output-mode description (keel/requirement-101); keel-dev declares no
 			// additional globals, so GlobalFlags/ModeHelp are left empty.
 			Trailing: "Run keel-dev help <command> for command details.",
 		},
 		Subcommands: []*cli.CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the verification gate: gofmt, build, vet, lint, test.", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: handleCI},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the verification gate: gofmt, build, vet, lint, test.", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: handleCI},
 			gateCommandSpec(),
 			testCommandSpec(),
-			{Name: "release", Use: "release vX.Y.Z", Short: "Cut a release after a clean preflight.", Positionals: []cli.PositionalSpec{{Name: "version", Min: 1, Max: 1}}, Handler: handleRelease},
-			{Name: "verify", Use: "verify vX.Y.Z", Short: "Re-verify anonymous module fetch for an existing tag.", Positionals: []cli.PositionalSpec{{Name: "version", Min: 1, Max: 1}}, Handler: handleVerify},
+			{Name: "release", UsageSuffix: "release vX.Y.Z", Short: "Cut a release after a clean preflight.", Positionals: []cli.PositionalSpec{{Name: "version", Min: 1, Max: 1}}, Handler: handleRelease},
+			{Name: "verify", UsageSuffix: "verify vX.Y.Z", Short: "Re-verify anonymous module fetch for an existing tag.", Positionals: []cli.PositionalSpec{{Name: "version", Min: 1, Max: 1}}, Handler: handleVerify},
 			declarePayload(testBridgeCommandSpec()),
 			vsixCommandSpec(),
 			testdataCommandSpec(),
 			declarePayload(worktreeCommandSpec()),
 		},
 	}
-	tree.InheritConfig()
+
 	return tree
 }
 
@@ -137,7 +137,7 @@ func gateCommandSpec() *cli.CommandSpec {
 	for _, name := range names {
 		stages = append(stages, &cli.CommandSpec{
 			Name:        name,
-			Use:         "gate " + name,
+			UsageSuffix: "gate " + name,
 			Short:       "Run the " + name + " gate stage on its own.",
 			Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}},
 			Handler:     handleGateStage(name),

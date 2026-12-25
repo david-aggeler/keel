@@ -88,7 +88,7 @@ func TestApplyCompressionChangedSource(t *testing.T) {
 			}}
 			policy := Policy{CompressAfter: time.Hour, MaxBytes: 1, Codecs: []Codec{codec}, Now: func() time.Time { return testNow }}
 			r := Apply(context.Background(), policy, []FileSet{set})
-			if !exists(t, dir, "a.log") || exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 0 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "a.log") {
+			if !exists(t, dir, "a.log") || exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 1 || len(r.Sets[0].CompressedFiles) != 0 || !strings.Contains(strings.Join(r.Sets[0].Errors, "\n"), "a.log") {
 				t.Fatalf("changed source: %+v", r)
 			}
 			if got := string(readFile(t, dir, "a.log")); got != "original appended" {
@@ -99,7 +99,7 @@ func TestApplyCompressionChangedSource(t *testing.T) {
 			policy.Codecs = []Codec{Gzip()}
 			policy.MaxBytes = 0
 			r = Apply(context.Background(), policy, []FileSet{set})
-			if exists(t, dir, "a.log") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+			if exists(t, dir, "a.log") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Failed != 0 || len(r.Sets[0].CompressedFiles) != 1 {
 				t.Fatalf("retry: %+v", r)
 			}
 			zr, err := gzip.NewReader(bytes.NewReader(readFile(t, dir, "a.log.gz")))
@@ -139,7 +139,7 @@ func TestApplyCompressionSourceDisappearsBeforeUnlinkCheck(t *testing.T) {
 		return testNow.Add(-48 * time.Hour), name == "a.log"
 	}}
 	r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-	if exists(t, dir, "a.log") || !exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || r.Sets[0].Compressed != 1 || r.Sets[0].Failed != 0 {
+	if exists(t, dir, "a.log") || !exists(t, dir, "a.log.gz") || exists(t, dir, "a.log.gz.tmp") || len(r.Sets[0].CompressedFiles) != 1 || r.Sets[0].Failed != 0 {
 		t.Fatalf("source disappeared before unlink check: %+v", r)
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(readFile(t, dir, "a.log.gz")))
@@ -189,17 +189,17 @@ func TestApplyCompression(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !archiveInfo.ModTime().Truncate(time.Second).Equal(oldTime) || exists(t, dir, "a.log") || first.Sets[0].Compressed != 1 {
+		if !archiveInfo.ModTime().Truncate(time.Second).Equal(oldTime) || exists(t, dir, "a.log") || len(first.Sets[0].CompressedFiles) != 1 {
 			t.Fatalf("first pass: archive mtime=%s want=%s report=%+v", archiveInfo.ModTime(), oldTime, first)
 		}
 
 		second := Apply(context.Background(), Policy{KeepNewest: 1, CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-		if !exists(t, dir, "b.log") || exists(t, dir, "b.log.gz") || second.Sets[0].Compressed != 0 {
+		if !exists(t, dir, "b.log") || exists(t, dir, "b.log.gz") || len(second.Sets[0].CompressedFiles) != 0 {
 			t.Fatalf("second pass did not protect newest plain file: %+v", second)
 		}
 
 		third := Apply(context.Background(), Policy{MaxAge: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-		if exists(t, dir, "a.log.gz") || !exists(t, dir, "b.log") || third.Sets[0].Deleted != 1 {
+		if exists(t, dir, "a.log.gz") || !exists(t, dir, "b.log") || len(third.Sets[0].DeletedFiles) != 1 {
 			t.Fatalf("age pass did not delete old archive only: %+v", third)
 		}
 	})
@@ -216,7 +216,7 @@ func TestApplyCompression(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || exists(t, dir, "log-2d.gz.tmp") || !exists(t, dir, "log-0d") || exists(t, dir, "log-0d.gz") || r.Sets[0].Compressed != 1 || r.Sets[0].BytesBefore != int64(len(original)+10) || r.Sets[0].BytesAfter != 10+compressedInfo.Size() {
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || exists(t, dir, "log-2d.gz.tmp") || !exists(t, dir, "log-0d") || exists(t, dir, "log-0d.gz") || len(r.Sets[0].CompressedFiles) != 1 || r.Sets[0].BytesBefore != int64(len(original)+10) || r.Sets[0].BytesAfter != 10+compressedInfo.Size() {
 			t.Fatalf("compression: %+v", r)
 		}
 		f, err := os.Open(filepath.Join(dir, "log-2d.gz"))
@@ -258,7 +258,7 @@ func TestApplyCompression(t *testing.T) {
 		got, err := io.ReadAll(zr)
 		_ = zr.Close()
 		_ = f.Close()
-		if err != nil || !bytes.Equal(got, []byte("plain")) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+		if err != nil || !bytes.Equal(got, []byte("plain")) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Failed != 0 || len(r.Sets[0].CompressedFiles) != 1 {
 			t.Fatalf("atomic publication: got=%q err=%v report=%+v", got, err, r)
 		}
 	})
@@ -276,7 +276,7 @@ func TestApplyCompression(t *testing.T) {
 		}
 		t.Cleanup(func() { renameFile = oldRename })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if renames != 1 || r.Sets[0].Compressed != 1 || r.Sets[0].Failed != 0 {
+		if renames != 1 || len(r.Sets[0].CompressedFiles) != 1 || r.Sets[0].Failed != 0 {
 			t.Fatalf("atomic rename count=%d report=%+v", renames, r)
 		}
 	})
@@ -294,7 +294,7 @@ func TestApplyCompression(t *testing.T) {
 		}
 		t.Cleanup(func() { removeFile = oldRemove })
 		r := Apply(context.Background(), Policy{CompressAfter: time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{datedSet("daily", dir)})
-		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || r.Sets[0].Compressed != 1 {
+		if exists(t, dir, "log-2d") || !exists(t, dir, "log-2d.gz") || r.Sets[0].Failed != 0 || len(r.Sets[0].CompressedFiles) != 1 {
 			t.Fatalf("source disappeared after publication: %+v", r)
 		}
 	})
@@ -337,7 +337,7 @@ func TestApplyCompression(t *testing.T) {
 			return testNow.Add(-12 * time.Hour), name == "young.log"
 		}}
 		r := Apply(context.Background(), Policy{CompressAfter: 24 * time.Hour, Codecs: []Codec{Gzip()}, Now: func() time.Time { return testNow }}, []FileSet{set})
-		if !bytes.Equal(readFile(t, dir, "young.log"), original) || exists(t, dir, "young.log.gz") || r.Sets[0].Compressed != 0 {
+		if !bytes.Equal(readFile(t, dir, "young.log"), original) || exists(t, dir, "young.log.gz") || len(r.Sets[0].CompressedFiles) != 0 {
 			t.Fatalf("plain window: %+v", r)
 		}
 	})
@@ -370,7 +370,7 @@ func TestApplyCompression(t *testing.T) {
 		if err := f.Close(); err != nil {
 			t.Fatal(err)
 		}
-		if !bytes.Equal(got, original) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || r.Sets[0].Compressed != 1 {
+		if !bytes.Equal(got, original) || exists(t, dir, "log-2d") || exists(t, dir, "log-2d.gz.tmp") || len(r.Sets[0].CompressedFiles) != 1 {
 			t.Fatalf("stale gzip recovery: %+v", r)
 		}
 	})
@@ -389,7 +389,7 @@ func TestApplyCompression(t *testing.T) {
 		if exists(t, dir, "log-4d.gz") || exists(t, dir, "log-3d.zst") {
 			t.Fatalf("old compressed files survived: %+v", r)
 		}
-		if r.Sets[0].Totals.CompressedFiles != 1 {
+		if r.Sets[0].Totals.CompressedCount != 1 {
 			t.Fatalf("totals: %+v", r.Sets[0])
 		}
 		if got := readFile(t, dir, "log-2d.zst"); !bytes.HasPrefix(got, []byte("TEST-CODEC:")) {
@@ -451,7 +451,7 @@ func TestApplyCompression(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !exists(t, dir, "log-2d") || r.Sets[0].Failed != 1 || r.Sets[0].Compressed != 1 || !r.Changed() || r.Sets[0].Totals.PlainFiles != 1 || r.Sets[0].Totals.CompressedFiles != 1 || r.Sets[0].BytesAfter != 20+compressedInfo.Size() {
+		if !exists(t, dir, "log-2d") || r.Sets[0].Failed != 1 || len(r.Sets[0].CompressedFiles) != 1 || !r.Changed() || r.Sets[0].Totals.PlainCount != 1 || r.Sets[0].Totals.CompressedCount != 1 || r.Sets[0].BytesAfter != 20+compressedInfo.Size() {
 			t.Fatalf("post-publication accounting: %+v", r)
 		}
 	})

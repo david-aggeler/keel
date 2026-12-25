@@ -8,15 +8,15 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 )
 
-// ExampleProcessStart runs a subprocess through keel/exec and reads its captured
+// ExampleStart runs a subprocess through keel/exec and reads its captured
 // stdout. Every launch emits START/END lifecycle records through the supplied
 // logger; here they are discarded so the example output is just the process
-// result. ProcessStart returns immediately — Wait blocks for the exit.
+// result. Start returns immediately — Wait blocks for the exit.
 //
 // DHF-TEST: keel/user_need-1 (keel/ac-48)
-func ExampleProcessStart() {
+func ExampleStart() {
 	output := procexec.NewCapture(1024)
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Stdout:  output,
 		Program: "echo",
 		Args:    []string{"hello from keel/exec"},

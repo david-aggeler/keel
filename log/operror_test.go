@@ -21,7 +21,7 @@ func TestOperationalErrorPublicEnvelope(t *testing.T) {
 	e.CorrelationID = "req-1"
 	e.Public = map[string]any{"attempt": 3}
 	e.Op = "canary-7f3a9c"
-	e.Message = e.Op
+	e.Detail = e.Op
 	e.Task = e.Op
 	e.LogFile = e.Op
 	e.Hint = e.Op
@@ -155,16 +155,16 @@ func TestOperationalErrorOrdinaryLog(t *testing.T) {
 		t.Fatal("chain")
 	}
 	logger, capture := newJSONCaptureLogger(t, "test")
-	e.Message = "postgres://u:pw123456@h"
+	e.Detail = "postgres://u:pw123456@h"
 	e.Metadata = map[string]any{"task": "collision", "detail": "postgres://u:pw123456@h"}
 	e.Task = "sync"
 	e.StartLine = 3
-	e.ExitCode = 4
+	e.ExitStatus = 4
 	e.Hint = "inspect"
 	e.LogFile = "run.log"
 	for _, v := range []error{e, w} {
 		logger.Error("failed", slog.Any("err", v))
-		b, _ := json.Marshal(capture.LastJSON())
+		b, _ := json.Marshal(capture.LastRecord())
 		if strings.Contains(string(b), "canary-7f3a9c") || strings.Contains(string(b), "root_cause") || strings.Contains(string(b), "pw123456") {
 			t.Fatal(string(b))
 		}
@@ -176,8 +176,8 @@ func TestOperationalError_LogValue_RedactsStringMetadata(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "test-svc")
 
 	opErr := &logging.OperationalError{
-		Op:      "http_call",
-		Message: "upstream request failed",
+		Op:     "http_call",
+		Detail: "upstream request failed",
 		Metadata: map[string]any{
 			"auth_header": "Bearer abc123", // string — must be redacted
 			"retry_count": 3,               // int — must pass through unchanged (KD8)
@@ -186,9 +186,9 @@ func TestOperationalError_LogValue_RedactsStringMetadata(t *testing.T) {
 
 	logger.Error("upstream error", slog.Any("err", opErr))
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got == nil {
-		t.Fatal("LastJSON returned nil")
+		t.Fatal("LastRecord returned nil")
 	}
 
 	errGroup, ok := got["err"].(map[string]any)
@@ -220,8 +220,8 @@ func TestOperationalError_LogValue_ReservedKeyCollision(t *testing.T) {
 	logger, capture := newJSONCaptureLogger(t, "test-svc")
 
 	opErr := &logging.OperationalError{
-		Op:      "carrier_op",
-		Message: "carrier_message",
+		Op:     "carrier_op",
+		Detail: "carrier_message",
 		Metadata: map[string]any{
 			"op":         "metadata_op_value",         // reserved — must be dropped
 			"message":    "metadata_message_value",    // reserved — must be dropped
@@ -232,9 +232,9 @@ func TestOperationalError_LogValue_ReservedKeyCollision(t *testing.T) {
 
 	logger.Warn("collision test", slog.Any("err", opErr))
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got == nil {
-		t.Fatal("LastJSON returned nil")
+		t.Fatal("LastRecord returned nil")
 	}
 
 	errGroup, ok := got["err"].(map[string]any)

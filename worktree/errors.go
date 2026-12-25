@@ -27,7 +27,7 @@ const (
 	CodeConflict ErrorCode = 65
 	// CodeBlocked is a tear-down refusal: the checkout still holds work, is
 	// registered in a state git will not remove cleanly, or contains content
-	// the process cannot unlink. The error carries the [StaleReport].
+	// the process cannot unlink. The error carries the [BlockerReport].
 	CodeBlocked ErrorCode = 66
 	// CodeBranchMissing is an operation that needs an existing branch and did
 	// not find one.
@@ -60,8 +60,8 @@ func (c ErrorCode) String() string {
 	}
 }
 
-// ExitCodeDoc describes one public worktree exit-code taxonomy row.
-type ExitCodeDoc struct {
+// ExitCodeSpec describes one public worktree exit-code taxonomy row.
+type ExitCodeSpec struct {
 	// Code is the numeric process status returned for this failure class.
 	Code ErrorCode
 	// Meaning is the generated-help description of the failure class.
@@ -72,8 +72,8 @@ type ExitCodeDoc struct {
 // order. The Code fields are the ErrorCode constants the verbs return.
 //
 // DHF-REQ: keel/requirement-114
-func ExitCodeTaxonomy() []ExitCodeDoc {
-	return []ExitCodeDoc{
+func ExitCodeTaxonomy() []ExitCodeSpec {
+	return []ExitCodeSpec{
 		{Code: CodeGit, Meaning: "underlying git failure or unclassified worktree failure"},
 		{Code: CodeNotInRepository, Meaning: "current directory is not inside a git repository"},
 		{Code: CodeInvalidArgument, Meaning: "invalid worktree argument or option"},
@@ -85,7 +85,7 @@ func ExitCodeTaxonomy() []ExitCodeDoc {
 }
 
 // Error is every failure this package returns. Callers branch on Code (or map
-// it onto an exit status); Report is populated only for [CodeBlocked].
+// it onto an exit status); Blockers is populated only for [CodeBlocked].
 type Error struct {
 	// Op is the operation that failed, e.g. "up" or "down".
 	Op string
@@ -95,9 +95,9 @@ type Error struct {
 	Path string
 	// Message states the failure in the caller's terms.
 	Message string
-	// Report lists the blocking items behind a [CodeBlocked] refusal. It is nil
+	// Blockers lists the blocking items behind a [CodeBlocked] refusal. It is nil
 	// for every other code.
-	Report *StaleReport
+	Blockers *BlockerReport
 	// Err is the wrapped cause, if any.
 	Err error
 }

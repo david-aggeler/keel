@@ -34,7 +34,7 @@ func (rc *recordCapture) Write(p []byte) (int, error) {
 	return rc.buf.Write(p)
 }
 
-func (rc *recordCapture) LastJSON() map[string]any {
+func (rc *recordCapture) LastRecord() map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(rc.buf.String()), "\n")
@@ -48,7 +48,7 @@ func (rc *recordCapture) LastJSON() map[string]any {
 	return m
 }
 
-func (rc *recordCapture) AllJSON() []map[string]any {
+func (rc *recordCapture) Records() []map[string]any {
 	rc.mu.Lock()
 	defer rc.mu.Unlock()
 	raw := strings.TrimSpace(rc.buf.String())
@@ -78,10 +78,10 @@ func (rc *recordCapture) LastRaw() string {
 func testLogger(service string) (*slog.Logger, *recordCapture) {
 	cap := &recordCapture{}
 	logger, err := logging.New(logging.Config{
-		Service:          service,
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           cap,
+		Service:       service,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: cap,
 	})
 	if err != nil {
 		panic(err)
@@ -186,10 +186,10 @@ func TestRunCIFailureCarriesStructuredOperationalError(t *testing.T) {
 
 	logDir := t.TempDir()
 	logger, err := logging.New(logging.Config{
-		Service:  "keel-dev",
-		Console:  logging.ConsoleNone,
-		JSONLDir: logDir,
-		PerRun:   true,
+		Service:     "keel-dev",
+		Console:     logging.ConsoleNone,
+		JSONLDir:    logDir,
+		PerRunJSONL: true,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -217,8 +217,8 @@ func TestRunCIFailureCarriesStructuredOperationalError(t *testing.T) {
 	if opErr.StartLine <= 0 {
 		t.Fatalf("OperationalError start line = %d, want positive line number", opErr.StartLine)
 	}
-	if opErr.ExitCode != 1 {
-		t.Fatalf("OperationalError exit code = %d, want 1", opErr.ExitCode)
+	if opErr.ExitStatus != 1 {
+		t.Fatalf("OperationalError exit code = %d, want 1", opErr.ExitStatus)
 	}
 	if !strings.Contains(opErr.Hint, opErr.LogFile) || !strings.Contains(opErr.Hint, "line") {
 		t.Fatalf("OperationalError hint = %q, want log-file line coordinate", opErr.Hint)
@@ -239,7 +239,7 @@ func TestRunStepLogsThroughKeelLog(t *testing.T) {
 	}
 
 	var sawStart, sawEnd bool
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		switch rec["event_type"] {
 		case "process_start":
 			sawStart = true
@@ -264,7 +264,7 @@ func TestChildStderrPolicyClassifiesRealStderrAndAcceptedLines(t *testing.T) {
 	if benign.Level == nil || benign.Level.Level() != slog.LevelDebug {
 		t.Fatalf("known-benign stderr level = %v, want DEBUG", benign.Level)
 	}
-	if stdout := classify("stdout", "3:33AM ERR on stdout"); stdout.Level != nil || stdout.Declared != nil {
+	if stdout := classify("stdout", "3:33AM ERR on stdout"); stdout.Level != nil || stdout.DeclaredLevel != nil {
 		t.Fatalf("stdout class = %#v, want unclassified: the policy governs stderr only", stdout)
 	}
 }
@@ -291,10 +291,10 @@ func TestChildStderrPolicyReportsTheToolsDeclaredLevel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := reinterpretChildStderr(tc.filter).classify("stderr", tc.line)
 			switch {
-			case tc.want == "" && got.Declared != nil:
-				t.Fatalf("declared = %v, want absent", got.Declared)
-			case tc.want != "" && (got.Declared == nil || got.Declared.Level().String() != tc.want):
-				t.Fatalf("declared = %v, want %s", got.Declared, tc.want)
+			case tc.want == "" && got.DeclaredLevel != nil:
+				t.Fatalf("declared = %v, want absent", got.DeclaredLevel)
+			case tc.want != "" && (got.DeclaredLevel == nil || got.DeclaredLevel.Level().String() != tc.want):
+				t.Fatalf("declared = %v, want %s", got.DeclaredLevel, tc.want)
 			}
 		})
 	}
@@ -308,7 +308,7 @@ func TestLineLogWriterRoutesStderrAtTheSameLevelAsStdout(t *testing.T) {
 		t.Fatalf("Write returned error: %v", err)
 	}
 
-	rec := cap.LastJSON()
+	rec := cap.LastRecord()
 	if rec["level"] != "DEBUG" || rec["stream"] != "stderr" || rec["msg"] != "failure" {
 		t.Fatalf("stderr line record = %#v, want DEBUG process output with stream=stderr", rec)
 	}
@@ -322,7 +322,7 @@ func TestRunCISectionNamesPhaseOnly(t *testing.T) {
 		t.Fatal("empty directory should fail after emitting the ci section")
 	}
 
-	records := cap.AllJSON()
+	records := cap.Records()
 	if len(records) == 0 {
 		t.Fatal("no log records captured")
 	}
@@ -341,8 +341,8 @@ func TestConsoleSuppressesServiceAttr(t *testing.T) {
 	cfg := loggerConfig(cli.RuntimeConfig{Mode: cli.ModeHuman})
 
 	rc := &recordCapture{}
-	cfg.Writer = rc
-	cfg.Console = logging.ConsolePlain
+	cfg.ConsoleWriter = rc
+	cfg.Console = logging.ConsoleHuman
 	logger, err := logging.New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -355,14 +355,14 @@ func TestConsoleSuppressesServiceAttr(t *testing.T) {
 	}
 
 	rcJSON := &recordCapture{}
-	cfg.Writer = rcJSON
+	cfg.ConsoleWriter = rcJSON
 	cfg.Console = logging.ConsoleJSON
 	logger, err = logging.New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	logger.Info("hello")
-	if rec := rcJSON.LastJSON(); rec["service"] != "keel-dev" {
+	if rec := rcJSON.LastRecord(); rec["service"] != "keel-dev" {
 		t.Errorf("JSON mode must keep the service field, got %v", rec)
 	}
 }
@@ -373,8 +373,8 @@ func TestConsoleModeSelectsRendering(t *testing.T) {
 		mode string
 		want logging.Console
 	}{
-		{"human", logging.ConsolePlain},
-		{"ai", logging.ConsoleSparseAI},
+		{"human", logging.ConsoleHuman},
+		{"ai", logging.ConsoleAI},
 		{"json", logging.ConsoleJSON},
 	}
 	for _, c := range cases {
@@ -398,7 +398,7 @@ func TestLoggerConfigUsesConsoleMode(t *testing.T) {
 	logger := consoleLogger(loggerConfigTo(cli.RuntimeConfig{Mode: cli.ModeAI}, rc))
 	logger.Info("gate started", "gate", "probe")
 
-	rec := rc.LastJSON()
+	rec := rc.LastRecord()
 	if rec["event"] != "log" || rec["message"] != "gate started" {
 		t.Fatalf("ai mode should use sparse-AI console records, got %#v", rec)
 	}
@@ -406,7 +406,7 @@ func TestLoggerConfigUsesConsoleMode(t *testing.T) {
 	jsonCap := &recordCapture{}
 	jsonLogger := consoleLogger(loggerConfigTo(cli.RuntimeConfig{Mode: cli.ModeJSON}, jsonCap))
 	jsonLogger.Info("gate started", "gate", "probe")
-	if rec := jsonCap.LastJSON(); rec["service"] != "keel-dev" || rec["msg"] != "gate started" {
+	if rec := jsonCap.LastRecord(); rec["service"] != "keel-dev" || rec["msg"] != "gate started" {
 		t.Fatalf("json mode should use verbose JSON records, got %#v", rec)
 	}
 }
@@ -418,7 +418,7 @@ func TestLoggerConfigUsesConsoleMode(t *testing.T) {
 // stderr.
 func loggerConfigTo(rt cli.RuntimeConfig, w io.Writer) logging.Config {
 	cfg := loggerConfig(rt)
-	cfg.Writer = w
+	cfg.ConsoleWriter = w
 	return cfg
 }
 

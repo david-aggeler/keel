@@ -321,7 +321,7 @@ func verifyAnonymousFetch(ctx context.Context, logger *slog.Logger, version stri
 // error on a non-zero exit.
 func runCmd(ctx context.Context, logger *slog.Logger, dir, program string, args ...string) error {
 	lines := newLineLogWriter(logger, program, "stdout")
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Program: program,
 		Args:    args,
 		Dir:     dir,
@@ -370,10 +370,10 @@ func captureWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, 
 func streamWithMaxOutput(ctx context.Context, logger *slog.Logger, dir string, maxOutputBytes int, stdout io.Writer, program string, args ...string) (string, error) {
 	limit := maxOutputBytes
 	if limit <= 0 {
-		limit = procexec.DefaultMaxOutputBytes
+		limit = procexec.DefaultCaptureBytes
 	}
 	stderr := procexec.NewCapture(limit)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stderr:         stderr,
 		Program:        program,
 		Args:           args,
@@ -408,11 +408,11 @@ func captureEnvWithMaxOutput(ctx context.Context, logger *slog.Logger, dir strin
 	}
 	limit := maxOutputBytes
 	if limit <= 0 {
-		limit = procexec.DefaultMaxOutputBytes
+		limit = procexec.DefaultCaptureBytes
 	}
 	stderr := procexec.NewCapture(limit)
 	stdout := procexec.NewCapture(limit)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stderr:         stderr,
 		Stdout:         stdout,
 		Program:        program,

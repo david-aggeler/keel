@@ -11,7 +11,7 @@ func TestLogBuildIdentityEmitsVersionAndGitCommit(t *testing.T) {
 
 	logBuildIdentity(logger, "1.2.3", "abc1234")
 
-	got := capture.LastJSON()
+	got := capture.LastRecord()
 	if got["msg"] != "build identity" {
 		t.Fatalf("msg = %v, want build identity", got["msg"])
 	}

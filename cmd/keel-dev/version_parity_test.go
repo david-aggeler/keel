@@ -115,7 +115,7 @@ func TestVersionParityStageIsAddressableThroughTheGateCommandTree(t *testing.T) 
 	if err := runGateStage(context.Background(), logger, nil, dir, "version-parity"); err != nil {
 		t.Fatalf("version-parity should pass over an agreeing pair: %v", err)
 	}
-	if got := gateStartedNames(cap.AllJSON()); !stringSliceEqual(got, []string{"version-parity"}) {
+	if got := gateStartedNames(cap.Records()); !stringSliceEqual(got, []string{"version-parity"}) {
 		t.Fatalf("stages started = %v, want only [version-parity]", got)
 	}
 }
