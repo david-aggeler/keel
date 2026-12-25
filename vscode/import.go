@@ -27,7 +27,7 @@ type ImportReport struct {
 // rest of the stream.
 //
 // DHF-REQ: keel/requirement-23
-func ImportExternalRun(workspace string, r io.Reader, producerErr error, emit RunEventWriter, logf func(string)) ImportReport {
+func ImportExternalRun(workspace string, r io.Reader, producerErr error, emit RunEventSink, logf func(string)) ImportReport {
 	var normalized bytes.Buffer
 	report := ImportReport{}
 	reader := bufio.NewReaderSize(r, 64*1024)
@@ -58,7 +58,7 @@ func ImportExternalRun(workspace string, r io.Reader, producerErr error, emit Ru
 				if logf != nil {
 					logf(warning)
 				}
-				emit(RunEvent{Event: "output", TestID: event.TestID, Message: warning})
+				emit(RunEvent{Event: RunEventKindOutput, TestID: event.TestID, Message: warning})
 				report.Events++
 				return
 			}

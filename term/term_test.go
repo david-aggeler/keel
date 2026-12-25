@@ -112,8 +112,8 @@ func TestIsTerminalRejectsNonTerminals(t *testing.T) {
 		if term.IsTerminal(f) {
 			t.Errorf("IsTerminal(%s) = true, want false", name)
 		}
-		if size, ok := term.FileSize(f); ok {
-			t.Errorf("FileSize(%s) = %v, true; want ok=false", name, size)
+		if size, ok := term.TerminalSize(f); ok {
+			t.Errorf("TerminalSize(%s) = %v, true; want ok=false", name, size)
 		}
 	}
 }
@@ -300,8 +300,8 @@ func TestSizeFallback(t *testing.T) {
 	}{
 		{"terminal answer wins", &term.Size{Rows: 30, Cols: 100}, map[string]string{"LINES": "10", "COLUMNS": "20"}, term.Size{Rows: 30, Cols: 100}},
 		{"no terminal, env", nil, map[string]string{"LINES": "10", "COLUMNS": "20"}, term.Size{Rows: 10, Cols: 20}},
-		{"no terminal, no env", nil, map[string]string{}, term.DefaultSize},
-		{"garbage env", nil, map[string]string{"LINES": "x", "COLUMNS": "-3"}, term.DefaultSize},
+		{"no terminal, no env", nil, map[string]string{}, term.DefaultSize()},
+		{"garbage env", nil, map[string]string{"LINES": "x", "COLUMNS": "-3"}, term.DefaultSize()},
 		{"zero terminal dimension falls back", &term.Size{Rows: 0, Cols: 100}, map[string]string{"LINES": "33"}, term.Size{Rows: 33, Cols: 100}},
 	}
 	for _, tc := range cases {

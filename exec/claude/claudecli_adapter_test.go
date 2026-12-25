@@ -163,7 +163,7 @@ func TestRun_ResultSurfacesTerminalEventFieldsAndVerbatimEvent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.Text != "done" || res.NumTurns != 4 || res.DurationMS != 12345 || res.CostUSD != 0.0123 {
+	if res.Text != "done" || res.Turns != 4 || res.ReportedDuration != 12345*time.Millisecond || res.CostUSD != 0.0123 {
 		t.Errorf("Result = %+v, want the terminal event's reported fields", res)
 	}
 	if res.Usage.TotalInput() != 42+1000+9000 || res.Usage.OutputTokens != 17 {
@@ -171,9 +171,6 @@ func TestRun_ResultSurfacesTerminalEventFieldsAndVerbatimEvent(t *testing.T) {
 	}
 	// session_id is not modelled on Result; the verbatim event is how a caller
 	// reaches it, so Raw must be the event as emitted.
-	if string(res.Raw) != terminal {
-		t.Errorf("Raw = %s\nwant the verbatim terminal event:\n%s", res.Raw, terminal)
-	}
 	if res.Final == nil || string(res.Final.Raw) != terminal {
 		t.Errorf("Final = %+v, want the verbatim terminal event inside Events", res.Final)
 	}
@@ -195,10 +192,10 @@ func TestRun_ProgressDetailIsTrimmedAtOneHundredSixtyCharacters(t *testing.T) {
 
 	var logBuf bytes.Buffer
 	logger, err := logging.New(logging.Config{
-		Service:          "claudecli-trim-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "claudecli-trim-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)

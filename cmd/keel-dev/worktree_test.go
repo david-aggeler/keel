@@ -212,7 +212,7 @@ func TestWorktreeUpHelpSurfacesReplicateFlag(t *testing.T) {
 	}
 }
 
-func assertHelpContainsExitCodes(t *testing.T, label, help string, wantRows []worktree.ExitCodeDoc) {
+func assertHelpContainsExitCodes(t *testing.T, label, help string, wantRows []worktree.ExitCodeSpec) {
 	t.Helper()
 	for _, row := range wantRows {
 		prefix := fmt.Sprintf("%d", row.Code)
@@ -367,7 +367,7 @@ func (e worktreeVerbEnv) run(t *testing.T, args ...string) (string, int) {
 func (e worktreeVerbEnv) runWithLogs(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 	var logs strings.Builder
-	host, err := logging.New(logging.Config{Console: logging.ConsolePlain, Writer: &logs})
+	host, err := logging.New(logging.Config{Console: logging.ConsoleHuman, ConsoleWriter: &logs})
 	if err != nil {
 		t.Fatal(err)
 	}

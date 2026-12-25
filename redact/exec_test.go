@@ -29,8 +29,8 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var console bytes.Buffer
 			logger, err := logging.New(logging.Config{
-				Console: logging.ConsoleJSON, Writer: &console,
-				ConsoleVerbosity: slog.LevelDebug, JSONLDir: t.TempDir(),
+				Console: logging.ConsoleJSON, ConsoleWriter: &console,
+				ConsoleLevel: slog.LevelDebug, JSONLDir: t.TempDir(),
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -47,7 +47,7 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 				}
 			})
 			defer restore()
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			p, err := procexec.Start(context.Background(), procexec.Request{
 				Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 7"},
 				Stdin: strings.NewReader(tc.input + "\n"),
 			})
@@ -61,7 +61,7 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 				t.Fatalf("line engine invocations = %d, want 2", got)
 			}
 			logger.Info("ordinary string", "event_type", "ordinary", "data", tc.want)
-			file, err := os.ReadFile(logger.JSONLLogPath())
+			file, err := os.ReadFile(logger.RunLogPath())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,7 +99,7 @@ func TestExecJSONDataMatchesOrdinaryString(t *testing.T) {
 // DHF-TEST: keel/requirement-206, keel/ac-946
 func TestExecRedactsEachObservedLineOnce(t *testing.T) {
 	const line = ("l" + "i" + "n" + "e" + "-" + "c" + "o" + "u" + "n" + "t" + "e" + "r" + "-" + "s" + "e" + "n" + "t" + "i" + "n" + "e" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n")
-	for _, mode := range []logging.Console{logging.ConsoleJSON, logging.ConsolePlain, logging.ConsoleSparseAI} {
+	for _, mode := range []logging.Console{logging.ConsoleJSON, logging.ConsoleHuman, logging.ConsoleAI} {
 		t.Run(string(mode), func(t *testing.T) {
 			var calls atomic.Int64
 			restore := redact.ObserveForTest(redact.Default(), func(s string) {
@@ -110,7 +110,7 @@ func TestExecRedactsEachObservedLineOnce(t *testing.T) {
 			defer restore()
 			var dst bytes.Buffer
 			capture := logtest.NewCapture()
-			logger, err := logging.New(logging.Config{Console: mode, Writer: &dst, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+			logger, err := logging.New(logging.Config{Console: mode, ConsoleWriter: &dst, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestExecRedactsEachObservedLineOnce(t *testing.T) {
 					t.Error(err)
 				}
 			}()
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n")})
+			p, err := procexec.Start(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n")})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -133,7 +133,7 @@ func TestExecRedactsEachObservedLineOnce(t *testing.T) {
 				t.Fatalf("sink: %s", dst.String())
 			}
 			var found bool
-			for _, rec := range capture.AllJSON() {
+			for _, rec := range capture.Records() {
 				if rec["event_type"] == "process_output" {
 					found = true
 					if rec["data"] != "line-counter-sentinel Bearer [REDACTED]" {
@@ -198,7 +198,7 @@ func TestExecCustomHandlersReceiveStringData(t *testing.T) {
 				}
 				request.Logger = keel
 			} else {
-				keel, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+				keel, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &bytes.Buffer{}, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -226,7 +226,7 @@ func TestExecCustomHandlersReceiveStringData(t *testing.T) {
 			request.Program = "sh"
 			request.Args = []string{"-c", "cat; exit 7"}
 			request.Stdin = strings.NewReader(("s" + "t" + "r" + "i" + "n" + "g" + "-" + "d" + "a" + "t" + "a" + "-" + "s" + "e" + "n" + "t" + "i" + "n" + "e" + "l" + " " + "B" + "e" + "a" + "r" + "e" + "r" + " " + "s" + "y" + "n" + "t" + "h" + "e" + "t" + "i" + "c" + "." + "t" + "o" + "k" + "e" + "n" + "\n"))
-			p, err := procexec.ProcessStart(context.Background(), request)
+			p, err := procexec.Start(context.Background(), request)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -263,7 +263,7 @@ func TestExecWithoutLoggerSkipsLineRedaction(t *testing.T) {
 	})
 	defer restore()
 	var raw bytes.Buffer
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n"), Stdout: &raw})
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "cat"}, Stdin: strings.NewReader(line + "\n"), Stdout: &raw})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +327,7 @@ func TestExecDisabledLineRedactsBeforeFailureTailCut(t *testing.T) {
 	defer restore()
 	capture := &levelCapture{}
 	logger := &enabledLogger{Logger: slog.New(capture)}
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 7"}, Stdin: strings.NewReader(line + "\n")})
+	p, err := procexec.Start(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 7"}, Stdin: strings.NewReader(line + "\n")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 			if !enabled {
 				level = slog.LevelInfo
 			}
-			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
+			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &bytes.Buffer{}, ConsoleLevel: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -365,7 +365,7 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 			}()
 			block := ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n") + strings.Repeat("A", 64) + "\n\n" + strings.Repeat("B", 80) + "\n-----END PRIVATE KEY-----\nbuild finished: 3 files\n"
 			for _, input := range []string{block, ("-" + "-" + "-" + "-" + "-" + "B" + "E" + "G" + "I" + "N" + " " + "P" + "R" + "I" + "V" + "A" + "T" + "E" + " " + "K" + "E" + "Y" + "-" + "-" + "-" + "-" + "-" + "\n" + "A" + "A" + "A" + "A" + "\n"), "next run text\n"} {
-				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; printf 'other stream text\\n' >&2; exit 3"}, Stdin: strings.NewReader(input)})
+				p, err := procexec.Start(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; printf 'other stream text\\n' >&2; exit 3"}, Stdin: strings.NewReader(input)})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -374,7 +374,7 @@ func TestExecPrivateKeysStayWithinChildStream(t *testing.T) {
 				}
 			}
 			var markers, finished, other, next, records int
-			for _, rec := range capture.AllJSON() {
+			for _, rec := range capture.Records() {
 				if rec["event_type"] != "process_output" && rec["event_type"] != "process_output_tail" {
 					continue
 				}
@@ -440,7 +440,7 @@ func TestExecPrivateKeyLineMatrix(t *testing.T) {
 							if enabled {
 								level = slog.LevelDebug
 							}
-							logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &bytes.Buffer{}, ConsoleVerbosity: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
+							logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &bytes.Buffer{}, ConsoleLevel: level, Handlers: []slog.Handler{thresholdHandler{Handler: capture, minimum: level}}})
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -449,7 +449,7 @@ func TestExecPrivateKeyLineMatrix(t *testing.T) {
 									t.Error(err)
 								}
 							})
-							p, err := procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(input.String())})
+							p, err := procexec.Start(context.Background(), procexec.Request{Logger: logger, Program: "sh", Args: []string{"-c", "cat; exit 3"}, Stdin: strings.NewReader(input.String())})
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -457,7 +457,7 @@ func TestExecPrivateKeyLineMatrix(t *testing.T) {
 								t.Fatalf("child result: %+v, %v", result, err)
 							}
 							var records, tails []string
-							for _, rec := range capture.AllJSON() {
+							for _, rec := range capture.Records() {
 								data, _ := rec["data"].(string)
 								switch rec["event_type"] {
 								case "process_output":

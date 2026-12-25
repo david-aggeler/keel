@@ -25,7 +25,7 @@ func TestCallerWritersReceiveVerbatimStreams(t *testing.T) {
 			if logging {
 				req.Logger = loggerWithTask(&logs)
 			}
-			p, err := procexec.ProcessStart(context.Background(), req)
+			p, err := procexec.Start(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +54,7 @@ func TestLoggingAndFailureTailAreIndependentOfWriter(t *testing.T) {
 			case "discard":
 				writer = io.Discard
 			}
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			p, err := procexec.Start(context.Background(), procexec.Request{
 				Program: "sh", Args: []string{"-c", "printf 'one\ntwo\nthree\n'; exit 7"}, Stdout: writer, Logger: loggerWithTask(&logs),
 			})
 			if err != nil {
@@ -151,8 +151,8 @@ func TestOutputDocsStateOwnershipAndLimits(t *testing.T) {
 		}
 	}
 	for name, phrases := range map[string][]string{
-		"Capture":    {"bounded output writer", "NewCapture", "zero value uses DefaultMaxOutputBytes"},
-		"NewCapture": {"first limit bytes", "non-positive limit", "DefaultMaxOutputBytes", "no unbounded mode", "Exactly limit bytes fit", "exceeds the limit", "ErrOutputLimitExceeded"},
+		"Capture":    {"bounded output writer", "NewCapture", "zero value uses DefaultCaptureBytes"},
+		"NewCapture": {"first limit bytes", "non-positive limit", "DefaultCaptureBytes", "no unbounded mode", "Exactly limit bytes fit", "exceeds the limit", "ErrOutputLimitExceeded"},
 	} {
 		for _, phrase := range phrases {
 			if !strings.Contains(docs[name], phrase) {

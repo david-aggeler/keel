@@ -66,7 +66,7 @@ func TestRequestEnvironment(t *testing.T) {
 		want string
 	}{{NewEnv().Set("A", "1"), "A=1\n"}, {NewEnv(), ""}} {
 		out := NewCapture(1024)
-		p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: tc.env, Stdout: out})
+		p, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: tc.env, Stdout: out})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -78,7 +78,7 @@ func TestRequestEnvironment(t *testing.T) {
 		}
 	}
 	started := false
-	_, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: NewEnv(), Configure: func(c *exec.Cmd) { c.Env = []string{"A=1"}; started = true }})
+	_, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: NewEnv(), Configure: func(c *exec.Cmd) { c.Env = []string{"A=1"}; started = true }})
 	if !started || err == nil || err.Error() != "keel/exec: Configure set cmd.Env while Request.Env is set" {
 		t.Fatalf("Configure conflict: %v", err)
 	}
@@ -87,14 +87,14 @@ func TestRequestEnvironment(t *testing.T) {
 // DHF-TEST: keel/requirement-211, keel/ac-992, keel/ac-993
 func TestEnvProfiles(t *testing.T) {
 	if os.Getenv("KEEL_ENV_PROFILE_CHILD") == "1" {
-		env := NewEnv().InheritFor(ProfileGo)
-		_, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env})
+		env := NewEnv().InheritProfiles(EnvProfileGo)
+		_, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: env})
 		want := "keel/exec: environment variable HTTPS_PROXY holds a credential; pass it with SetSecretURL or SetSecret"
 		if err == nil || err.Error() != want {
 			t.Fatalf("got %v want %s", err, want)
 		}
 		out := NewCapture(65536)
-		p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env.Set("HTTPS_PROXY", "http://proxy:3128"), Stdout: out})
+		p, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: env.Set("HTTPS_PROXY", "http://proxy:3128"), Stdout: out})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,7 +117,7 @@ func TestEnvProfiles(t *testing.T) {
 func TestRunSecretMasking(t *testing.T) {
 	var records strings.Builder
 	logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	p, err := ProcessStart(context.Background(), Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$DB_PW\"; exit 3"}, Env: NewEnv().SetSecret("DB_PW", redact.NewSecret("canary-7f3a9c")), Logger: logger})
+	p, err := Start(context.Background(), Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$DB_PW\"; exit 3"}, Env: NewEnv().SetSecret("DB_PW", redact.NewSecret("canary-7f3a9c")), Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestEnvironmentLabelBoundary(t *testing.T) {
 			var records strings.Builder
 			logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			env := NewEnv().SetSecret(name, redact.NewSecret("boundary-canary-123")).SetSecret("OTHER", redact.NewSecret("second-canary-456"))
-			p, err := ProcessStart(context.Background(), Request{Program: "/usr/bin/env", Env: env, Logger: logger})
+			p, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: env, Logger: logger})
 			if err != nil {
 				t.Fatal(err)
 			}

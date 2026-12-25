@@ -150,7 +150,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 			entry.label = path
 		}
 		if isURL {
-			w.builder.AddURL(entry.label, v.Interface().(SecretURL))
+			w.builder.AddSecretURL(entry.label, v.Interface().(SecretURL))
 			entry.url = true
 		} else {
 			w.builder.AddSecret(entry.label, v.Interface().(Secret))

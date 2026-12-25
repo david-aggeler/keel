@@ -47,7 +47,7 @@ func TestSharedValueWriterWithInterfaceField(t *testing.T) {
 				Tag any
 			}{Writer: &sink, Tag: tc.tag}
 			var logs bytes.Buffer
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			p, err := procexec.Start(context.Background(), procexec.Request{
 				Program: "sh", Args: []string{"-c", "printf stdout & printf stderr >&2 & wait"},
 				Stdout: writer, Stderr: writer, Logger: loggerWithTask(&logs),
 			})
@@ -80,7 +80,7 @@ func TestProcessCaptureBoundaryAndSharedStreams(t *testing.T) {
 			limit = 8
 		}
 		c := procexec.NewCapture(limit)
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", tc.script}, Stdout: c, Stderr: c})
+		p, err := procexec.Start(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", tc.script}, Stdout: c, Stderr: c})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +113,7 @@ func TestWriterFailureCancelsOnceAndReturnsFirstError(t *testing.T) {
 	// must overlap to exercise first-error ordering across streams.
 	stdout := outputWriterFunc(func([]byte) (int, error) { <-stderrEntered; return 0, first })
 	stderr := outputWriterFunc(func([]byte) (int, error) { close(stderrEntered); <-release; return 0, second })
-	p, err := procexec.ProcessStart(ctx, procexec.Request{
+	p, err := procexec.Start(ctx, procexec.Request{
 		Program: "sh", Args: []string{"-c", "printf out; printf err >&2; exec sleep 10"},
 		Stdout: &stdout,
 		Stderr: &stderr,
@@ -150,7 +150,7 @@ func TestWriterFailureWinsOverSuccessfulExitAndShortWriteFails(t *testing.T) {
 			want = io.ErrShortWrite
 		}
 		var logs bytes.Buffer
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		p, err := procexec.Start(context.Background(), procexec.Request{
 			Program: "sh", Args: []string{"-c", "printf done"}, Logger: loggerWithTask(&logs),
 			Stdout: outputWriterFunc(func([]byte) (int, error) {
 				// Let the child exit naturally before its writer reports failure.
@@ -190,7 +190,7 @@ func TestSharedCallerWriterSerializesBothStreams(t *testing.T) {
 		return n, err
 	})
 	// Use a comparable pointer so both fields denote the same writer instance.
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	p, err := procexec.Start(context.Background(), procexec.Request{
 		Program: "sh", Args: []string{"-c", "printf stdout & printf stderr >&2 & wait"}, Stdout: &writer, Stderr: &writer,
 	})
 	if err != nil {
@@ -208,7 +208,7 @@ func TestSharedCallerWriterSerializesBothStreams(t *testing.T) {
 func TestVolumeCeilingAdmitsExactlyLimit(t *testing.T) {
 	for _, script := range []string{"printf abcde", "printf abcdef"} {
 		var output bytes.Buffer
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", script}, MaxOutputBytes: 5, Stdout: &output})
+		p, err := procexec.Start(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", script}, MaxOutputBytes: 5, Stdout: &output})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -224,7 +224,7 @@ func TestExplicitlyDisabledContextCancelRemainsDisabled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var output bytes.Buffer
-	p, err := procexec.ProcessStart(ctx, procexec.Request{
+	p, err := procexec.Start(ctx, procexec.Request{
 		Stdout: &output, Program: "sh", Args: []string{"-c", "sleep 0.05; printf done"},
 		Configure: func(cmd *exec.Cmd) { cmd.Cancel = nil },
 	})

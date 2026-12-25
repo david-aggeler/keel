@@ -47,7 +47,7 @@
 // A hermetic test cannot produce a terminal, so [Config.Probe] accepts an
 // injected [Probe] and [Config.Getenv] an injected environment. The injected
 // answer reaches every branch downstream of detection; it never proves the
-// ioctl itself, which [IsTerminal] and [FileSize] exercise directly.
+// ioctl itself, which [IsTerminal] and [TerminalSize] exercise directly.
 //
 // The package imports no other keel package and no module outside the
 // standard library, so keel/log and keel/cli can both depend on it without

@@ -501,7 +501,7 @@ func TestVSIXRuntimeLibraryResolverRunsLdconfigThroughKeelExec(t *testing.T) {
 	}
 
 	var sawStart, sawEnd bool
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		commandLine, _ := rec["command_line"].(string)
 		if rec["event_type"] == "process_start" && strings.Contains(commandLine, "ldconfig -p") {
 			sawStart = true
@@ -511,7 +511,7 @@ func TestVSIXRuntimeLibraryResolverRunsLdconfigThroughKeelExec(t *testing.T) {
 		}
 	}
 	if !sawStart || !sawEnd {
-		t.Fatalf("ldconfig probe lifecycle logs: start=%v end=%v records=%+v", sawStart, sawEnd, cap.AllJSON())
+		t.Fatalf("ldconfig probe lifecycle logs: start=%v end=%v records=%+v", sawStart, sawEnd, cap.Records())
 	}
 }
 
@@ -649,7 +649,7 @@ func TestRunReleaseSectionNamesPhaseOnly(t *testing.T) {
 		t.Fatal("bad version should fail after emitting the release section")
 	}
 
-	rec := cap.LastJSON()
+	rec := cap.LastRecord()
 	if rec["banner"] != "section" {
 		t.Fatalf("last record banner = %#v, want section; record=%#v", rec["banner"], rec)
 	}
@@ -905,7 +905,7 @@ echo "dsn postgres://user:hunter2@db/x"`)
 	}
 
 	var sawHello, sawRedacted, sawSecret bool
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		msg, _ := rec["msg"].(string)
 		if msg == "hello from child" {
 			sawHello = true
@@ -938,7 +938,7 @@ func TestLineLogWriterFlushAndCR(t *testing.T) {
 	w.Flush() // second flush is a no-op
 
 	var msgs []string
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		if m, ok := rec["msg"].(string); ok {
 			msgs = append(msgs, m)
 		}
@@ -946,7 +946,7 @@ func TestLineLogWriterFlushAndCR(t *testing.T) {
 	if len(msgs) != 2 || msgs[0] != "one" || msgs[1] != "partial" {
 		t.Fatalf("want [one partial], got %v", msgs)
 	}
-	for _, rec := range cap.AllJSON() {
+	for _, rec := range cap.Records() {
 		if level, _ := rec["level"].(string); level != "DEBUG" {
 			t.Fatalf("stdout child output level = %#v, want DEBUG", rec["level"])
 		}
@@ -964,7 +964,7 @@ func TestLineLogWriterKeepsStderrAtTheChildOutputLevel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rec := cap.LastJSON()
+	rec := cap.LastRecord()
 	if msg, _ := rec["msg"].(string); msg != "failure detail" {
 		t.Fatalf("stderr child output msg = %#v, want failure detail", rec["msg"])
 	}

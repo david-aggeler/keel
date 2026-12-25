@@ -23,12 +23,12 @@ func TestRunMasksAValueWhoseVariableNameHoldsIt(t *testing.T) {
 	const value = "Canary7Quokka"
 	name := "X_" + value
 	capture := logtest.NewCapture()
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	p, err := procexec.Start(context.Background(), procexec.Request{
 		Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$" + name + "\""},
 		Env:    procexec.NewEnv().Inherit("PATH").SetSecret(name, redact.NewSecret(value)),
 		Logger: l, Stdout: &out,
@@ -43,7 +43,7 @@ func TestRunMasksAValueWhoseVariableNameHoldsIt(t *testing.T) {
 		t.Fatalf("child did not get the value")
 	}
 	found := false
-	for _, r := range capture.AllJSON() {
+	for _, r := range capture.Records() {
 		if strings.Contains(fmt.Sprint(r), value) {
 			t.Fatalf("record holds the value: %v", r)
 		}
@@ -52,6 +52,6 @@ func TestRunMasksAValueWhoseVariableNameHoldsIt(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("no line record [REDACTED:env]: %v", capture.AllJSON())
+		t.Fatalf("no line record [REDACTED:env]: %v", capture.Records())
 	}
 }

@@ -33,29 +33,29 @@ func GoRunEventTestID(selection GoSelection, event GoTestJSONEvent, selectedID, 
 	return selectedID
 }
 
-// OutputBelongsToGoSelection reports whether a `go test -json` output line
+// GoOutputBelongsToSelection reports whether a `go test -json` output line
 // should be surfaced for the given selection.
 //
 // DHF-REQ: keel/requirement-23
-func OutputBelongsToGoSelection(selection GoSelection, event GoTestJSONEvent) bool {
+func GoOutputBelongsToSelection(selection GoSelection, event GoTestJSONEvent) bool {
 	if selection.Kind == "file" && event.Test != "" {
-		return StringInSlice(selection.TestNames, event.Test)
+		return stringInSlice(selection.TestNames, event.Test)
 	}
 	return selection.TestName == "" || event.Test == "" || event.Test == selection.TestName
 }
 
-// GoJSONResultBelongsToSelection reports whether a `go test -json` result event
+// GoResultBelongsToSelection reports whether a `go test -json` result event
 // counts toward the given selection. Root and package selections own every
 // result their run produced — package-level and per-test alike — so that each
 // started descendant settles under its own id (requirement-71 AC 6).
 //
 // DHF-REQ: keel/requirement-23, keel/requirement-71
-func GoJSONResultBelongsToSelection(selection GoSelection, event GoTestJSONEvent) bool {
+func GoResultBelongsToSelection(selection GoSelection, event GoTestJSONEvent) bool {
 	if selection.Kind == "root" || selection.Kind == "package" {
 		return true
 	}
 	if selection.Kind == "file" {
-		return event.Test != "" && StringInSlice(selection.TestNames, event.Test)
+		return event.Test != "" && stringInSlice(selection.TestNames, event.Test)
 	}
 	if selection.TestName != "" {
 		return event.Test == selection.TestName

@@ -70,7 +70,7 @@ func globalActionFlagCases(t *testing.T) []globalActionFlagCase {
 	word := tree.Subcommands[0].Name
 	var cases []globalActionFlagCase
 	for _, spec := range cli.GlobalFlagSpecs() {
-		if spec.Value != "" {
+		if spec.Placeholder != "" {
 			continue
 		}
 		arg := "--" + spec.Name

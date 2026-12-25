@@ -36,9 +36,9 @@ func TestLiveTerminalSmoke(t *testing.T) {
 	if !c.Terminal() {
 		t.Fatal("Terminal() = false on the controlling terminal")
 	}
-	before, ok := term.FileSize(tty)
+	before, ok := term.TerminalSize(tty)
 	if !ok {
-		t.Fatal("FileSize(/dev/tty) failed on the controlling terminal")
+		t.Fatal("TerminalSize(/dev/tty) failed on the controlling terminal")
 	}
 	t.Logf("controlling terminal size %v", before)
 

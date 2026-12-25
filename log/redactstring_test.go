@@ -1,66 +1,10 @@
 package log
 
-// redactstring_test.go — Tests for RedactString (new exported symbol, KD7)
-// and a regression pin for RedactErr's flatten-no-wrap contract.
-//
-// TestRedactErr_FlattenNoWrap MUST be GREEN against the current codebase —
-// it pins existing behavior so the KD7 refactor (extracting redactString,
-// making RedactErr delegate) cannot silently introduce %w.
-//
-// TestRedactString cases MUST FAIL TO COMPILE until RedactString is added to
-// keel/log — that is the intended red state.
-
 import (
-	"errors"
+	"github.com/david-aggeler/keel/redact"
 	"strings"
 	"testing"
 )
-
-// ---------------------------------------------------------------------------
-// TestRedactErr_FlattenNoWrap  (regression PIN — must be GREEN now)
-//
-// Asserts that errors.Is(RedactErr(sentinel), sentinel) == false.
-// RedactErr documents: "Returns a flattened fmt.Errorf("%s", s) — a fresh
-// error with no wrap, so errors.Is/errors.As do NOT see through a redacted
-// error." The KD7 refactor must keep this byte-identical.
-//
-// If this test fails after the refactor, the coder introduced %w.
-// ---------------------------------------------------------------------------
-
-func TestRedactErr_FlattenNoWrap(t *testing.T) {
-	sentinel := errors.New("original sensitive error")
-	redacted := RedactErr(sentinel)
-
-	if redacted == nil {
-		t.Fatal("RedactErr(non-nil) returned nil")
-	}
-
-	// The core assertion: errors.Is must NOT traverse through a redacted error.
-	// If it does, RedactErr's flatten-no-wrap contract is broken.
-	if errors.Is(redacted, sentinel) {
-		t.Error("errors.Is(RedactErr(sentinel), sentinel) = true — RedactErr must NOT wrap; contract is flatten-no-wrap")
-	}
-
-	// Sanity: the error string itself is non-empty (RedactErr didn't erase the message).
-	if redacted.Error() == "" {
-		t.Error("RedactErr returned an error with empty string — should preserve the message")
-	}
-
-	// Confirm it IS a different error object, not the same pointer.
-	if redacted == sentinel {
-		t.Error("RedactErr returned the same error pointer — it must create a new flattened error")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// TestRedactString  (will FAIL TO COMPILE until RedactString is exported — RED)
-//
-// Four cases covering the full contract of the string→string sibling of RedactErr:
-//   - DSN with user:pass@ — password stripped
-//   - Bearer token — token stripped
-//   - Clean string — returned unchanged
-//   - Empty string — returned unchanged (not nil panic, not empty-becomes-something)
-// ---------------------------------------------------------------------------
 
 func TestRedactString(t *testing.T) {
 	tests := []struct {
@@ -105,7 +49,7 @@ func TestRedactString(t *testing.T) {
 			check: func(t *testing.T, got string) {
 				want := "no secrets here, just a regular error message"
 				if got != want {
-					t.Errorf("RedactString(%q) = %q, want %q — clean strings must not be altered", want, got, want)
+					t.Errorf("redact.Default().RedactString(%q) = %q, want %q — clean strings must not be altered", want, got, want)
 				}
 			},
 		},
@@ -114,7 +58,7 @@ func TestRedactString(t *testing.T) {
 			input: "",
 			check: func(t *testing.T, got string) {
 				if got != "" {
-					t.Errorf("RedactString(\"\") = %q, want empty string", got)
+					t.Errorf("redact.Default().RedactString(\"\") = %q, want empty string", got)
 				}
 			},
 		},
@@ -122,7 +66,7 @@ func TestRedactString(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := RedactString(tc.input)
+			got := redact.Default().RedactString(tc.input)
 			tc.check(t, got)
 		})
 	}
@@ -134,7 +78,7 @@ func TestRedactString(t *testing.T) {
 func TestRedactString_TokenOnlyUserinfo(t *testing.T) {
 	pat := "ghp_abc123XYZ"
 	input := "https://" + pat + "@github.com/org/repo.git"
-	got := RedactString(input)
+	got := redact.Default().RedactString(input)
 	if strings.Contains(got, pat) {
 		t.Errorf("RedactString must strip token-only userinfo PAT %q; got: %s", pat, got)
 	}
@@ -148,7 +92,7 @@ func TestRedactString_TokenOnlyUserinfo(t *testing.T) {
 func TestRedactString_TokenQueryParam(t *testing.T) {
 	pat := "myPAT_secret99"
 	input := "https://gitea.internal/vault/repo.git?token=" + pat
-	got := RedactString(input)
+	got := redact.Default().RedactString(input)
 	if strings.Contains(got, pat) {
 		t.Errorf("RedactString must strip ?token= PAT %q; got: %s", pat, got)
 	}
@@ -159,7 +103,7 @@ func TestRedactString_TokenQueryParam(t *testing.T) {
 func TestRedactString_AccessTokenQueryParam(t *testing.T) {
 	pat := "gho_accessToken42"
 	input := "https://api.github.com/repos/x?access_token=" + pat
-	got := RedactString(input)
+	got := redact.Default().RedactString(input)
 	if strings.Contains(got, pat) {
 		t.Errorf("RedactString must strip ?access_token= PAT %q; got: %s", pat, got)
 	}

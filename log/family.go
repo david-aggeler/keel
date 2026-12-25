@@ -52,10 +52,10 @@ func (l *Logger) RegisterSecret(label string, s redact.Secret) error {
 	return l.register(label, func(b *redact.Builder) { b.AddSecret(label, s) })
 }
 
-// RegisterURL adds URL credentials atomically for the whole family.
+// RegisterSecretURL adds URL credentials atomically for the whole family.
 // DHF-REQ: keel/requirement-210
-func (l *Logger) RegisterURL(label string, u redact.SecretURL) error {
-	return l.register(label, func(b *redact.Builder) { b.AddURL(label, u) })
+func (l *Logger) RegisterSecretURL(label string, u redact.SecretURL) error {
+	return l.register(label, func(b *redact.Builder) { b.AddSecretURL(label, u) })
 }
 func (l *Logger) register(label string, add func(*redact.Builder)) error {
 	if l == nil || l.family == nil {

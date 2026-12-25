@@ -38,7 +38,7 @@ func TestEnvironmentBoundaryMatrix(t *testing.T) {
 	for _, tc := range cases {
 		check := func() {
 			out := procexec.NewCapture(65536)
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: tc.env, Stdout: out})
+			p, err := procexec.Start(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: tc.env, Stdout: out})
 			if err != nil {
 				t.Error(err)
 				return

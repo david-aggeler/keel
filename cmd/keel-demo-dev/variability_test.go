@@ -78,7 +78,7 @@ func dispatchDemoBridgeWithRunID(t *testing.T, root, runID string, args ...strin
 		Protocol: &protocol,
 		RunID:    func() string { return runID },
 	})
-	err := testbridge.CommandSpec(demoBridge{}).Dispatch(ctx, args)
+	err := testbridge.NewCommandSpec(demoBridge{}).Dispatch(ctx, args)
 	return protocol.String(), err
 }
 

@@ -13,9 +13,9 @@ import (
 // DHF-REQ: keel/requirement-167, keel/requirement-164
 func CLIProfile(service string) Config {
 	return Config{
-		Service: service,
-		Console: ConsolePlain,
-		Writer:  os.Stderr,
+		Service:       service,
+		Console:       ConsoleHuman,
+		ConsoleWriter: os.Stderr,
 	}
 }
 
@@ -23,17 +23,17 @@ func CLIProfile(service string) Config {
 // records at Info and below on stdout, Warn and above on stderr, so a log
 // aggregator that tags stderr as high severity needs no per-deployment
 // configuration. Console verbosity starts at Debug because the aggregator,
-// not the process, filters; raise ConsoleVerbosity to drop Debug at the source.
+// not the process, filters; raise ConsoleLevel to drop Debug at the source.
 // The result is an ordinary [Config]; amend any field before passing it to
 // [New].
 //
 // DHF-REQ: keel/requirement-167
 func ServiceProfile(service string) Config {
 	return Config{
-		Service:          service,
-		Console:          ConsoleJSON,
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           os.Stdout,
-		WarnWriter:       os.Stderr,
+		Service:           service,
+		Console:           ConsoleJSON,
+		ConsoleLevel:      slog.LevelDebug,
+		ConsoleWriter:     os.Stdout,
+		ConsoleWarnWriter: os.Stderr,
 	}
 }

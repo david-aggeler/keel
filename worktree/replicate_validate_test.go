@@ -137,7 +137,7 @@ func TestUpVerdictEqualsValidateReplicateItems(t *testing.T) {
 		label := fmt.Sprintf("%s/%q", row.placement, row.pattern)
 		items := []worktree.ReplicateItem{{Pattern: row.pattern}}
 
-		_, upErr := managers[row.placement].Up(context.Background(), fmt.Sprintf("unit-%d", i), worktree.UpOptions{Replicate: items})
+		_, upErr := managers[row.placement].Up(context.Background(), fmt.Sprintf("unit-%d", i), worktree.UpOptions{ReplicateItems: items})
 		valErr := worktree.ValidateReplicateItems(root, placements[row.placement], items)
 
 		var upE, valE *worktree.Error

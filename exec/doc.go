@@ -6,7 +6,7 @@
 //
 // # START/END lifecycle
 //
-// Every launch through [ProcessStart] emits a "process start" record (program,
+// Every launch through [Start] emits a "process start" record (program,
 // redacted command line, working directory, process_id) before the child runs
 // and a "process end" record when it is reaped by [Process.Wait]. The end
 // record repeats every start attribute under the same key and value, adds
@@ -24,7 +24,7 @@
 // Both streams log at one level: keel/log's Config.ChildOutputLevel, else
 // Debug. The stream is a "stream" attribute, never a severity — which stream a
 // child writes to is its transport choice. The exit status is the only source
-// of a child's severity: a non-zero exit replays the last [FailureTailLines]
+// of a child's severity: a non-zero exit replays the last [DefaultFailureTailLines]
 // lines at Error and ends at Error, so a failure reads in full at the default
 // console floor. [Request.Classify] is the per-process-type adapter for a child
 // whose format the caller knows: it can override a line's level and report the
@@ -36,7 +36,7 @@
 //
 // # Usage
 //
-// [ProcessStart] starts the child and returns immediately; [Process.Wait] blocks
+// [Start] starts the child and returns immediately; [Process.Wait] blocks
 // until it exits and returns a [Result] with only the exit code and duration.
 // To retain output, pass a caller-held [Capture] or another bounded writer.
 // The caller owns output memory and writer liveness: a writer error ends the
@@ -47,7 +47,7 @@
 // pipes or copy goroutines. With a logger, line records and the failure tail
 // are independent of the caller's writer. Wait is idempotent: subsequent calls return the
 // same result/error and do not emit another "process end" record. Cancelling
-// the context passed to ProcessStart kills the child. [Request] carries the
+// the context passed to Start kills the child. [Request] carries the
 // launch parameters; typed environment secrets are masked in the
 // logged command line, and Configure is an escape hatch for adjusting the
 // underlying [os/exec.Cmd] (process group, cancel behavior) before it starts.

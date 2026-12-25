@@ -41,13 +41,13 @@ func TestFindingRulesKeepARegisteredValueUnderAGrammarRule(t *testing.T) {
 			t.Fatalf("%q: %d findings cover the value: %+v", tc.input, len(covering), covering)
 		}
 		f := covering[0]
-		if f.Rule != tc.rule || len(f.Rules) == 0 || f.Rules[0] != f.Rule || !slices.Contains(f.Rules, "value:push") {
-			t.Errorf("%q: Rule=%s Rules=%v, want Rule %s and value:push in Rules", tc.input, f.Rule, f.Rules, tc.rule)
+		if f.Rule != tc.rule || len(f.MatchedRules) == 0 || f.MatchedRules[0] != f.Rule || !slices.Contains(f.MatchedRules, "value:push") {
+			t.Errorf("%q: Rule=%s MatchedRules=%v, want Rule %s and value:push in MatchedRules", tc.input, f.Rule, f.MatchedRules, tc.rule)
 		}
 		seen := map[string]bool{}
-		for _, r := range f.Rules {
+		for _, r := range f.MatchedRules {
 			if seen[r] {
-				t.Errorf("%q: %s twice in %v", tc.input, r, f.Rules)
+				t.Errorf("%q: %s twice in %v", tc.input, r, f.MatchedRules)
 			}
 			seen[r] = true
 		}
@@ -61,11 +61,11 @@ func TestFindingRulesKeepARegisteredValueUnderAGrammarRule(t *testing.T) {
 	}
 	gh := "gh" + "p_" + strings.Repeat("a1", 18)
 	got := redact.Default().Find([]byte("Authorization: " + bw + gh))
-	if len(got) != 1 || got[0].Rule != "bearer" || !reflect.DeepEqual(got[0].Rules, []string{"bearer", "github_token"}) {
+	if len(got) != 1 || got[0].Rule != "bearer" || !reflect.DeepEqual(got[0].MatchedRules, []string{"bearer", "github_token"}) {
 		t.Errorf("vendor token under a header: %+v", got)
 	}
 	prose := redact.Default().Find([]byte("the " + bw + tok + " is required"))
-	if len(prose) != 1 || !reflect.DeepEqual(prose[0].Rules, []string{"bearer"}) {
+	if len(prose) != 1 || !reflect.DeepEqual(prose[0].MatchedRules, []string{"bearer"}) {
 		t.Errorf("prose: %+v", prose)
 	}
 }

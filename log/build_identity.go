@@ -9,7 +9,7 @@ import (
 
 const unknownGitCommit = "unknown"
 
-// LogBuildIdentity logs a single "build identity" record carrying the binary's
+// BuildIdentity logs a single "build identity" record carrying the binary's
 // version and resolved git commit. An empty version renders as "dev"; the commit
 // is resolved from build info when gitCommit is empty or "dev". A nil logger
 // falls back to slog.Default.

@@ -56,7 +56,7 @@ func TestGeneratedChild(t *testing.T) {
 		wg.Wait()
 	case "emit":
 		values := []string{d.Registered[0].Value, d.Registered[1].Value}
-		if redacttest.Emit(os.Stdout, values) != nil || redacttest.Emit(os.Stderr, values) != nil {
+		if redacttest.WriteVariants(os.Stdout, values) != nil || redacttest.WriteVariants(os.Stderr, values) != nil {
 			os.Exit(3)
 		}
 	case "lines", "all":
@@ -112,7 +112,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			logger, err := logging.New(logging.Config{Service: "keel-dev", Redactor: e, Console: logging.ConsoleJSON, Writer: console, TextDir: dir, JSONLDir: dir, ConsoleVerbosity: slog.LevelDebug})
+			logger, err := logging.New(logging.Config{Service: "keel-dev", Redactor: e, Console: logging.ConsoleJSON, ConsoleWriter: console, TextDir: dir, JSONLDir: dir, ConsoleLevel: slog.LevelDebug})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -152,7 +152,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 				if useSlog {
 					req.Logger = logger.Slog()
 				}
-				child, err := procexec.ProcessStart(context.Background(), req)
+				child, err := procexec.Start(context.Background(), req)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -200,14 +200,14 @@ func TestGeneratedRealSinks(t *testing.T) {
 			if err := console.Close(); err != nil {
 				t.Fatal(err)
 			}
-			verifyGeneratedLifecycle(t, d, modes, binary, consolePath, logger.JSONLLogPath(), logger.TextLogPath())
+			verifyGeneratedLifecycle(t, d, modes, binary, consolePath, logger.RunLogPath(), logger.TextLogPath())
 			var values []string
 			for _, line := range d.ChildLines {
 				for _, span := range line.Spans {
 					values = append(values, strings.Split(span.Value, "\n")...)
 				}
 			}
-			for _, path := range []string{consolePath, logger.TextLogPath(), logger.JSONLLogPath()} {
+			for _, path := range []string{consolePath, logger.TextLogPath(), logger.RunLogPath()} {
 				hits, err := redacttest.Sweep([]string{path}, values)
 				if err != nil || len(hits) != 0 {
 					t.Errorf("%s leaked %d planted values: %v", filepath.Base(path), len(hits), err)
@@ -222,11 +222,11 @@ func TestGeneratedRealSinks(t *testing.T) {
 				}
 			}
 			var emitted bytes.Buffer
-			if err := redacttest.Emit(&emitted, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
+			if err := redacttest.WriteVariants(&emitted, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
 				t.Fatal(err)
 			}
 			expectedChild += 2 * bytes.Count(emitted.Bytes(), []byte{'\n'})
-			for _, jsonPath := range []string{consolePath, logger.JSONLLogPath()} {
+			for _, jsonPath := range []string{consolePath, logger.RunLogPath()} {
 				raw, err := os.ReadFile(jsonPath)
 				if err != nil {
 					t.Fatal(err)
@@ -394,7 +394,7 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts++
-	child, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	child, err := procexec.Start(context.Background(), procexec.Request{
 		Program: binary, Args: []string{"-test.run=^TestGeneratedChild$"},
 		Env:    procexec.NewEnv().InheritAll().Set("KEEL_FIXTURE_CHILD", "all").Set("GORACE", "atexit_sleep_ms=0"),
 		Stdout: capture, Stderr: capture,
@@ -433,7 +433,7 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			logger, err := logging.New(logging.Config{Service: "keel-dev", Console: logging.ConsoleJSON, Writer: f, TextDir: dir, JSONLDir: dir})
+			logger, err := logging.New(logging.Config{Service: "keel-dev", Console: logging.ConsoleJSON, ConsoleWriter: f, TextDir: dir, JSONLDir: dir})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -460,7 +460,7 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 			if err := f.Close(); err != nil {
 				t.Fatal(err)
 			}
-			paths := map[string]string{"raw": rawPath, "console": consolePath, "text": logger.TextLogPath(), "json": logger.JSONLLogPath()}
+			paths := map[string]string{"raw": rawPath, "console": consolePath, "text": logger.TextLogPath(), "json": logger.RunLogPath()}
 			for _, destination := range line.Destinations {
 				for _, span := range line.Spans {
 					assertControlHits(t, paths[destination], strings.Split(span.Value, "\n"))
@@ -476,7 +476,7 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			logger, err := logging.New(logging.Config{Service: "keel-dev", Console: logging.ConsoleJSON, Writer: f, TextDir: dir, JSONLDir: dir})
+			logger, err := logging.New(logging.Config{Service: "keel-dev", Console: logging.ConsoleJSON, ConsoleWriter: f, TextDir: dir, JSONLDir: dir})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,7 +495,7 @@ func TestGeneratedSinkPositiveControls(t *testing.T) {
 			if err := f.Close(); err != nil {
 				t.Fatal(err)
 			}
-			paths := map[string]string{"console": path, "text": logger.TextLogPath(), "json": logger.JSONLLogPath()}
+			paths := map[string]string{"console": path, "text": logger.TextLogPath(), "json": logger.RunLogPath()}
 			for _, destination := range record.Destinations {
 				assertControlHits(t, paths[destination], record.ControlValues)
 			}
@@ -768,7 +768,7 @@ func expectedChildTruncations(t *testing.T, d redactdata.Dataset, mode string) m
 	}
 	if mode == "emit" {
 		var raw bytes.Buffer
-		if err := redacttest.Emit(&raw, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
+		if err := redacttest.WriteVariants(&raw, []string{d.Registered[0].Value, d.Registered[1].Value}); err != nil {
 			t.Fatal(err)
 		}
 		add("stdout", raw.Bytes())

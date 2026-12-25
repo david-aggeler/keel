@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/codex"
@@ -250,8 +251,8 @@ func TestRun_ParsesResultEvent(t *testing.T) {
 	if res.Text != "HELLO-WORLD-SKILL-ACTIVATED v2" {
 		t.Errorf("Text = %q", res.Text)
 	}
-	if res.NumTurns != 4 || res.DurationMS != 12345 || res.CostUSD != 0.0123 {
-		t.Errorf("metrics = turns=%d dur=%d cost=%f", res.NumTurns, res.DurationMS, res.CostUSD)
+	if res.Turns != 4 || res.ReportedDuration != 12345*time.Millisecond || res.CostUSD != 0.0123 {
+		t.Errorf("metrics = turns=%d dur=%d cost=%f", res.Turns, res.ReportedDuration, res.CostUSD)
 	}
 	if res.Usage.InputTokens != 42 || res.Usage.OutputTokens != 17 ||
 		res.Usage.CacheCreationInputTokens != 1000 || res.Usage.CacheReadInputTokens != 9000 {
@@ -441,7 +442,7 @@ func TestVersion_ReturnsErrorOnUnresolvableBinary(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-2
-func TestRun_UsesProcessStartWithClaudeStreamAdapterAndPreservesResult(t *testing.T) {
+func TestRun_UsesStartWithClaudeStreamAdapterAndPreservesResult(t *testing.T) {
 	dir := t.TempDir()
 	argvFile := filepath.Join(dir, "argv.txt")
 	stream := strings.Join([]string{
@@ -452,10 +453,10 @@ func TestRun_UsesProcessStartWithClaudeStreamAdapterAndPreservesResult(t *testin
 
 	var logBuf bytes.Buffer
 	logger, err := logging.New(logging.Config{
-		Service:          "claudecli-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "claudecli-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -469,7 +470,7 @@ func TestRun_UsesProcessStartWithClaudeStreamAdapterAndPreservesResult(t *testin
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.Text != "done" || res.NumTurns != 2 || res.DurationMS != 3456 || res.CostUSD != 0.0042 {
+	if res.Text != "done" || res.Turns != 2 || res.ReportedDuration != 3456*time.Millisecond || res.CostUSD != 0.0042 {
 		t.Fatalf("Result = %+v, want parsed final result event", res)
 	}
 	if res.Usage.TotalInput() != 5+11+13 {
@@ -528,9 +529,9 @@ func TestRun_OutputCapExceededAfterResultEventFailsTheRun(t *testing.T) {
 	stub := writeStub(t, stdout.String(), 1)
 
 	_, err := Run(context.Background(), Request{
-		Prompt:         "x",
-		Bin:            stub,
-		MaxOutputBytes: 4096,
+		Prompt:            "x",
+		Bin:               stub,
+		OutputBudgetBytes: 4096,
 	})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)

@@ -50,7 +50,7 @@ func TestSchemasDriftAgainstGoTypes(t *testing.T) {
 		{"desired-state", reflect.TypeOf(DesiredStateDocument{}), ""},
 		{"desired-state devtool", reflect.TypeOf(DevtoolMetadata{}), "#/properties/devtool"},
 		{"desired-state group", reflect.TypeOf(DesiredStateGroup{}), "#/$defs/group"},
-		{"desired-state desired_state", reflect.TypeOf(DesiredState{}), "#/$defs/desired_state"},
+		{"desired-state desired_state", reflect.TypeOf(DesiredStateRow{}), "#/$defs/desired_state"},
 		{"run-event", reflect.TypeOf(RunEvent{}), ""},
 		{"run-event location", reflect.TypeOf(RunLocation{}), "#/properties/location"},
 		{"run-event artifact", reflect.TypeOf(RunArtifact{}), "#/properties/artifact"},

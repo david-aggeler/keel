@@ -89,7 +89,7 @@ func TestQuietRaisesConsoleFloorToWarn(t *testing.T) {
 // DHF-TEST: keel/requirement-166
 func TestQuietAndVerboseTogetherAreAUsageError(t *testing.T) {
 	_, _, err := cli.ParseGlobalConfig([]string{"-q", "--verbose"})
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) {
 		t.Fatalf("-q --verbose error = %v, want UsageError", err)
 	}
@@ -110,7 +110,7 @@ func TestColorPolicyParsesEveryValueAndRejectsOthers(t *testing.T) {
 	}
 	for _, argv := range [][]string{{"--color=sometimes"}, {"--color"}, {"--color="}} {
 		_, _, err := cli.ParseGlobalConfig(argv)
-		var usage cli.UsageError
+		var usage *cli.UsageError
 		if !errors.As(err, &usage) || usage.ExitCode() != 2 {
 			t.Fatalf("%q error = %v, want UsageError exit 2", argv, err)
 		}
@@ -178,7 +178,7 @@ func TestCommandDeclaredOperatorFlagNamesStayCommandWords(t *testing.T) {
 		Config: cli.Config{Program: "tool"},
 		Subcommands: []*cli.CommandSpec{{
 			Name:  "fmt",
-			Flags: []cli.FlagSpec{{Name: "color", Value: "x"}, {Name: "quiet", Alias: "q"}},
+			Flags: []cli.FlagSpec{{Name: "color", Placeholder: "x"}, {Name: "quiet", Alias: "q"}},
 		}},
 	}
 	cfg, words, err := root.ParseGlobalConfig([]string{"fmt", "--color=red", "-q"})
@@ -198,17 +198,17 @@ func TestHelpWidthWrapsFlagDescriptions(t *testing.T) {
 	long := "Select the console output protocol for this very long description that must wrap."
 	root := &cli.CommandSpec{
 		Name:   "tool",
-		Config: cli.Config{Program: "tool", Usage: "tool <command>"},
+		Config: cli.Config{Program: "tool", ErrorUsage: "tool <command>"},
 		Subcommands: []*cli.CommandSpec{{
 			Name:    "run",
 			Short:   "Run it.",
-			Flags:   []cli.FlagSpec{{Name: "long", Short: long}},
+			Flags:   []cli.FlagSpec{{Name: "long", Description: long}},
 			Handler: func(context.Context, []string) error { return nil },
 		}},
 	}
 	var buf bytes.Buffer
 	cmd := root.Subcommands[0]
-	root.InheritConfig()
+	root.Start([]string{"--mode", "human"})
 	root.SetHelpWidth(40)
 	cmd.RenderCommandHelp(&buf, []string{"run"})
 	for _, line := range strings.Split(buf.String(), "\n") {

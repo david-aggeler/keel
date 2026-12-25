@@ -48,15 +48,15 @@ func TestCaptureGrowthAndDefaultLimit(t *testing.T) {
 	for _, limit := range []int{0, -1} {
 		c := procexec.NewCapture(limit)
 		chunk := []byte(strings.Repeat("x", 1024*1024))
-		for range procexec.DefaultMaxOutputBytes / len(chunk) {
+		for range procexec.DefaultCaptureBytes / len(chunk) {
 			if n, err := c.Write(chunk); n != len(chunk) || err != nil {
 				t.Fatalf("default Write = %d, %v", n, err)
 			}
 		}
-		if c.Len() != procexec.DefaultMaxOutputBytes || cap(c.Bytes()) > procexec.DefaultMaxOutputBytes {
+		if c.Len() != procexec.DefaultCaptureBytes || cap(c.Bytes()) > procexec.DefaultCaptureBytes {
 			t.Fatalf("default len/cap = %d/%d", c.Len(), cap(c.Bytes()))
 		}
-		if n, err := c.Write([]byte("!")); n != 0 || !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "DefaultMaxOutputBytes") {
+		if n, err := c.Write([]byte("!")); n != 0 || !errors.Is(err, procexec.ErrOutputLimitExceeded) || !strings.Contains(err.Error(), "DefaultCaptureBytes") {
 			t.Fatalf("default overflow = %d, %v", n, err)
 		}
 	}

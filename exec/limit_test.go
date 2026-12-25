@@ -41,7 +41,7 @@ func TestLimitStateReached(t *testing.T) {
 		{"reported below the threshold", procexec.LimitState{Reported: true, UsedFraction: 0.99}, false},
 		{"reported at the threshold", procexec.LimitState{Reported: true, UsedFraction: procexec.LimitReachedFraction}, true},
 		{"reported above the threshold", procexec.LimitState{Reported: true, UsedFraction: 1.5}, true},
-		{"executor said so below the threshold", procexec.LimitState{Reported: true, UsedFraction: 0.4, ReachedReported: true}, true},
+		{"executor said so below the threshold", procexec.LimitState{Reported: true, UsedFraction: 0.4, ReportedReached: true}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

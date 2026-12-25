@@ -12,7 +12,7 @@ import (
 type outputFailure struct {
 	mu     sync.Mutex
 	err    error
-	reason string
+	reason KillReason
 	cancel func() error
 }
 
@@ -30,9 +30,9 @@ func (f *outputFailure) fail(err error) {
 		return
 	}
 	f.err = err
-	f.reason = "writer_error"
+	f.reason = KillReasonWriterError
 	if errors.Is(err, ErrOutputLimitExceeded) {
-		f.reason = "output_limit"
+		f.reason = KillReasonOutputLimit
 	}
 	f.mu.Unlock()
 	if f.cancel != nil {
@@ -40,7 +40,7 @@ func (f *outputFailure) fail(err error) {
 	}
 }
 
-func (f *outputFailure) setReason(reason string) {
+func (f *outputFailure) setReason(reason KillReason) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.reason == "" {
@@ -57,7 +57,7 @@ func (f *outputFailure) Err() error {
 	return f.err
 }
 
-func (f *outputFailure) Reason() string {
+func (f *outputFailure) Reason() KillReason {
 	if f == nil {
 		return ""
 	}

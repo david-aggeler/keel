@@ -23,8 +23,8 @@ func TestCodexRawPreservesBlankLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(r.Raw) != want || len(r.Events) != 2 {
-		t.Fatalf("Raw = %q, events = %d; want %q and two events", r.Raw, len(r.Events), want)
+	if string(r.RawStdout) != want || len(r.Events) != 2 {
+		t.Fatalf("Raw = %q, events = %d; want %q and two events", r.RawStdout, len(r.Events), want)
 	}
 }
 
@@ -45,7 +45,7 @@ func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
 		return n
 	}
 	codexBytes := func(r *codex.Result) int {
-		n := cap(r.Raw) + len(r.ThreadID) + cap(r.Events)*int(unsafe.Sizeof(codex.Event{}))
+		n := cap(r.RawStdout) + len(r.ThreadID) + cap(r.Events)*int(unsafe.Sizeof(codex.Event{}))
 		for _, ev := range r.Events {
 			n += len(ev.Type) + cap(ev.Raw)
 		}
@@ -57,14 +57,14 @@ func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
 		run          func(string, int) (int, bool, error)
 	}{
 		{"claude", `{"type":"result","result":"ok","permission_denials":[` + denials + `]}`, func(bin string, limit int) (int, bool, error) {
-			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit})
+			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
 			if r == nil {
 				return 0, false, err
 			}
 			return claudeBytes(r), true, err
 		}},
 		{"codex", "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n{\"type\":\"result\"}", func(bin string, limit int) (int, bool, error) {
-			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit})
+			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
 			if r == nil {
 				return 0, false, err
 			}
@@ -118,11 +118,11 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 		run  func(string, int) (bool, error)
 	}{
 		{"claude", func(bin string, limit int) (bool, error) {
-			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit, Timeout: 5 * time.Second})
+			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit, Timeout: 5 * time.Second})
 			return r == nil, err
 		}},
 		{"codex", func(bin string, limit int) (bool, error) {
-			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, MaxOutputBytes: limit, Timeout: 5 * time.Second})
+			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit, Timeout: 5 * time.Second})
 			return r == nil, err
 		}},
 	}
@@ -142,7 +142,7 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 					if !nilResult || !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 						t.Fatalf("nil Result = %v, err = %v; want nil Result and output-limit error", nilResult, err)
 					}
-					if !strings.Contains(err.Error(), "MaxOutputBytes") {
+					if !strings.Contains(err.Error(), "OutputBudgetBytes") {
 						t.Fatalf("limit source missing: %v", err)
 					}
 				})
@@ -154,8 +154,8 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 // DHF-TEST: keel/requirement-81, keel/ac-494
 func TestAdaptersBudgetAfterTerminalEvent(t *testing.T) {
 	bin := retentionStub(t, "printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}'\nhead -c 4096 /dev/zero >&2\n")
-	c, ce := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, MaxOutputBytes: 1024})
-	x, xe := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, MaxOutputBytes: 1024})
+	c, ce := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
+	x, xe := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
 	if c != nil || !errors.Is(ce, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("claude: Result = %v, err = %v", c, ce)
 	}

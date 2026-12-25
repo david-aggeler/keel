@@ -97,7 +97,7 @@ func consumerConsole(t *testing.T, argv ...string) string {
 	t.Helper()
 	var buf bytes.Buffer
 	cfg := loggerConfig(parseRuntime(t, argv...))
-	cfg.Writer = &buf
+	cfg.ConsoleWriter = &buf
 	logger, err := logging.New(cfg)
 	if err != nil {
 		t.Fatalf("logging.New: %v", err)

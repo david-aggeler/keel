@@ -16,7 +16,7 @@ func helpHeaderTree(version string) *CommandSpec {
 			Program:     "keel-demo",
 			Version:     version,
 			RootSummary: "keel-demo runs the log and exec showcase.",
-			Usage:       "keel-demo <command> [args]",
+			ErrorUsage:  "keel-demo <command> [args]",
 		},
 		Subcommands: []*CommandSpec{
 			{

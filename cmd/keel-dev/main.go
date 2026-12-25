@@ -23,7 +23,6 @@ import (
 	keel "github.com/david-aggeler/keel"
 	"github.com/david-aggeler/keel/cli"
 	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/term"
 )
 
 func main() {
@@ -59,10 +58,10 @@ func run(argv []string) int {
 	defer closeSinks()
 
 	// DHF-REQ: keel/requirement-11 — human-mode banner + build identity through
-	// keel/log's own presentation surface (Header, LogBuildIdentity).
+	// keel/log's own presentation surface (Header, BuildIdentity).
 	if !cfg.NoHeader {
 		logger.Header("keel-dev "+words[0], versionString())
-		logger.LogBuildIdentity(versionString(), "")
+		logger.BuildIdentity(versionString(), "")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -100,7 +99,7 @@ func buildLogger(rt cli.RuntimeConfig, logDir string) (*logging.Logger, func(), 
 func openRunLogger(cfg logging.Config, logDir string) (*logging.Logger, func(), error) {
 	cfg.TextDir = logDir
 	cfg.JSONLDir = logDir
-	cfg.PerRun = true
+	cfg.PerRunJSONL = true
 	logger, err := logging.New(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -119,7 +118,7 @@ func newLogger(rt cli.RuntimeConfig) *slog.Logger {
 func consoleLogger(cfg logging.Config) *slog.Logger {
 	logger, err := logging.New(cfg)
 	if err != nil {
-		return slog.New(slog.NewTextHandler(cfg.Writer, nil))
+		return slog.New(slog.NewTextHandler(cfg.ConsoleWriter, nil))
 	}
 	return logger.Slog()
 }
@@ -137,9 +136,9 @@ func consoleForMode(mode string) (logging.Console, error) {
 	}
 	switch parsed {
 	case cli.ModeHuman:
-		return logging.ConsolePlain, nil
+		return logging.ConsoleHuman, nil
 	case cli.ModeAI:
-		return logging.ConsoleSparseAI, nil
+		return logging.ConsoleAI, nil
 	case cli.ModeJSON:
 		return logging.ConsoleJSON, nil
 	default:
@@ -164,9 +163,8 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 	color := rt.EffectiveColor()
 	cfg := logging.CLIProfile("keel-dev")
 	cfg.Console = console
-	cfg.ConsoleVerbosity = rt.ConsoleLevel(slog.LevelInfo)
-	cfg.ForceColor = color == term.ColorAlways
-	cfg.DisableColor = color == term.ColorNever
+	cfg.ConsoleLevel = rt.ConsoleLevel(slog.LevelInfo)
+	cfg.Color = color
 	cfg.ConsoleOmitKeys = []string{"service"}
 	return cfg
 }
@@ -178,14 +176,14 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 func exitFor(logger *slog.Logger, err error) int {
 	if err != nil {
 		_ = logging.FromSlog(logger).Failure("keel-dev failed", err)
-		var usage cli.UsageError
+		var usage *cli.UsageError
 		if errors.As(err, &usage) {
 			return usage.ExitCode()
 		}
 		var opErr *logging.OperationalError
 		if errors.As(err, &opErr) {
-			if opErr.ExitCode != 0 {
-				return opErr.ExitCode
+			if opErr.ExitStatus != 0 {
+				return opErr.ExitStatus
 			}
 		}
 		var exitErr *exec.ExitError

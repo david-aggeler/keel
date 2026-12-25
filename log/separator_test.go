@@ -45,10 +45,10 @@ func TestConsolePlainSeparatorIsOneGutterWithAndWithoutAMessage(t *testing.T) {
 
 	newConsole := func(buf *bytes.Buffer) *logging.Logger {
 		return mustNewLogger(t, logging.Config{
-			Console:          logging.ConsolePlain,
-			Service:          "cli",
-			ConsoleVerbosity: slog.LevelDebug,
-			Writer:           buf,
+			Console:       logging.ConsoleHuman,
+			Service:       "cli",
+			ConsoleLevel:  slog.LevelDebug,
+			ConsoleWriter: buf,
 		})
 	}
 
@@ -57,7 +57,7 @@ func TestConsolePlainSeparatorIsOneGutterWithAndWithoutAMessage(t *testing.T) {
 	got := consoleBody(t, strings.TrimSuffix(attrsOnly.String(), "\n"))
 	const wantAttrsOnly = "INFO  service=cli activity=ci-extra-lint target=schema work=started"
 	if got != wantAttrsOnly {
-		t.Fatalf("attrs-only ConsolePlain line:\n got %q\nwant %q", got, wantAttrsOnly)
+		t.Fatalf("attrs-only ConsoleHuman line:\n got %q\nwant %q", got, wantAttrsOnly)
 	}
 
 	var withMessage bytes.Buffer
@@ -65,7 +65,7 @@ func TestConsolePlainSeparatorIsOneGutterWithAndWithoutAMessage(t *testing.T) {
 	got = consoleBody(t, strings.TrimSuffix(withMessage.String(), "\n"))
 	const wantWithMessage = "INFO  build identity service=cli version=1.6.1.6505 git_commit=75f492758"
 	if got != wantWithMessage {
-		t.Fatalf("message-bearing ConsolePlain line:\n got %q\nwant %q", got, wantWithMessage)
+		t.Fatalf("message-bearing ConsoleHuman line:\n got %q\nwant %q", got, wantWithMessage)
 	}
 }
 
@@ -80,12 +80,12 @@ func TestHumanTextFileSeparatorIsOneTabWithAndWithoutAMessage(t *testing.T) {
 		dir := t.TempDir()
 		var console bytes.Buffer
 		logger := mustNewLogger(t, logging.Config{
-			Console:          logging.ConsolePlain,
-			Service:          "cli",
-			ConsoleVerbosity: slog.LevelDebug,
-			FileVerbosity:    slog.LevelDebug,
-			Writer:           &console,
-			TextDir:          dir,
+			Console:       logging.ConsoleHuman,
+			Service:       "cli",
+			ConsoleLevel:  slog.LevelDebug,
+			FileLevel:     slog.LevelDebug,
+			ConsoleWriter: &console,
+			TextDir:       dir,
 		})
 		logger.Info(msg, attrs...)
 		if err := logger.Close(); err != nil {
@@ -129,12 +129,12 @@ func TestMachineSinksAreUnaffectedByTheSeparatorRule(t *testing.T) {
 	var sparse bytes.Buffer
 	dir := t.TempDir()
 	logger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsoleSparseAI,
-		Service:          "cli",
-		ConsoleVerbosity: slog.LevelDebug,
-		FileVerbosity:    slog.LevelDebug,
-		Writer:           &sparse,
-		JSONLDir:         dir,
+		Console:       logging.ConsoleAI,
+		Service:       "cli",
+		ConsoleLevel:  slog.LevelDebug,
+		FileLevel:     slog.LevelDebug,
+		ConsoleWriter: &sparse,
+		JSONLDir:      dir,
 	})
 	logger.Info("", "activity", "ci-extra-lint", "work", "started")
 	if err := logger.Close(); err != nil {
@@ -147,7 +147,7 @@ func TestMachineSinksAreUnaffectedByTheSeparatorRule(t *testing.T) {
 		t.Fatalf("sparse-AI console line:\n got %q\nwant %q", sparseLine, wantSparse)
 	}
 
-	jsonlBytes, err := os.ReadFile(logger.JSONLLogPath())
+	jsonlBytes, err := os.ReadFile(logger.RunLogPath())
 	if err != nil {
 		t.Fatalf("read jsonl log: %v", err)
 	}

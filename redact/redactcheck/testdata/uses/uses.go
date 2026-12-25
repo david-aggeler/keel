@@ -28,5 +28,5 @@ func Close() {}
 
 func Trusted(e *procexec.Env, l *logging.Logger) {
 	e.SetSecretURL("URL", u)
-	_ = l.RegisterURL("url", u)
+	_ = l.RegisterSecretURL("url", u)
 }

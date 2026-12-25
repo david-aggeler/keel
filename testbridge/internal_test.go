@@ -295,7 +295,7 @@ func TestRunWriterStampsPersistsAndRejectsInvalidEvents(t *testing.T) {
 	writer, closeWriter, err := newRunWriter(Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      slog.New(slog.NewTextHandler(&logs, nil)),
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 		Now:      func() time.Time { return time.Unix(3, 0).UTC() },
 	}, Workspace{Root: root, Node: "node"}, "run-1", "")
 	if err != nil {
@@ -330,10 +330,10 @@ func TestPrivateHelpersCoverDefaultsAndErrors(t *testing.T) {
 	if got := runtimeRoot(Runtime{}, fake); got != root {
 		t.Fatalf("runtimeRoot empty = %q, want bridge root", got)
 	}
-	if got := (RunError{ExitCode: 7}).Error(); got != "testbridge run exited 7" {
+	if got := (&RunError{code: 7}).Error(); got != "keel/testbridge: run exited 7" {
 		t.Fatalf("nil RunError text = %q", got)
 	}
-	if err := CommandSpec(fake).Dispatch(context.Background(), []string{"test-bridge", "discover", "--format"}); err == nil || !strings.Contains(err.Error(), "--format requires a value") {
+	if err := NewCommandSpec(fake).Dispatch(context.Background(), []string{"test-bridge", "discover", "--format"}); err == nil || !strings.Contains(err.Error(), "--format requires a value") {
 		t.Fatalf("discover missing format err = %v", err)
 	}
 	if err := writeDocument(Runtime{}, vscode.RunEvent{}); err == nil || !strings.Contains(err.Error(), "run-event missing") {
@@ -406,13 +406,13 @@ func TestBridgeLaneFileIDDerivesGenericNamespaceSegments(t *testing.T) {
 	}{
 		{
 			name:  "lane namespace",
-			item:  vscode.TestItem{ID: "openbrain-dev::lane::acceptance"},
+			item:  vscode.TestItem{ID: "keel-dev::lane::acceptance"},
 			id:    "acceptance",
 			label: "acceptance",
 		},
 		{
 			name:  "non-lane namespace",
-			item:  vscode.TestItem{ID: "openbrain-dev::suite::acceptance"},
+			item:  vscode.TestItem{ID: "keel-dev::suite::acceptance"},
 			id:    "acceptance",
 			label: "acceptance",
 		},
@@ -629,7 +629,7 @@ func TestValidateDocumentRejectsProtocolEdgeCases(t *testing.T) {
 				Devtool:     vscode.DevtoolMetadata{Name: "tool", Version: "v1"},
 				Groups: []vscode.DesiredStateGroup{{
 					Label: "group",
-					Rows: []vscode.DesiredState{
+					Rows: []vscode.DesiredStateRow{
 						validDesiredState("row-a", "shared"),
 						validDesiredState("row-b", "shared"),
 					},
@@ -639,7 +639,7 @@ func TestValidateDocumentRejectsProtocolEdgeCases(t *testing.T) {
 		},
 		{
 			name: "desired invalid row kind",
-			doc: desiredStateDoc(now, vscode.DesiredState{
+			doc: desiredStateDoc(now, vscode.DesiredStateRow{
 				Resource: "row-kind",
 				Kind:     "nonsense",
 				Desired:  "available",
@@ -651,7 +651,7 @@ func TestValidateDocumentRejectsProtocolEdgeCases(t *testing.T) {
 		},
 		{
 			name: "desired invalid row status",
-			doc: desiredStateDoc(now, vscode.DesiredState{
+			doc: desiredStateDoc(now, vscode.DesiredStateRow{
 				Resource: "row-status",
 				Kind:     "tool",
 				Desired:  "available",
@@ -663,7 +663,7 @@ func TestValidateDocumentRejectsProtocolEdgeCases(t *testing.T) {
 		},
 		{
 			name: "desired invalid row action",
-			doc: desiredStateDoc(now, vscode.DesiredState{
+			doc: desiredStateDoc(now, vscode.DesiredStateRow{
 				Resource: "row-action",
 				Kind:     "tool",
 				Desired:  "available",
@@ -725,7 +725,7 @@ func TestValidateDocumentRejectsProtocolEdgeCases(t *testing.T) {
 	}
 }
 
-func desiredStateDoc(now time.Time, rows ...vscode.DesiredState) vscode.DesiredStateDocument {
+func desiredStateDoc(now time.Time, rows ...vscode.DesiredStateRow) vscode.DesiredStateDocument {
 	return vscode.DesiredStateDocument{
 		Version:     3,
 		Workspace:   "workspace",
@@ -738,8 +738,8 @@ func desiredStateDoc(now time.Time, rows ...vscode.DesiredState) vscode.DesiredS
 	}
 }
 
-func validDesiredState(resource, runID string) vscode.DesiredState {
-	return vscode.DesiredState{
+func validDesiredState(resource, runID string) vscode.DesiredStateRow {
+	return vscode.DesiredStateRow{
 		Resource: resource,
 		Kind:     "tool",
 		Desired:  "available",
@@ -768,14 +768,14 @@ func (b laneOnlyBridge) Lanes(context.Context) ([]vscode.TestItem, error) {
 	return b.lanes, nil
 }
 
-func (b *maintenanceBridge) ClearState(context.Context, RunRequest, vscode.RunEventWriter) (int, error) {
+func (b *maintenanceBridge) ClearState(context.Context, RunRequest, vscode.RunEventSink) (int, error) {
 	b.cleared = true
 	return 0, nil
 }
 
 func eventsContain(events []vscode.RunEvent, event, testID string) bool {
 	for _, candidate := range events {
-		if candidate.Event == event && candidate.TestID == testID {
+		if string(candidate.Event) == event && candidate.TestID == testID {
 			return true
 		}
 	}
@@ -784,7 +784,7 @@ func eventsContain(events []vscode.RunEvent, event, testID string) bool {
 
 func writeRunStream(t *testing.T, dir, name, event string, when time.Time) {
 	t.Helper()
-	line, err := vscode.MarshalRunEventJSONL(vscode.RunEvent{Event: event, Time: when})
+	line, err := vscode.MarshalRunEventJSONL(vscode.RunEvent{Event: vscode.RunEventKind(event), Time: when})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -805,7 +805,7 @@ func (b internalBridge) DesiredState(context.Context, []string) (DesiredStateDec
 	return DesiredStateDeclaration{}, nil
 }
 
-func (b internalBridge) Run(context.Context, RunRequest, vscode.RunEventWriter) (int, error) {
+func (b internalBridge) Run(context.Context, RunRequest, vscode.RunEventSink) (int, error) {
 	return 0, nil
 }
 

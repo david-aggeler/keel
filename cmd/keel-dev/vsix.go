@@ -45,7 +45,7 @@ func vsixCommandSpec() *cli.CommandSpec {
 		Subcommands: []*cli.CommandSpec{
 			{
 				Name:        "ci",
-				Use:         "vsix ci",
+				UsageSuffix: "vsix ci",
 				Short:       "Run Keel Test Bridge VSIX checks.",
 				Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}},
 				Handler:     handleVSIXGate,

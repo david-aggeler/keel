@@ -34,7 +34,7 @@ func TestGitCredentialHostMatrix(t *testing.T) {
 	env := procexec.NewEnv().Inherit("PATH").Set("HOME", home).Set("GIT_CONFIG_NOSYSTEM", "1").Set("GIT_TRACE", trace).SetGitCredential("https://a.example", "ua", redact.NewSecret("host-a-canary")).SetGitCredential("http://b.example:8443", "ub", redact.NewSecret("host-b-canary"))
 	run := func(op, input string) string {
 		out := procexec.NewCapture(4096)
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "git", Args: []string{"credential", op}, Env: env, Stdin: strings.NewReader(input), Stdout: out, Dir: home})
+		p, err := procexec.Start(context.Background(), procexec.Request{Program: "git", Args: []string{"credential", op}, Env: env, Stdin: strings.NewReader(input), Stdout: out, Dir: home})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -129,7 +129,7 @@ func TestGitCredentialHostMatrix(t *testing.T) {
 			e.Set("GIT_TERMINAL_PROMPT", value)
 		}
 		out := procexec.NewCapture(8192)
-		p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: e, Stdout: out})
+		p, err := procexec.Start(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: e, Stdout: out})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,6 +3,7 @@ package log_test
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/david-aggeler/keel/term"
 	"io"
 	"log/slog"
 	"os"
@@ -21,24 +22,24 @@ import (
 // disable color, color-on forces it, and redirected sends the console to a
 // file instead of an in-memory writer.
 type eventTimeProfile struct {
-	name         string
-	level        slog.Level
-	forceColor   bool
-	disableColor bool
-	redirected   bool
+	name  string
+	level slog.Level
+	color term.ColorPolicy
+
+	redirected bool
 }
 
 var eventTimeMachineProfiles = []eventTimeProfile{
 	{name: "default", level: slog.LevelInfo},
 	{name: "verbose", level: slog.LevelDebug},
 	{name: "quiet", level: slog.LevelWarn},
-	{name: "plain", level: slog.LevelInfo, disableColor: true},
+	{name: "plain", level: slog.LevelInfo, color: term.ColorNever},
 	{name: "redirected", level: slog.LevelInfo, redirected: true},
 }
 
 var eventTimeHumanProfiles = append(slicesCloneProfiles(eventTimeMachineProfiles),
-	eventTimeProfile{name: "color-on", level: slog.LevelInfo, forceColor: true},
-	eventTimeProfile{name: "color-off", level: slog.LevelInfo, disableColor: true},
+	eventTimeProfile{name: "color-on", level: slog.LevelInfo, color: term.ColorAlways},
+	eventTimeProfile{name: "color-off", level: slog.LevelInfo, color: term.ColorNever},
 )
 
 func slicesCloneProfiles(in []eventTimeProfile) []eventTimeProfile {
@@ -63,12 +64,11 @@ func runEventTimeProfile(t *testing.T, console logging.Console, p eventTimeProfi
 		w = f
 	}
 	logger := mustNewLogger(t, logging.Config{
-		Service:          "svc",
-		Console:          console,
-		ConsoleVerbosity: p.level,
-		Writer:           w,
-		ForceColor:       p.forceColor,
-		DisableColor:     p.disableColor,
+		Service:       "svc",
+		Console:       console,
+		ConsoleLevel:  p.level,
+		ConsoleWriter: w,
+		Color:         p.color,
 	})
 
 	before = time.Now()
@@ -138,7 +138,7 @@ func assertMachineTS(t *testing.T, line string, before, after time.Time) map[str
 func TestAIConsoleEveryEventCarriesTSUnderEveryProfile(t *testing.T) {
 	for _, p := range eventTimeMachineProfiles {
 		t.Run(p.name, func(t *testing.T) {
-			lines, before, after := runEventTimeProfile(t, logging.ConsoleSparseAI, p)
+			lines, before, after := runEventTimeProfile(t, logging.ConsoleAI, p)
 			events := map[string]bool{}
 			for _, line := range lines {
 				obj := assertMachineTS(t, line, before, after)
@@ -180,7 +180,7 @@ var (
 func TestHumanConsoleEveryLineBeginsWithEventTimeUnderEveryProfile(t *testing.T) {
 	for _, p := range eventTimeHumanProfiles {
 		t.Run(p.name, func(t *testing.T) {
-			lines, before, after := runEventTimeProfile(t, logging.ConsolePlain, p)
+			lines, before, after := runEventTimeProfile(t, logging.ConsoleHuman, p)
 			lo := before.Truncate(time.Second)
 			hi := after.Truncate(time.Second)
 			for _, line := range lines {

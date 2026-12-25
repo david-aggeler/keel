@@ -59,7 +59,7 @@ func (s *stdStreams) Stderr() string { return s.read(s.stderr) }
 func TestZeroValueWriterSendsConsoleRecordsToStderr(t *testing.T) {
 	// keel/ac-696: Writer left nil → the Info record lands on stderr and
 	// stdout receives no bytes.
-	for _, console := range []logging.Console{logging.ConsoleSparseAI, logging.ConsolePlain, logging.ConsoleJSON} {
+	for _, console := range []logging.Console{logging.ConsoleAI, logging.ConsoleHuman, logging.ConsoleJSON} {
 		t.Run(string(console), func(t *testing.T) {
 			streams := swapStdStreams(t)
 			logger, err := logging.New(logging.Config{Service: "svc", Console: console})
@@ -132,8 +132,8 @@ func TestProfilesResolveToAmendableConfigForNew(t *testing.T) {
 				t.Fatalf("Console = %q, want a visible console", cfg.Console)
 			}
 			var buf strings.Builder
-			cfg.Writer = &buf
-			cfg.WarnWriter = nil
+			cfg.ConsoleWriter = &buf
+			cfg.ConsoleWarnWriter = nil
 			logger, err := logging.New(cfg)
 			if err != nil {
 				t.Fatalf("New: %v", err)
@@ -150,19 +150,19 @@ func TestProfilesResolveToAmendableConfigForNew(t *testing.T) {
 	}
 
 	cli := logging.CLIProfile("tool")
-	if cli.Writer != os.Stderr || cli.WarnWriter != nil {
-		t.Fatalf("CLI profile Writer=%v WarnWriter=%v, want stderr and no split", cli.Writer, cli.WarnWriter)
+	if cli.ConsoleWriter != os.Stderr || cli.ConsoleWarnWriter != nil {
+		t.Fatalf("CLI profile ConsoleWriter=%v ConsoleWarnWriter=%v, want stderr and no split", cli.ConsoleWriter, cli.ConsoleWarnWriter)
 	}
 	svc := logging.ServiceProfile("daemon")
-	if svc.Writer != os.Stdout || svc.WarnWriter != os.Stderr {
-		t.Fatalf("service profile Writer=%v WarnWriter=%v, want stdout and stderr", svc.Writer, svc.WarnWriter)
+	if svc.ConsoleWriter != os.Stdout || svc.ConsoleWarnWriter != os.Stderr {
+		t.Fatalf("service profile ConsoleWriter=%v ConsoleWarnWriter=%v, want stdout and stderr", svc.ConsoleWriter, svc.ConsoleWarnWriter)
 	}
 }
 
 // DHF-TEST: keel/requirement-167
 func TestChildOutputLevelIsReadableFromLogger(t *testing.T) {
 	var buf strings.Builder
-	logger, err := logging.New(logging.Config{Writer: &buf, ChildOutputLevel: slog.LevelWarn})
+	logger, err := logging.New(logging.Config{ConsoleWriter: &buf, ChildOutputLevel: slog.LevelWarn})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -181,7 +181,7 @@ func TestChildOutputLevelIsReadableFromLogger(t *testing.T) {
 func TestSeveritySplitRedactsOnBothBranches(t *testing.T) {
 	var low, high strings.Builder
 	cfg := logging.ServiceProfile("svc")
-	cfg.Writer, cfg.WarnWriter = &low, &high
+	cfg.ConsoleWriter, cfg.ConsoleWarnWriter = &low, &high
 	logger, err := logging.New(cfg)
 	if err != nil {
 		t.Fatalf("New: %v", err)

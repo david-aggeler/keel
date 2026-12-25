@@ -94,14 +94,14 @@ func categorizedHelpTestRoot() *CommandSpec {
 	return &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program: "tool",
-			Usage:   "tool <command>",
+			Program:    "tool",
+			ErrorUsage: "tool <command>",
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "first", Use: "first", HelpCategory: "Alpha", Short: "First."},
-			{Name: "second", Use: "second", HelpCategory: "Beta", Short: "Second."},
-			{Name: "third", Use: "third", HelpCategory: "Alpha", Short: "Third."},
-			{Name: "plain", Use: "plain", Short: "Plain."},
+			{Name: "first", UsageSuffix: "first", HelpCategory: "Alpha", Short: "First."},
+			{Name: "second", UsageSuffix: "second", HelpCategory: "Beta", Short: "Second."},
+			{Name: "third", UsageSuffix: "third", HelpCategory: "Alpha", Short: "Third."},
+			{Name: "plain", UsageSuffix: "plain", Short: "Plain."},
 		},
 	}
 }
@@ -134,8 +134,8 @@ func TestUncategorizedCommandListRendersWithoutHeading(t *testing.T) {
 // DHF-TEST: keel/ac-620
 func TestDeclaredHelpCategoriesKeepEveryHeading(t *testing.T) {
 	twoCategories := helpTestRootWithSubcommands(
-		&CommandSpec{Name: "first", Use: "first", HelpCategory: "Alpha", Short: "First."},
-		&CommandSpec{Name: "second", Use: "second", HelpCategory: "Beta", Short: "Second."},
+		&CommandSpec{Name: "first", UsageSuffix: "first", HelpCategory: "Alpha", Short: "First."},
+		&CommandSpec{Name: "second", UsageSuffix: "second", HelpCategory: "Beta", Short: "Second."},
 	)
 	var twoHelp bytes.Buffer
 	twoCategories.RenderRootHelp(&twoHelp)
@@ -146,7 +146,7 @@ func TestDeclaredHelpCategoriesKeepEveryHeading(t *testing.T) {
 	}
 
 	oneCategory := helpTestRootWithSubcommands(
-		&CommandSpec{Name: "first", Use: "first", HelpCategory: "Alpha", Short: "First."},
+		&CommandSpec{Name: "first", UsageSuffix: "first", HelpCategory: "Alpha", Short: "First."},
 	)
 	var oneHelp bytes.Buffer
 	oneCategory.RenderRootHelp(&oneHelp)
@@ -158,8 +158,8 @@ func TestDeclaredHelpCategoriesKeepEveryHeading(t *testing.T) {
 // DHF-TEST: keel/ac-620
 func TestDeclaredHelpCategoryNamedOtherKeepsItsHeading(t *testing.T) {
 	root := helpTestRootWithSubcommands(
-		&CommandSpec{Name: "first", Use: "first", HelpCategory: "Other", Short: "First."},
-		&CommandSpec{Name: "second", Use: "second", HelpCategory: "Other", Short: "Second."},
+		&CommandSpec{Name: "first", UsageSuffix: "first", HelpCategory: "Other", Short: "First."},
+		&CommandSpec{Name: "second", UsageSuffix: "second", HelpCategory: "Other", Short: "Second."},
 	)
 
 	var help bytes.Buffer
@@ -172,8 +172,8 @@ func TestDeclaredHelpCategoryNamedOtherKeepsItsHeading(t *testing.T) {
 // DHF-TEST: keel/ac-620
 func TestDeclaredHelpCategoryNamedOtherKeepsItsHeadingWhenAnUncategorizedCommandLeads(t *testing.T) {
 	root := helpTestRootWithSubcommands(
-		&CommandSpec{Name: "plain", Use: "plain", Short: "Plain."},
-		&CommandSpec{Name: "first", Use: "first", HelpCategory: "Other", Short: "First."},
+		&CommandSpec{Name: "plain", UsageSuffix: "plain", Short: "Plain."},
+		&CommandSpec{Name: "first", UsageSuffix: "first", HelpCategory: "Other", Short: "First."},
 	)
 
 	var help bytes.Buffer
@@ -187,14 +187,14 @@ func uncategorizedHelpTestRoot() *CommandSpec {
 	return &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program: "tool",
-			Usage:   "tool <command>",
+			Program:    "tool",
+			ErrorUsage: "tool <command>",
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "plain", Use: "plain", Short: "Plain."},
-			{Name: "workflow", Use: "workflow <command>", Short: "Workflow.", Subcommands: []*CommandSpec{
-				{Name: "inspect", Use: "inspect", Short: "Inspect."},
-				{Name: "replay", Use: "replay", Short: "Replay."},
+			{Name: "plain", UsageSuffix: "plain", Short: "Plain."},
+			{Name: "workflow", UsageSuffix: "workflow <command>", Short: "Workflow.", Subcommands: []*CommandSpec{
+				{Name: "inspect", UsageSuffix: "inspect", Short: "Inspect."},
+				{Name: "replay", UsageSuffix: "replay", Short: "Replay."},
 			}},
 		},
 	}
@@ -204,8 +204,8 @@ func helpTestRootWithSubcommands(subcommands ...*CommandSpec) *CommandSpec {
 	return &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program: "tool",
-			Usage:   "tool <command>",
+			Program:    "tool",
+			ErrorUsage: "tool <command>",
 		},
 		Subcommands: subcommands,
 	}
@@ -214,10 +214,10 @@ func helpTestRootWithSubcommands(subcommands ...*CommandSpec) *CommandSpec {
 // DHF-TEST: keel/ac-771
 func TestTopicHelpAndHelpJSONCarryDeclaredHelpCategories(t *testing.T) {
 	root := helpTestRootWithSubcommands(
-		&CommandSpec{Name: "workflow", Use: "workflow <command>", Short: "Workflow.", Subcommands: []*CommandSpec{
-			{Name: "compile", Use: "compile", HelpCategory: "Build", Short: "Compile."},
-			{Name: "unit", Use: "unit", HelpCategory: "Test", Short: "Unit."},
-			{Name: "link", Use: "link", HelpCategory: "Build", Short: "Link."},
+		&CommandSpec{Name: "workflow", UsageSuffix: "workflow <command>", Short: "Workflow.", Subcommands: []*CommandSpec{
+			{Name: "compile", UsageSuffix: "compile", HelpCategory: "Build", Short: "Compile."},
+			{Name: "unit", UsageSuffix: "unit", HelpCategory: "Test", Short: "Unit."},
+			{Name: "link", UsageSuffix: "link", HelpCategory: "Build", Short: "Link."},
 		}},
 	)
 

@@ -71,7 +71,7 @@ type DownResult struct {
 
 // Down removes the worktree for name. Its only input is inspectable state: the
 // checkout is removed when it holds nothing that removal would destroy, and
-// refused with [CodeBlocked] and a [StaleReport] naming every offending path or
+// refused with [CodeBlocked] and a [BlockerReport] naming every offending path or
 // commit when it does. No merge-status or ahead/behind-base query takes part in
 // the decision, so tear-down is callable before a merge, after one, or when no
 // merge will ever happen — the branch survives either way. The one place the
@@ -116,7 +116,7 @@ func (m *Manager) Down(ctx context.Context, name string, opts DownOptions) (Down
 	report := m.inspect(ctx, path, reg, registered)
 	if blocking := blockingItems(report, opts.Policy, opts.Force); !blocking.Empty() {
 		err := newError(op, CodeBlocked, path, "%s cannot be removed: %s", path, summarize(blocking))
-		err.Report = &blocking
+		err.Blockers = &blocking
 		return result, err
 	}
 
@@ -162,7 +162,7 @@ func (m *Manager) pruneAbsent(ctx context.Context, op string, result DownResult,
 		return result, err
 	}
 	if _, stillRegistered := lookup(regs, path); stillRegistered {
-		var report StaleReport
+		var report BlockerReport
 		report.add(Blocker{
 			Kind:        BlockerStaleRegistration,
 			Path:        path,
@@ -170,7 +170,7 @@ func (m *Manager) pruneAbsent(ctx context.Context, op string, result DownResult,
 			Remediation: "run `git worktree unlock " + path + "` once the reason for the lock is gone, then tear down again",
 		})
 		blocked := newError(op, CodeBlocked, path, "%s cannot be removed: %s", path, summarize(report))
-		blocked.Report = &report
+		blocked.Blockers = &report
 		return result, blocked
 	}
 	result.Outcome = DownPruned
@@ -238,11 +238,11 @@ func underPath(candidate, root string) bool {
 // a git-side problem to fix, standing inside the checkout is a caller-side one,
 // and content that cannot be unlinked is a filesystem fact no permission
 // changes.
-func blockingItems(report StaleReport, policy DownPolicy, force bool) StaleReport {
+func blockingItems(report BlockerReport, policy DownPolicy, force bool) BlockerReport {
 	if policy == DownPolicyDefault && !force {
 		return report
 	}
-	var kept StaleReport
+	var kept BlockerReport
 	for _, b := range report.Blockers {
 		if !downPolicyWaives(policy, force, b.Kind) {
 			kept.add(b)
@@ -266,7 +266,7 @@ func downPolicyWaives(policy DownPolicy, force bool, kind BlockerKind) bool {
 	}
 }
 
-func summarize(report StaleReport) string {
+func summarize(report BlockerReport) string {
 	seen := make(map[BlockerKind]int, len(report.Blockers))
 	var order []BlockerKind
 	for _, b := range report.Blockers {
@@ -285,9 +285,9 @@ func summarize(report StaleReport) string {
 // inspect accumulates every blocking item for a checkout that exists on disk.
 // It never stops at the first, and it never issues a mutating git command, so
 // [Manager.State] can hand the same report to a verifier that must not remediate.
-func (m *Manager) inspect(ctx context.Context, path string, reg registration, registered bool) StaleReport {
+func (m *Manager) inspect(ctx context.Context, path string, reg registration, registered bool) BlockerReport {
 	const op = "inspect"
-	var report StaleReport
+	var report BlockerReport
 
 	if !registered {
 		report.add(Blocker{
@@ -343,7 +343,7 @@ func (m *Manager) inspect(ctx context.Context, path string, reg registration, re
 // appendStatus turns porcelain status into one blocker per offending path.
 // Ignored files are excluded by git's own default; the caller's declared
 // exclusions are excluded by pathspec, so tooling bookkeeping never reads as work.
-func (m *Manager) appendStatus(ctx context.Context, op string, report *StaleReport, path string) {
+func (m *Manager) appendStatus(ctx context.Context, op string, report *BlockerReport, path string) {
 	args := []string{"status", "--porcelain", "--untracked-files=normal", "--", "."}
 	for _, exclude := range m.excludePaths {
 		args = append(args, ":(exclude)"+exclude)
@@ -415,7 +415,7 @@ func (m *Manager) appendStatus(ctx context.Context, op string, report *StaleRepo
 // commits to be, and the branch ref is what keeps them.
 //
 // DHF-REQ: keel/requirement-113 (keel/ac-523)
-func (m *Manager) appendUnpushed(ctx context.Context, op string, report *StaleReport, path string, reg registration) {
+func (m *Manager) appendUnpushed(ctx context.Context, op string, report *BlockerReport, path string, reg registration) {
 	var args []string
 	switch {
 	case reg.detached || reg.branch == "":
@@ -479,7 +479,7 @@ func (m *Manager) hasRemoteRefs(ctx context.Context, op string) bool {
 // usually worthless residue left by a privileged build, and no force clears
 // them, so they are reported as their own condition with the paths named rather
 // than surfacing later as a raw permission error from the removal.
-func (m *Manager) appendUndeletable(report *StaleReport, path string) {
+func (m *Manager) appendUndeletable(report *BlockerReport, path string) {
 	err := filepath.WalkDir(path, func(current string, d fs.DirEntry, err error) error {
 		if err != nil {
 			report.add(Blocker{

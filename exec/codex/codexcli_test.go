@@ -228,7 +228,7 @@ func TestRun_LeavesThreadIDEmptyWhenThreadStartedAbsent(t *testing.T) {
 }
 
 // TestRun_UsesSharedProcessLifecycleLogging proves codex launches through the
-// shared ProcessStart facility: the public Run call still curates codex JSONL
+// shared Start facility: the public Run call still curates codex JSONL
 // events for OnEvent, while process start/end lifecycle records are emitted
 // uniformly by the process facility.
 //
@@ -241,10 +241,10 @@ func TestRun_UsesSharedProcessLifecycleLogging(t *testing.T) {
 
 	var logBuf bytes.Buffer
 	logger, err := logging.New(logging.Config{
-		Service:          "codexcli-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "codexcli-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -262,8 +262,8 @@ func TestRun_UsesSharedProcessLifecycleLogging(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.ExitCode != 0 {
-		t.Fatalf("ExitCode = %d, want 0", res.ExitCode)
+	if res.Process.ExitCode != 0 {
+		t.Fatalf("ExitCode = %d, want 0", res.Process.ExitCode)
 	}
 	if got := strings.Join(gotTypes, ","); got != "thread.started,turn.started,command_execution,agent_message,turn.completed" {
 		t.Fatalf("OnEvent types = %s, want curated codex JSONL event types", got)
@@ -307,10 +307,10 @@ func TestRun_EmitsCuratedCodexProgressRecords(t *testing.T) {
 
 	var logBuf bytes.Buffer
 	logger, err := logging.New(logging.Config{
-		Service:          "codexcli-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "codexcli-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -346,10 +346,10 @@ func TestRun_DoesNotEmitTerminalResultAsCodexProgress(t *testing.T) {
 
 	var logBuf bytes.Buffer
 	logger, err := logging.New(logging.Config{
-		Service:          "codexcli-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "codexcli-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -503,7 +503,7 @@ func TestDecodeEventType_RobustAcrossEnvelopes(t *testing.T) {
 }
 
 // TestVersion_RunsBinVersionAndTrims proves Version shells out to `<bin>
-// --version` and returns the trimmed output. openbrain-client logs this at
+// --version` and returns the trimmed output. keel-client logs this at
 // startup (owner request / requirement-32 observability).
 //
 // DHF-TEST: openbrain/requirement-32
@@ -526,7 +526,7 @@ func TestVersion_RunsBinVersionAndTrims(t *testing.T) {
 }
 
 // TestRun_ResultCarriesAllEventsFinalAndExitCode proves the returned Result
-// collects every decoded event in order, exposes the terminal event as Final,
+// collects every decoded event in order, exposes the terminal event as LastEvent,
 // reports ExitCode 0, and preserves each Event.Raw as the verbatim JSONL line.
 //
 // DHF-TEST: keel/requirement-7
@@ -544,14 +544,14 @@ func TestRun_ResultCarriesAllEventsFinalAndExitCode(t *testing.T) {
 	if len(res.Events) != 3 {
 		t.Fatalf("len(Events) = %d, want 3: %+v", len(res.Events), res.Events)
 	}
-	if res.Final == nil {
-		t.Fatal("Final is nil; want terminal event")
+	if res.LastEvent == nil {
+		t.Fatal("LastEvent is nil; want terminal event")
 	}
-	if res.Final.Type != "result" {
-		t.Errorf("Final.Type = %q, want %q", res.Final.Type, "result")
+	if res.LastEvent.Type != "result" {
+		t.Errorf("LastEvent.Type = %q, want %q", res.LastEvent.Type, "result")
 	}
-	if res.ExitCode != 0 {
-		t.Errorf("ExitCode = %d, want 0", res.ExitCode)
+	if res.Process.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0", res.Process.ExitCode)
 	}
 
 	// Each Event.Raw must be the verbatim emitted line, in order.
@@ -634,7 +634,7 @@ func writeStderrStub(t *testing.T, lines []string, stderrText, markerFile string
 }
 
 // TestRun_NonZeroExitWithEventsStaysFullyInspectable proves a failed run whose
-// stream was decodable loses nothing: the parsed events are populated, Final is
+// stream was decodable loses nothing: the parsed events are populated, LastEvent is
 // the terminal event, and the process's non-zero exit code is observable as
 // Result.ExitCode — all alongside the error the shared outcome contract now
 // requires for a non-zero exit (keel/ac-524, keel/ac-534). Before the ruling on
@@ -656,17 +656,17 @@ func TestRun_NonZeroExitWithEventsStaysFullyInspectable(t *testing.T) {
 	if res == nil {
 		t.Fatal("Run returned nil Result; want non-nil so ExitCode/events are inspectable")
 	}
-	if res.ExitCode != 2 {
-		t.Errorf("ExitCode = %d, want 2 (non-zero exit must be observable on the result)", res.ExitCode)
+	if res.Process.ExitCode != 2 {
+		t.Errorf("ExitCode = %d, want 2 (non-zero exit must be observable on the result)", res.Process.ExitCode)
 	}
 	if len(res.Events) != len(streamLines) {
 		t.Fatalf("len(Events) = %d, want %d: %+v", len(res.Events), len(streamLines), res.Events)
 	}
-	if res.Final == nil {
-		t.Fatal("Final is nil; want terminal event populated despite non-zero exit")
+	if res.LastEvent == nil {
+		t.Fatal("LastEvent is nil; want terminal event populated despite non-zero exit")
 	}
-	if res.Final.Type != "result" {
-		t.Errorf("Final.Type = %q, want %q", res.Final.Type, "result")
+	if res.LastEvent.Type != "result" {
+		t.Errorf("LastEvent.Type = %q, want %q", res.LastEvent.Type, "result")
 	}
 }
 
@@ -775,11 +775,11 @@ func TestRun_StreamsEventsBeforeProcessExit(t *testing.T) {
 			t.Errorf("Events[%d].Type = %q, want %q", i, res.Events[i].Type, want[i])
 		}
 	}
-	if res.Final == nil {
-		t.Fatal("Final is nil; want terminal event")
+	if res.LastEvent == nil {
+		t.Fatal("LastEvent is nil; want terminal event")
 	}
-	if res.Final.Type != "result" {
-		t.Errorf("Final.Type = %q, want %q", res.Final.Type, "result")
+	if res.LastEvent.Type != "result" {
+		t.Errorf("LastEvent.Type = %q, want %q", res.LastEvent.Type, "result")
 	}
 }
 
@@ -843,8 +843,8 @@ func TestRun_DeadlineExceededReturnsTimeoutError(t *testing.T) {
 // parsed before the bad line.
 //
 // Why this matters: a stream cut short — over-long line, broken pipe — must not
-// be reported as a successful complete run. If it were, Result.Final would name
-// a non-terminal event as the final one, making Final a lie for the runner.
+// be reported as a successful complete run. If it were, Result.LastEvent would name
+// a non-terminal event as the final one, making LastEvent a lie for the runner.
 //
 // DHF-TEST: keel/requirement-7
 func TestRun_TruncatedOverLongLineReturnsError(t *testing.T) {
@@ -908,7 +908,7 @@ func TestRun_TruncatedOverLongLineReturnsError(t *testing.T) {
 
 // TestRun_EnvExportsAssignmentsToChild proves Request.Env assignments reach the
 // codex child's environment and that a key in Env overrides the inherited
-// value — the mechanism by which openbrain-client exports a provisioned
+// value — the mechanism by which keel-client exports a provisioned
 // TMPDIR/GOTMPDIR so the merge-gate CGO link does not OOM on a small /tmp
 // (openbrain/requirement-181). The stub records its own TMPDIR/GOTMPDIR env
 // into files the test then asserts on.
@@ -990,10 +990,10 @@ func TestRun_OutputCapExceededAfterCompleteStreamFailsTheRun(t *testing.T) {
 	stub := writeStreamStub(t, argvFile, stdinLenFile, lines, 0)
 
 	_, err := Run(context.Background(), Request{
-		Prompt:         "x",
-		Dir:            dir,
-		Bin:            stub,
-		MaxOutputBytes: 4096,
+		Prompt:            "x",
+		Dir:               dir,
+		Bin:               stub,
+		OutputBudgetBytes: 4096,
 	})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)
@@ -1042,7 +1042,7 @@ func TestRun_LiveSmoke(t *testing.T) {
 	if events == 0 {
 		t.Error("OnEvent never fired; want at least one event from real codex")
 	}
-	if res.Final == nil {
-		t.Error("Final is nil; want a terminal event from real codex")
+	if res.LastEvent == nil {
+		t.Error("LastEvent is nil; want a terminal event from real codex")
 	}
 }

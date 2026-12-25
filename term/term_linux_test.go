@@ -57,7 +57,7 @@ func TestPTYResizeIsSeenLive(t *testing.T) {
 	if got := c.Size(); got != (term.Size{Rows: 48, Cols: 175}) {
 		t.Errorf("Size() after row resize = %v, want {48 175}", got)
 	}
-	if size, ok := term.FileSize(tty); !ok || size != (term.Size{Rows: 48, Cols: 175}) {
-		t.Errorf("FileSize = %v, %v; want {48 175}, true", size, ok)
+	if size, ok := term.TerminalSize(tty); !ok || size != (term.Size{Rows: 48, Cols: 175}) {
+		t.Errorf("TerminalSize = %v, %v; want {48 175}, true", size, ok)
 	}
 }

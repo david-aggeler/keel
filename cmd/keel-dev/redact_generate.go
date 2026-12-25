@@ -15,7 +15,7 @@ func testdataCommandSpec() *cli.CommandSpec {
 	return &cli.CommandSpec{
 		Name: "testdata", Short: "Generate synthetic test fixtures from local run logs.",
 		Subcommands: []*cli.CommandSpec{{
-			Name: "redact-generate", Use: "testdata redact-generate",
+			Name: "redact-generate", UsageSuffix: "testdata redact-generate",
 			Short:       "Write redaction shapes and length statistics; review the output before committing.",
 			Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}},
 			Handler:     handleRedactGenerate,

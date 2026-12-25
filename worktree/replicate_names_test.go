@@ -35,7 +35,7 @@ func TestUpReplicatesNamesGitQuotes(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "cache/**"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "cache/**"}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)

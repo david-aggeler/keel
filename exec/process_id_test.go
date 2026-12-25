@@ -12,7 +12,7 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 )
 
-// lockedBuffer serializes writes from concurrent ProcessStart calls that share
+// lockedBuffer serializes writes from concurrent Start calls that share
 // one logger.
 type lockedBuffer struct {
 	mu  sync.Mutex
@@ -37,17 +37,17 @@ func runDebugChild(t *testing.T, script string) []map[string]any {
 	t.Helper()
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", script},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	return parseJSONLogRecords(t, logBuf.String())
@@ -71,13 +71,13 @@ func TestProcessIDIsSixteenLowercaseHexCharacters(t *testing.T) {
 // DHF-TEST: keel/requirement-182 (keel/ac-785)
 func TestEveryProcessStartCallGetsADistinctProcessID(t *testing.T) {
 	var logBuf lockedBuffer
-	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, Writer: &logBuf})
+	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &logBuf})
 	run := func() {
-		proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+		proc, err := procexec.Start(context.Background(), procexec.Request{
 			Logger: logger, Program: "sh", Args: []string{"-c", "true"},
 		})
 		if err != nil {
-			t.Errorf("ProcessStart: %v", err)
+			t.Errorf("Start: %v", err)
 			return
 		}
 		_, _ = proc.Wait()
@@ -103,7 +103,7 @@ func TestEveryProcessStartCallGetsADistinctProcessID(t *testing.T) {
 			t.Fatalf("process_start without process_id: %#v", rec)
 		}
 		if seen[id] {
-			t.Fatalf("process_id %q repeated across ProcessStart calls", id)
+			t.Fatalf("process_id %q repeated across Start calls", id)
 		}
 		seen[id] = true
 	}
@@ -166,7 +166,7 @@ type recordedCall struct {
 	attrs map[string]any
 }
 
-// levelRecorder is a processLogger with a leveled Log method. Its Debug and
+// levelRecorder is a [Logger] with a leveled Log method. Its Debug and
 // Error methods fail the test: keel/exec must route every leveled record
 // through Log when the logger has it. Info and InfoContext carry the fixed-Info
 // lifecycle records and are recorded at Info.
@@ -221,11 +221,11 @@ func TestProcessIDStampingLeavesEveryRecordLevelUnchanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &levelRecorder{t: t}
-			proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+			proc, err := procexec.Start(context.Background(), procexec.Request{
 				Logger: rec, Program: "sh", Args: []string{"-c", tc.script}, FailureLevel: tc.failure,
 			})
 			if err != nil {
-				t.Fatalf("ProcessStart: %v", err)
+				t.Fatalf("Start: %v", err)
 			}
 			_, _ = proc.Wait()
 			got := map[string]bool{}

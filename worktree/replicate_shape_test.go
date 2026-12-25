@@ -58,7 +58,7 @@ func replicaSnapshot(t *testing.T, worktreePath, rel string) string {
 
 // DHF-TEST: keel/requirement-160 (keel/ac-671)
 func TestUpReplicatesEverySpellingOfOneDirectoryIdentically(t *testing.T) {
-	for _, mode := range []worktree.ReplicateMode{worktree.ReplicateCopy, worktree.ReplicateLink} {
+	for _, mode := range []worktree.ReplicateMode{worktree.ReplicateModeCopy, worktree.ReplicateModeLink} {
 		t.Run(string(mode), func(t *testing.T) {
 			root := newRepo(t)
 			writeFile(t, filepath.Join(root, ".gitignore"), "d/\n")
@@ -73,7 +73,7 @@ func TestUpReplicatesEverySpellingOfOneDirectoryIdentically(t *testing.T) {
 			outcomes := make([]worktree.ReplicateOutcome, len(spellings))
 			for i, pattern := range spellings {
 				wt, err := m.Up(context.Background(), fmt.Sprintf("unit-%d", i), worktree.UpOptions{
-					Replicate: []worktree.ReplicateItem{{Pattern: pattern, Mode: mode}},
+					ReplicateItems: []worktree.ReplicateItem{{Pattern: pattern, Mode: mode}},
 				})
 				if err != nil {
 					t.Fatalf("up %q: %v", pattern, err)
@@ -122,7 +122,7 @@ func TestUpCopyPreservesSymlinkInsideReplicatedTree(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "deps/", Mode: worktree.ReplicateCopy}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "deps/", Mode: worktree.ReplicateModeCopy}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -162,7 +162,7 @@ func TestUpReportsPartialWhenMaterializationCoversFewerThanEveryCandidate(t *tes
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: ".claude", Mode: worktree.ReplicateLink}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: ".claude", Mode: worktree.ReplicateModeLink}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -197,7 +197,7 @@ func TestDownRemovesWorktreeWhoseOnlyExtraContentIsReplicatedLink(t *testing.T) 
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "deps/", Mode: worktree.ReplicateLink}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "deps/", Mode: worktree.ReplicateModeLink}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -206,7 +206,7 @@ func TestDownRemovesWorktreeWhoseOnlyExtraContentIsReplicatedLink(t *testing.T) 
 	if err != nil {
 		t.Fatalf("state: %v", err)
 	}
-	for _, blocker := range state.Stale.OfKind(worktree.BlockerUntrackedFile) {
+	for _, blocker := range state.Blockers.OfKind(worktree.BlockerUntrackedFile) {
 		t.Fatalf("replicated link reported as untracked work: %+v", blocker)
 	}
 

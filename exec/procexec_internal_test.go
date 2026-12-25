@@ -21,7 +21,7 @@ type capturedLine struct {
 	truncatedBytes uint64
 }
 
-// recordingProcessLogger implements processLogger and captures the level and
+// recordingProcessLogger implements Logger and captures the level and
 // "data" field of each process-output record.
 type recordingProcessLogger struct {
 	lines []capturedLine
@@ -354,7 +354,7 @@ func TestCaptureWriterClassifiesOnlyRetainedPrefixOfOverlongLine(t *testing.T) {
 				classify: func(_ string, line string) LineClass {
 					classified = line
 					if strings.Contains(line, "LEVEL=ERROR") {
-						return LineClass{Level: slog.LevelError, Declared: slog.LevelError}
+						return LineClass{Level: slog.LevelError, DeclaredLevel: slog.LevelError}
 					}
 					return LineClass{}
 				},

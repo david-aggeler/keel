@@ -200,9 +200,9 @@ func installGoToolIntoCache(ctx context.Context, logger *slog.Logger, pin toolPi
 
 	logger.Info("installing pinned gate tool", "tool", pin.name, "version", pin.install.version, "package", pin.install.pkg, "cache", dir)
 	lines := newLineLogWriter(logger, "tool-install:"+pin.name, "stdout")
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	stderr := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	stderr := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, startErr := procexec.Start(ctx, procexec.Request{
 		Program: "go",
 		Args:    []string{"install", spec},
 		// Installed from a neutral directory with the workspace disabled, so the

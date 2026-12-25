@@ -21,7 +21,7 @@ func TestDeleteBranchIsSafeAndSeparateFromTearDown(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -65,7 +65,7 @@ func TestDeleteBranchAcceptsMergedWork(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -82,22 +82,22 @@ func TestDeleteBranchAcceptsMergedWork(t *testing.T) {
 	}
 }
 
-// TestResetFreshReturnsTheCheckoutToBase covers the fresh-pickup path and its
+// TestResetToBaseReturnsTheCheckoutToBase covers the fresh-pickup path and its
 // refusal to discard commits the branch already carries.
 //
 // DHF-TEST: keel/requirement-113 (keel/ac-400)
-func TestResetFreshReturnsTheCheckoutToBase(t *testing.T) {
+func TestResetToBaseReturnsTheCheckoutToBase(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	writeFile(t, filepath.Join(wt.Path, "README.md"), "edited\n")
 	writeFile(t, filepath.Join(wt.Path, "scratch.txt"), "scratch\n")
 
-	if _, err := m.ResetFresh(ctx, "unit-1"); err != nil {
+	if _, err := m.ResetToBase(ctx, "unit-1"); err != nil {
 		t.Fatalf("reset fresh: %v", err)
 	}
 	if out := strings.TrimSpace(git(t, wt.Path, "status", "--porcelain")); out != "" {
@@ -108,12 +108,12 @@ func TestResetFreshReturnsTheCheckoutToBase(t *testing.T) {
 	writeFile(t, filepath.Join(wt.Path, "work.txt"), "work\n")
 	git(t, wt.Path, "add", "work.txt")
 	git(t, wt.Path, "commit", "-m", "work")
-	if _, err := m.ResetFresh(ctx, "unit-1"); !isCode(err, worktree.CodeBlocked) {
+	if _, err := m.ResetToBase(ctx, "unit-1"); !isCode(err, worktree.CodeBlocked) {
 		t.Errorf("reset over committed work = %v, want CodeBlocked", err)
 	}
 
 	// An unregistered path is a conflict, not a silent creation.
-	if _, err := m.ResetFresh(ctx, "unit-2"); !isCode(err, worktree.CodeConflict) {
+	if _, err := m.ResetToBase(ctx, "unit-2"); !isCode(err, worktree.CodeConflict) {
 		t.Errorf("reset of an unregistered path = %v, want CodeConflict", err)
 	}
 }
@@ -128,7 +128,7 @@ func TestBaseResolutionFallsBackAndRefuses(t *testing.T) {
 	t.Run("falls back to an existing default", func(t *testing.T) {
 		root := newRepo(t)
 		m := newManager(t, worktree.Config{RepoRoot: root})
-		wt, err := m.Up(ctx, "unit-1")
+		wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 		if err != nil {
 			t.Fatalf("up: %v", err)
 		}
@@ -141,7 +141,7 @@ func TestBaseResolutionFallsBackAndRefuses(t *testing.T) {
 		root := newRepo(t)
 		git(t, root, "branch", "-m", "main", "custom")
 		m := newManager(t, worktree.Config{RepoRoot: root})
-		if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeBranchMissing) {
+		if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeBranchMissing) {
 			t.Errorf("up without a resolvable base = %v, want CodeBranchMissing", err)
 		}
 	})
@@ -169,7 +169,7 @@ func TestExplicitBaseThatDoesNotResolveIsRefused(t *testing.T) {
 		t.Fatalf("resolve: %v", err)
 	}
 
-	if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeBranchMissing) {
+	if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeBranchMissing) {
 		t.Fatalf("up with an unresolvable explicit base = %v, want CodeBranchMissing", err)
 	}
 	if _, err := gitTry(root, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
@@ -185,7 +185,7 @@ func TestExplicitBaseThatDoesNotResolveIsRefused(t *testing.T) {
 	// Control: the default chain does resolve here, so the refusal above is a
 	// refusal and not a repository that could not have produced a worktree at all.
 	fallback := newManager(t, worktree.Config{RepoRoot: root})
-	wt, err := fallback.Up(ctx, "unit-2")
+	wt, err := fallback.Up(ctx, "unit-2", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("control bring-up on the default chain: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestDefaultBaseResolutionUsesLocalDefaultBranch(t *testing.T) {
 	}
 
 	m := newManager(t, worktree.Config{RepoRoot: root})
-	wt, err := m.Up(context.Background(), "unit-1")
+	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -240,7 +240,7 @@ func TestUpCreatesTheBranchFromResolvedBaseSHA(t *testing.T) {
 
 	rec := &commandRecorder{}
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "release", Logger: rec})
-	wt, err := m.Up(context.Background(), "unit-1")
+	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -305,7 +305,7 @@ func TestNewValidatesConfig(t *testing.T) {
 func TestWorktreesDirDefaults(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
-	first, err := m.Up(context.Background(), "unit-1")
+	first, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}

@@ -62,7 +62,7 @@ func TestVSCodeDiscoveryCarriesTypedFindingsAndScalarDescription(t *testing.T) {
 	if !strings.Contains(finding.Message, "no test-bearing packages") {
 		t.Errorf("finding message = %q, want the rule's own message", finding.Message)
 	}
-	if strings.Contains(finding.Message, finding.Rule) || strings.Contains(finding.Message, finding.Severity) {
+	if strings.Contains(finding.Message, finding.Rule) || strings.Contains(finding.Message, string(finding.Severity)) {
 		t.Errorf("finding message = %q, want rule and severity separate from it (keel/ac-551)", finding.Message)
 	}
 	if strings.Contains(lane.Description, finding.Message) || strings.Contains(lane.Description, finding.Rule) {

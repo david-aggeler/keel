@@ -173,10 +173,10 @@ func runBoundedProbe(ctx context.Context, deadline time.Duration, row DesiredSta
 // the hang is diagnosable from the log even when nobody reads the row.
 func logDesiredStateProbeAbandoned(ctx context.Context, bound probeBoundError) {
 	rt, ok := RuntimeFrom(ctx)
-	if !ok || rt.Log == nil {
+	if !ok || rt.Logger == nil {
 		return
 	}
-	rt.Log.Warn("desired-state probe abandoned at its deadline",
+	rt.Logger.Warn("desired-state probe abandoned at its deadline",
 		"resource", bound.Resource,
 		"deadline", bound.Deadline.String(),
 		"cause", bound.Cause.Error(),
@@ -190,15 +190,15 @@ func logDesiredStateProbeAbandoned(ctx context.Context, bound probeBoundError) {
 // when the bridge never learned whether it is.
 //
 // DHF-REQ: keel/requirement-129, keel/requirement-75
-func abandonedDesiredState(row DesiredStateRow, bound probeBoundError) vscode.DesiredState {
-	return vscode.DesiredState{
+func abandonedDesiredState(row DesiredStateRow, bound probeBoundError) vscode.DesiredStateRow {
+	return vscode.DesiredStateRow{
 		RunID:    row.RunID,
 		Resource: row.Resource,
 		Kind:     row.Kind,
 		Desired:  row.Desired,
 		Current:  bound.currentValue(),
-		Status:   "blocked",
-		Action:   "manual_setup_required",
+		Status:   vscode.DesiredStateStatusBlocked,
+		Action:   vscode.DesiredStateActionManualSetupRequired,
 		Message:  bound.Error(),
 		Detail:   row.Detail,
 		Reusable: row.Reusable,

@@ -18,14 +18,14 @@ func programTokenTree() *CommandSpec {
 			Program:     "tool",
 			Version:     "1.2.3",
 			RootSummary: "tool runs the showcase.",
-			Usage:       "tool <command> [args]",
+			ErrorUsage:  "tool <command> [args]",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "grp",
 				Short: "Parent command with nested help.",
 				Subcommands: []*CommandSpec{
-					{Name: "leaf", Use: "grp leaf <arg>", Short: "Leaf verb.", Handler: noopHandler},
+					{Name: "leaf", UsageSuffix: "grp leaf <arg>", Short: "Leaf verb.", Handler: noopHandler},
 					{Name: "other", Short: "Second leaf.", Handler: noopHandler},
 				},
 			},

@@ -17,7 +17,7 @@ var goProfileExclusions = map[string]string{
 func checkGoProfile(keys map[string]any) error {
 	for key := range keys {
 		in := false
-		for _, name := range profileVariables(ProfileGo) {
+		for _, name := range profileVariables(EnvProfileGo) {
 			in = in || key == name
 		}
 		reason, excluded := goProfileExclusions[key]
@@ -31,7 +31,7 @@ func checkGoProfile(keys map[string]any) error {
 // DHF-TEST: keel/requirement-211, keel/ac-994
 func TestGoProfileDrift(t *testing.T) {
 	out := NewCapture(65536)
-	p, err := ProcessStart(context.Background(), Request{Program: "go", Args: []string{"env", "-json"}, Stdout: out})
+	p, err := Start(context.Background(), Request{Program: "go", Args: []string{"env", "-json"}, Stdout: out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func TestGoProfileDrift(t *testing.T) {
 		t.Fatal("new toolchain key was missed")
 	}
 	for _, name := range []string{"GOMAXPROCS", "GOMEMLIMIT", "GOGC", "GOTRACEBACK"} {
-		if !strings.Contains(" "+profileNames[ProfileGo]+" ", " "+name+" ") {
+		if !strings.Contains(" "+profileNames[EnvProfileGo]+" ", " "+name+" ") {
 			t.Fatalf("missing runtime variable %s", name)
 		}
 	}

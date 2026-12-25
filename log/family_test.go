@@ -23,7 +23,7 @@ func TestLoggerFamily(t *testing.T) {
 		t.Fatal(err)
 	}
 	var b bytes.Buffer
-	l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, Writer: &b})
+	l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, ConsoleWriter: &b})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLoggerFamily(t *testing.T) {
 	if strings.Contains(foreign.String(), "synthetic.token") || !strings.Contains(foreign.String(), "[REDACTED]") {
 		t.Fatal("foreign logger not redacted")
 	}
-	plain, err := logging.New(logging.Config{Writer: &b})
+	plain, err := logging.New(logging.Config{ConsoleWriter: &b})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestLoggerFamily(t *testing.T) {
 		if err := x.RegisterSecret("x", redact.NewSecret("valid-canary")); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
 			t.Fatal(err)
 		}
-		if err := x.RegisterURL("db", u); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
+		if err := x.RegisterSecretURL("db", u); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
 			t.Fatal(err)
 		}
 	}
@@ -139,7 +139,7 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, Writer: &out})
+	l, err := logging.New(logging.Config{Redactor: e, Console: logging.ConsoleJSON, ConsoleWriter: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = l.RegisterURL("db", u); err != nil {
+	if err = l.RegisterSecretURL("db", u); err != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []string{"pw-canary-7f3a9c", url.QueryEscape("pw-canary-7f3a9c"), base64.StdEncoding.EncodeToString([]byte("app:pw-canary-7f3a9c")), base64.StdEncoding.EncodeToString([]byte("pw-canary-7f3a9c"))} {
@@ -201,7 +201,7 @@ func (f familyValueFunc) LogValue() slog.Value { return f() }
 // DHF-TEST: keel/requirement-210, keel/ac-989
 func TestFamilyBoundValueSnapshot(t *testing.T) {
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func (f familyStringFunc) String() string { return f() }
 // DHF-TEST: keel/requirement-210, keel/ac-989
 func TestFamilyBoundAnySnapshot(t *testing.T) {
 	var out bytes.Buffer
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestFamilyDerivedEnabled(t *testing.T) {
 		t.Run(fmt.Sprint(inverse), func(t *testing.T) {
 			var out bytes.Buffer
 			count := 0
-			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out, Handlers: []slog.Handler{familyEnabledHandler{inverse: inverse, count: &count}}})
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out, Handlers: []slog.Handler{familyEnabledHandler{inverse: inverse, count: &count}}})
 			if err != nil {
 				t.Fatal(err)
 			}

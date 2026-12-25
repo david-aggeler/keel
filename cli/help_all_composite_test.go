@@ -12,19 +12,19 @@ func compositeHelpTestRoot(version string) *CommandSpec {
 	return &CommandSpec{
 		Name: "root-node",
 		Config: Config{
-			Program:      "tool",
-			Version:      version,
-			RootSummary:  "tool does things.",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			Version:          version,
+			RootSummary:      "tool does things.",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "grp",
 				Short: "Group of commands.",
 				Subcommands: []*CommandSpec{
-					{Name: "leaf", Short: "Leaf command.", Flags: []FlagSpec{{Name: "id", Value: "id", Short: "Target id."}}},
+					{Name: "leaf", Short: "Leaf command.", Flags: []FlagSpec{{Name: "id", Placeholder: "id", Description: "Target id."}}},
 				},
 			},
 			{Name: "status", Short: "Show status."},

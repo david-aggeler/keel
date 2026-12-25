@@ -17,7 +17,6 @@ import (
 	"github.com/david-aggeler/keel/cli"
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/term"
 )
 
 func main() {
@@ -114,12 +113,12 @@ func commandTree() *cli.CommandSpec {
 	tree := &cli.CommandSpec{
 		Name: "keel-demo",
 		Config: cli.Config{
-			Program:      "keel-demo",
-			Version:      versionString(),
-			RootSummary:  "keel-demo runs the log and exec showcase.",
-			Usage:        "keel-demo [--mode human|ai|json]",
-			HelpUsage:    "keel-demo help [command]",
-			CommandUsage: "keel-demo <command> --help",
+			Program:          "keel-demo",
+			Version:          versionString(),
+			RootSummary:      "keel-demo runs the log and exec showcase.",
+			ErrorUsage:       "keel-demo [--mode human|ai|json]",
+			HelpUsage:        "keel-demo help [command]",
+			CommandHelpUsage: "keel-demo <command> --help",
 			// DHF-REQ: keel/requirement-100 — the showcase is the root's own
 			// action, so --help-json lists the root as invocable.
 			RootHandler: handleShowcase,
@@ -135,21 +134,21 @@ func commandTree() *cli.CommandSpec {
 				Subcommands: []*cli.CommandSpec{
 					{
 						Name:        "inspect",
-						Use:         "workflow inspect [--format text|json] <run-id>",
+						UsageSuffix: "workflow inspect [--format text|json] <run-id>",
 						Short:       "Preview a captured run tree.",
 						Positionals: []cli.PositionalSpec{{Name: "run-id", Min: 1, Max: 1}},
 						Flags: []cli.FlagSpec{
-							{Name: "format", Value: "text|json", Default: "text", Enum: []string{"text", "json"}, Short: "Preview format.", StringTarget: &inspectFormat},
+							{Name: "format", Placeholder: "text|json", Default: "text", Enum: []string{"text", "json"}, Description: "Preview format.", StringTarget: &inspectFormat},
 						},
 						Handler: declarePayload(handleWorkflowInspect(&inspectFormat)),
 					},
 					{
 						Name:        "replay",
-						Use:         "workflow replay [--speed normal|fast] <transcript>",
+						UsageSuffix: "workflow replay [--speed normal|fast] <transcript>",
 						Short:       "Replay a saved demo transcript.",
 						Positionals: []cli.PositionalSpec{{Name: "transcript", Min: 1, Max: 1}},
 						Flags: []cli.FlagSpec{
-							{Name: "speed", Value: "normal|fast", Default: "normal", Enum: []string{"normal", "fast"}, Short: "Replay pacing.", StringTarget: &replaySpeed},
+							{Name: "speed", Placeholder: "normal|fast", Default: "normal", Enum: []string{"normal", "fast"}, Description: "Replay pacing.", StringTarget: &replaySpeed},
 						},
 						Handler: declarePayload(handleWorkflowReplay(&replaySpeed)),
 					},
@@ -157,7 +156,7 @@ func commandTree() *cli.CommandSpec {
 			},
 		},
 	}
-	tree.InheritConfig()
+
 	return tree
 }
 
@@ -180,7 +179,7 @@ func handleWorkflowInspect(format *string) payloadHandler {
 		if err != nil {
 			return err
 		}
-		logger.Event("workflow_inspect", "previewing captured run", "run_id", args[0], "format", *format)
+		logger.Info("previewing captured run", "event_type", "workflow_inspect", "run_id", args[0], "format", *format)
 		_, err = io.WriteString(payload, fmt.Sprintf("workflow inspect run_id=%s format=%s\n", args[0], *format))
 		return err
 	}
@@ -196,7 +195,7 @@ func handleWorkflowReplay(speed *string) payloadHandler {
 		if err != nil {
 			return err
 		}
-		logger.Event("workflow_replay", "replaying transcript", "transcript", args[0], "speed", *speed)
+		logger.Info("replaying transcript", "event_type", "workflow_replay", "transcript", args[0], "speed", *speed)
 		_, err = io.WriteString(payload, fmt.Sprintf("workflow replay transcript=%s speed=%s\n", args[0], *speed))
 		return err
 	}
@@ -226,13 +225,12 @@ func newLogger(cfg logging.Config) (*logging.Logger, func(), error) {
 func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 	color := rt.EffectiveColor()
 	cfg := logging.CLIProfile("keel-demo")
-	cfg.ConsoleVerbosity = rt.ConsoleLevel(slog.LevelDebug)
+	cfg.ConsoleLevel = rt.ConsoleLevel(slog.LevelDebug)
 	cfg.Console = consoleForSharedMode(rt.Mode)
 	cfg.TextDir = ".logs"
 	cfg.JSONLDir = ".logs"
-	cfg.PerRun = true
-	cfg.ForceColor = color == term.ColorAlways
-	cfg.DisableColor = color == term.ColorNever
+	cfg.PerRunJSONL = true
+	cfg.Color = color
 	cfg.ConsoleOmitKeys = []string{"service"}
 	return cfg
 }
@@ -240,13 +238,13 @@ func loggerConfig(rt cli.RuntimeConfig) logging.Config {
 func consoleForSharedMode(mode cli.Mode) logging.Console {
 	switch mode {
 	case cli.ModeHuman:
-		return logging.ConsolePlain
+		return logging.ConsoleHuman
 	case cli.ModeAI:
-		return logging.ConsoleSparseAI
+		return logging.ConsoleAI
 	case cli.ModeJSON:
 		return logging.ConsoleJSON
 	default:
-		return logging.ConsolePlain
+		return logging.ConsoleHuman
 	}
 }
 
@@ -260,11 +258,11 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 		{Label: "surface_count", Value: 9},
 		{Label: "secret", Value: "Bearer demo-secret-token"},
 	})
-	logger.Event("demo_step", "starting demo step", "mode", mode)
+	logger.Info("starting demo step", "event_type", "demo_step", "mode", mode)
 
 	stdout := procexec.NewCapture(1024 * 1024)
 	stderr := procexec.NewCapture(1024 * 1024)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Program: "sh",
@@ -279,11 +277,11 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	if waitErr != nil {
 		return waitErr
 	}
-	logger.Event("demo_success", "subprocess completed",
+	logger.Info("subprocess completed", "event_type", "demo_success",
 		"stdout_bytes", stdout.Len(),
 		"stderr_bytes", stderr.Len(),
 	)
-	logger.Emit("demo_metric",
+	logger.Metric("demo_metric",
 		slog.String("mode", mode),
 		slog.Int("surface_count", 9),
 	)
@@ -291,17 +289,17 @@ func runShowcase(ctx context.Context, logger *logging.Logger, mode string) error
 	startLine := logger.RunLogLine() + 1
 	opErr := logging.NewOperationalError("", errors.New("demo failure with Bearer demo-secret-token"))
 	opErr.Op = "keel-demo"
-	opErr.Message = "structured failure"
+	opErr.Detail = "structured failure"
 	opErr.Task = "showcase"
 	opErr.LogFile = logger.RunLogPath()
 	opErr.StartLine = startLine
-	opErr.ExitCode = 4
+	opErr.ExitStatus = 4
 	opErr.Hint = fmt.Sprintf("inspect %s from line %d", logger.RunLogPath(), startLine)
 	opErr.Metadata = map[string]any{
 		"mode":          mode,
 		"secret_detail": "Bearer demo-secret-token",
 	}
-	logger.Event("demo_failed", "structured failure", slog.Any("err", opErr))
+	logger.Info("structured failure", "event_type", "demo_failed", slog.Any("err", opErr))
 	return opErr
 }
 
@@ -324,14 +322,14 @@ func exitCodeFor(logger *logging.Logger, err error) int {
 	}
 	// DHF-REQ: keel/requirement-217
 	_ = logger.Failure("keel-demo failed", err)
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if errors.As(err, &usage) {
 		return usage.ExitCode()
 	}
 	var opErr *logging.OperationalError
 	if errors.As(err, &opErr) {
-		if opErr.ExitCode != 0 {
-			return opErr.ExitCode
+		if opErr.ExitStatus != 0 {
+			return opErr.ExitStatus
 		}
 		return 1
 	}

@@ -18,14 +18,14 @@ func runCommandLine(t *testing.T, req procexec.Request) (map[string]any, map[str
 	t.Helper()
 	var logBuf bytes.Buffer
 	req.Logger = mustLogger(t, logging.Config{
-		Service:          "command-line-cap-test",
-		ConsoleVerbosity: slog.LevelDebug,
-		Console:          logging.ConsoleJSON,
-		Writer:           &logBuf,
+		Service:       "command-line-cap-test",
+		ConsoleLevel:  slog.LevelDebug,
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &logBuf,
 	})
-	proc, err := procexec.ProcessStart(context.Background(), req)
+	proc, err := procexec.Start(context.Background(), req)
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	result, _ := proc.Wait()
 	records := parseJSONLogRecords(t, logBuf.String())
@@ -111,8 +111,8 @@ func TestCommandLineAtOrUnderLimitIsUnchanged(t *testing.T) {
 func TestCommandLineCapFallsBackToRuneBoundary(t *testing.T) {
 	program := strings.Repeat("界", 1000)
 	var logBuf bytes.Buffer
-	logger := mustLogger(t, logging.Config{ConsoleVerbosity: slog.LevelDebug, Console: logging.ConsoleJSON, Writer: &logBuf})
-	_, _ = procexec.ProcessStart(context.Background(), procexec.Request{Logger: logger, Program: program})
+	logger := mustLogger(t, logging.Config{ConsoleLevel: slog.LevelDebug, Console: logging.ConsoleJSON, ConsoleWriter: &logBuf})
+	_, _ = procexec.Start(context.Background(), procexec.Request{Logger: logger, Program: program})
 	start := recordsWithEvent(parseJSONLogRecords(t, logBuf.String()), "process_start")[0]
 	got := start["command_line"].(string)
 	if len(got) > 2048 || !utf8.ValidString(got) || !strings.HasSuffix(got, "...") {

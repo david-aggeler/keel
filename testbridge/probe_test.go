@@ -58,7 +58,7 @@ func probeBridgeRuntime(root string, protocol *bytes.Buffer, deadline time.Durat
 	})
 }
 
-func desiredStateDocumentRow(t *testing.T, doc vscode.DesiredStateDocument, resource string) vscode.DesiredState {
+func desiredStateDocumentRow(t *testing.T, doc vscode.DesiredStateDocument, resource string) vscode.DesiredStateRow {
 	t.Helper()
 	for _, group := range doc.Groups {
 		for _, row := range group.Rows {
@@ -68,7 +68,7 @@ func desiredStateDocumentRow(t *testing.T, doc vscode.DesiredStateDocument, reso
 		}
 	}
 	t.Fatalf("desired-state document has no row for %q: %+v", resource, doc.Groups)
-	return vscode.DesiredState{}
+	return vscode.DesiredStateRow{}
 }
 
 // DHF-TEST: keel/requirement-129
@@ -89,7 +89,7 @@ func TestDiscoverExecutesEachDesiredStateProbeOnce(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := probeBridgeRuntime(root, &protocol, 0)
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 
@@ -119,7 +119,7 @@ func TestGroupSelectedDesiredStateExecutesEachProbeOnce(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := probeBridgeRuntime(root, &protocol, 0)
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "desired-state", "--format", "json",
 		"--id", "demo::desired-state::group::test-preconditions",
 	}); err != nil {
@@ -153,7 +153,7 @@ func TestDesiredStateProbeResultsNeverOutliveTheirPass(t *testing.T) {
 		t.Helper()
 		var protocol bytes.Buffer
 		ctx := probeBridgeRuntime(root, &protocol, 0)
-		if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+		if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 			t.Fatalf("discover dispatch: %v", err)
 		}
 		var doc vscode.DiscoveryDocument
@@ -195,7 +195,7 @@ func TestDesiredStateProbeDeadlineNamesTimeoutAndResource(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := probeBridgeRuntime(root, &protocol, 25*time.Millisecond)
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -209,7 +209,7 @@ func TestDesiredStateProbeDeadlineNamesTimeoutAndResource(t *testing.T) {
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -247,7 +247,7 @@ func TestAbandonedDesiredStateProbeIsNeverRenderedActive(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := probeBridgeRuntime(root, &protocol, 25*time.Millisecond)
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -261,7 +261,7 @@ func TestAbandonedDesiredStateProbeIsNeverRenderedActive(t *testing.T) {
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -298,7 +298,7 @@ func TestDesiredStateProbeTimeoutLeavesRemainingRowsDerived(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := probeBridgeRuntime(root, &protocol, 25*time.Millisecond)
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v — one slow row must not fail the pass", err)
 	}
 	var doc vscode.DiscoveryDocument

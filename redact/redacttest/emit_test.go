@@ -33,7 +33,7 @@ func (failedWriter) Write([]byte) (int, error) { return 0, errWrite }
 func TestEmitHostileWrites(t *testing.T) {
 	values := []string{"canary-value-1234", "another-value-57"}
 	r := new(recorder)
-	if err := redacttest.Emit(r, values); err != nil {
+	if err := redacttest.WriteVariants(r, values); err != nil {
 		t.Fatal(err)
 	}
 	all := bytes.Join(r.writes, nil)
@@ -76,7 +76,7 @@ func TestEmitHostileWrites(t *testing.T) {
 			t.Fatal("missing boundary-crossing line")
 		}
 	}
-	if err := redacttest.Emit(failedWriter{}, values); !errors.Is(err, errWrite) {
+	if err := redacttest.WriteVariants(failedWriter{}, values); !errors.Is(err, errWrite) {
 		t.Fatalf("writer error: %v", err)
 	}
 }

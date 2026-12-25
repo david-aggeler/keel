@@ -53,7 +53,7 @@ func TestUpgradeTestBridgeConfigMigratesPreservesUserValuesAndIsIdempotent(t *te
 		t.Fatal(err)
 	}
 
-	res, err := UpgradeTestBridgeConfig(root)
+	res, err := upgradeTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("upgrade config: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestUpgradeTestBridgeConfigMigratesPreservesUserValuesAndIsIdempotent(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := UpgradeTestBridgeConfig(root)
+	second, err := upgradeTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("second upgrade: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestUpgradeTestBridgeConfigMigratesVersionOneDefaultsAndRejectsMissingVersi
 		t.Fatal(err)
 	}
 
-	res, err := UpgradeTestBridgeConfig(root)
+	res, err := upgradeTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("upgrade v1 config: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestUpgradeTestBridgeConfigMigratesVersionOneDefaultsAndRejectsMissingVersi
 	if err := os.WriteFile(path, []byte(`{"command":"bin/legacy"}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, err = UpgradeTestBridgeConfig(root)
+	_, err = upgradeTestBridgeConfig(root)
 	if err == nil || !strings.Contains(err.Error(), "missing or unsupported") {
 		t.Fatalf("missing version upgrade error = %v, want unsupported-version error", err)
 	}
@@ -138,7 +138,7 @@ func TestUpgradeTestBridgeConfigRefusesNewerVersionWithoutWriting(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	_, err := UpgradeTestBridgeConfig(root)
+	_, err := upgradeTestBridgeConfig(root)
 	if err == nil || !strings.Contains(err.Error(), "newer than this binary") {
 		t.Fatalf("upgrade newer config error = %v, want clear newer-than-binary refusal", err)
 	}
@@ -157,7 +157,7 @@ func TestUpgradeTestBridgeConfigRefusesNewerVersionWithoutWriting(t *testing.T) 
 // DHF-TEST: keel/requirement-40
 func TestInitTestBridgeConfigWritesDefaultTemplate(t *testing.T) {
 	root := t.TempDir()
-	res, err := InitTestBridgeConfig(root)
+	res, err := initTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("init config: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestInitTestBridgeConfigPreservesExistingConfigAndReportsNoChange(t *testin
 		t.Fatal(err)
 	}
 
-	res, err := InitTestBridgeConfig(root)
+	res, err := initTestBridgeConfig(root)
 	if err != nil {
 		t.Fatalf("init existing config: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestInitTestBridgeConfigPreservesExistingConfigAndReportsNoChange(t *testin
 		t.Fatal(err)
 	}
 	if !bytes.Equal(after, existing) {
-		t.Fatalf("InitTestBridgeConfig rewrote existing config:\n%s", after)
+		t.Fatalf("initTestBridgeConfig rewrote existing config:\n%s", after)
 	}
 }
 
@@ -217,8 +217,8 @@ func TestReadAndInitTestBridgeConfigRejectMalformedAndProtocolArgs(t *testing.T)
 	if _, err := ReadTestBridgeConfig(root); err == nil || !strings.Contains(err.Error(), "parse test bridge config") {
 		t.Fatalf("ReadTestBridgeConfig malformed err = %v, want parse failure", err)
 	}
-	if _, err := InitTestBridgeConfig(root); err == nil || !strings.Contains(err.Error(), "parse test bridge config") {
-		t.Fatalf("InitTestBridgeConfig malformed err = %v, want parse failure", err)
+	if _, err := initTestBridgeConfig(root); err == nil || !strings.Contains(err.Error(), "parse test bridge config") {
+		t.Fatalf("initTestBridgeConfig malformed err = %v, want parse failure", err)
 	}
 
 	if err := os.WriteFile(path, []byte(`{"version":3,"command":"bin/tool","args":["vscode","config"],"displayName":"Tool"}`+"\n"), 0o644); err != nil {

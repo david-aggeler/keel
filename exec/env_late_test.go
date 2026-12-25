@@ -18,7 +18,7 @@ import (
 // DHF-TEST: keel/requirement-211, keel/ac-1037
 func TestEnvironmentLateRegistrationIsolation(t *testing.T) {
 	capture := logtest.NewCapture()
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestEnvironmentLateRegistrationIsolation(t *testing.T) {
 		ready := make(chan struct{}, 1)
 		value := []string{"alpha-secret-123", "bravo-secret-456"}[i]
 		status := []string{"3", "0"}[i]
-		p, startErr := procexec.ProcessStart(ctx, procexec.Request{Logger: l, Program: "/bin/sh", Args: []string{"-c", "printf 'ready\\n'; read late; read a; read b; printf '%s\\n' \"$late\" \"$a\" \"$b\"; exit " + status}, Env: procexec.NewEnv().SetSecret(label, redact.NewSecret(value)), Stdin: input, Stdout: readyWriter{ready: ready}})
+		p, startErr := procexec.Start(ctx, procexec.Request{Logger: l, Program: "/bin/sh", Args: []string{"-c", "printf 'ready\\n'; read late; read a; read b; printf '%s\\n' \"$late\" \"$a\" \"$b\"; exit " + status}, Env: procexec.NewEnv().SetSecret(label, redact.NewSecret(value)), Stdin: input, Stdout: readyWriter{ready: ready}})
 		if startErr != nil {
 			t.Fatal(startErr)
 		}
@@ -62,7 +62,7 @@ func TestEnvironmentLateRegistrationIsolation(t *testing.T) {
 		}
 	}
 	groups := map[string][]map[string]any{}
-	for _, r := range capture.AllJSON() {
+	for _, r := range capture.Records() {
 		id, _ := r["process_id"].(string)
 		if id != "" {
 			groups[id] = append(groups[id], r)

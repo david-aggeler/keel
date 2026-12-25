@@ -55,19 +55,19 @@ type Blocker struct {
 	Remediation string
 }
 
-// StaleReport accumulates every blocking item found in one inspection. It
+// BlockerReport accumulates every blocking item found in one inspection. It
 // accumulates rather than stopping at the first, because a caller fixing one
 // item should not have to re-run to discover the next.
-type StaleReport struct {
+type BlockerReport struct {
 	// Blockers are the items found, in inspection order.
 	Blockers []Blocker
 }
 
 // Empty reports whether the inspection found nothing blocking.
-func (r StaleReport) Empty() bool { return len(r.Blockers) == 0 }
+func (r BlockerReport) Empty() bool { return len(r.Blockers) == 0 }
 
 // OfKind returns the blockers of one kind, in inspection order.
-func (r StaleReport) OfKind(kind BlockerKind) []Blocker {
+func (r BlockerReport) OfKind(kind BlockerKind) []Blocker {
 	var out []Blocker
 	for _, b := range r.Blockers {
 		if b.Kind == kind {
@@ -78,14 +78,14 @@ func (r StaleReport) OfKind(kind BlockerKind) []Blocker {
 }
 
 // Has reports whether the inspection found at least one blocker of a kind.
-func (r StaleReport) Has(kind BlockerKind) bool { return len(r.OfKind(kind)) > 0 }
+func (r BlockerReport) Has(kind BlockerKind) bool { return len(r.OfKind(kind)) > 0 }
 
 // HoldsWork reports whether any blocker represents content that would be lost
 // by removing the checkout, as distinct from a registration or filesystem
 // problem. This is the distinction that decides whether a force is even the
 // right conversation.
-func (r StaleReport) HoldsWork() bool {
+func (r BlockerReport) HoldsWork() bool {
 	return r.Has(BlockerUncommittedChange) || r.Has(BlockerUntrackedFile) || r.Has(BlockerUnpushedCommit)
 }
 
-func (r *StaleReport) add(b Blocker) { r.Blockers = append(r.Blockers, b) }
+func (r *BlockerReport) add(b Blocker) { r.Blockers = append(r.Blockers, b) }

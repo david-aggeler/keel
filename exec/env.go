@@ -19,7 +19,7 @@ import (
 type Env struct{ state func() *envState }
 type envState struct {
 	inherit  []string
-	profiles []Profile
+	profiles []EnvProfile
 	git      []gitCredential
 	all      bool
 	set      map[string]envValue

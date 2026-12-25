@@ -26,7 +26,7 @@ func TestLineLogWriterRedactsCredentialsAcrossCutoff(t *testing.T) {
 				dir := t.TempDir()
 				logger, err := logging.New(logging.Config{
 					Service: "line-redaction", Console: logging.ConsoleJSON,
-					ConsoleVerbosity: slog.LevelDebug, Writer: &console,
+					ConsoleLevel: slog.LevelDebug, ConsoleWriter: &console,
 					TextDir: dir, JSONLDir: dir,
 				})
 				if err != nil {
@@ -55,7 +55,7 @@ func TestLineLogWriterRedactsCredentialsAcrossCutoff(t *testing.T) {
 					t.Fatal(err)
 				}
 				sinks := map[string]string{"console": console.String()}
-				for _, path := range []string{logger.TextLogPath(), logger.JSONLLogPath()} {
+				for _, path := range []string{logger.TextLogPath(), logger.RunLogPath()} {
 					data, err := os.ReadFile(path)
 					if err != nil {
 						t.Fatal(err)
@@ -99,12 +99,12 @@ func TestLineLogWriterBoundsUnfinishedLine(t *testing.T) {
 				w.Flush()
 			}
 			w.Flush()
-			got := records.AllJSON()
+			got := records.Records()
 			if len(got) != 1 || got[0]["msg"] != "[REDACTED:overlong]" || got[0]["truncated_bytes"] != float64(65600) {
 				t.Fatalf("want one overlong marker with 65600 truncated bytes; got %d records", len(got))
 			}
 			_, _ = w.Write([]byte("next\n"))
-			got = records.AllJSON()
+			got = records.Records()
 			if len(got) != 2 || got[1]["msg"] != "next" || got[1]["truncated_bytes"] != nil {
 				t.Fatal("truncation state leaked into next line")
 			}

@@ -13,7 +13,7 @@ import (
 )
 
 type runLogger struct {
-	processLogger
+	Logger
 	mu           sync.Mutex
 	base, engine *redact.Engine
 	add          func(b *redact.Builder, base *redact.Engine, generic bool)
@@ -26,7 +26,7 @@ var envLabel = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 func (l *runLogger) Redactor() *redact.Engine {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	base := loggerRedactor(l.processLogger)
+	base := loggerRedactor(l.Logger)
 	if l.engine == nil || base != l.base {
 		// Build refuses a label that contains a registered value
 		// (keel/issue-317), for example a variable name that holds its own
@@ -66,26 +66,26 @@ func (l *runLogger) clean(args []any) []any {
 	return out
 }
 func (l *runLogger) Debug(m string, a ...any) {
-	l.processLogger.Debug(l.Redactor().RedactString(m), l.clean(a)...)
+	l.Logger.Debug(l.Redactor().RedactString(m), l.clean(a)...)
 }
 func (l *runLogger) Info(m string, a ...any) {
-	l.processLogger.Info(l.Redactor().RedactString(m), l.clean(a)...)
+	l.Logger.Info(l.Redactor().RedactString(m), l.clean(a)...)
 }
 func (l *runLogger) Error(m string, a ...any) {
-	l.processLogger.Error(l.Redactor().RedactString(m), l.clean(a)...)
+	l.Logger.Error(l.Redactor().RedactString(m), l.clean(a)...)
 }
 func (l *runLogger) InfoContext(c context.Context, m string, a ...any) {
-	l.processLogger.InfoContext(c, l.Redactor().RedactString(m), l.clean(a)...)
+	l.Logger.InfoContext(c, l.Redactor().RedactString(m), l.clean(a)...)
 }
 func (l *runLogger) Log(c context.Context, level slog.Level, m string, a ...any) {
-	logAt(l.processLogger, level, l.Redactor().RedactString(m), l.clean(a)...)
+	logAt(l.Logger, level, l.Redactor().RedactString(m), l.clean(a)...)
 }
 func (l *runLogger) ChildOutputLevel() slog.Leveler {
-	return slog.Level(childOutputLevel(l.processLogger, LineClass{}))
+	return slog.Level(childOutputLevel(l.Logger, LineClass{}))
 }
-func (l *runLogger) FailureTailLines() int { return resolveFailureTailLines(l.processLogger) }
+func (l *runLogger) FailureTailLines() int { return resolveFailureTailLines(l.Logger) }
 
-func environmentLogger(logger processLogger, env *Env, entries []string, stdin any) *runLogger {
+func environmentLogger(logger Logger, env *Env, entries []string, stdin any) *runLogger {
 	add := func(b *redact.Builder, base *redact.Engine, generic bool) {
 		addSecret := func(label string, s redact.Secret) {
 			// A value already fully masked by the family keeps its existing label.
@@ -107,7 +107,7 @@ func environmentLogger(logger processLogger, env *Env, entries []string, stdin a
 			}
 			switch {
 			case specified.url != nil:
-				b.AddURL(label, *specified.url)
+				b.AddSecretURL(label, *specified.url)
 			case specified.secret || !explicit && credentialkey.Sensitive(n):
 				addSecret(label, redact.NewSecret(v))
 			}
@@ -127,5 +127,5 @@ func environmentLogger(logger processLogger, env *Env, entries []string, stdin a
 			addSecret("stdin", r.RedactionSecret())
 		}
 	}
-	return &runLogger{processLogger: logger, add: add}
+	return &runLogger{Logger: logger, add: add}
 }

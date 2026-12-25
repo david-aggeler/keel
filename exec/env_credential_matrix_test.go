@@ -15,20 +15,20 @@ import (
 // DHF-TEST: keel/requirement-211, keel/ac-993
 func TestEnvironmentCredentialMatrix(t *testing.T) {
 	if name := os.Getenv("KEEL_CREDENTIAL_MATRIX"); name != "" {
-		profile := procexec.ProfileBase
+		profile := procexec.EnvProfileBase
 		if name == "GOPROXY" {
-			profile = procexec.ProfileGo
+			profile = procexec.EnvProfileGo
 		}
 		run := func(env *procexec.Env) (string, error) {
 			out := procexec.NewCapture(65536)
-			p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: env, Stdout: out})
+			p, err := procexec.Start(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: env, Stdout: out})
 			if err != nil {
 				return "", err
 			}
 			_, err = p.Wait()
 			return out.String(), err
 		}
-		_, err := run(procexec.NewEnv().InheritFor(profile))
+		_, err := run(procexec.NewEnv().InheritProfiles(profile))
 		want := "keel/exec: environment variable " + name + " holds a credential; pass it with SetSecretURL or SetSecret"
 		if err == nil || err.Error() != want {
 			t.Fatalf("got %v want %s", err, want)
@@ -46,7 +46,7 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 				if before {
 					set()
 				}
-				env.InheritFor(profile)
+				env.InheritProfiles(profile)
 				if !before {
 					set()
 				}
@@ -75,13 +75,13 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 				if before {
 					env.SetSecretURL(name, u)
 				}
-				env.InheritFor(profile)
+				env.InheritProfiles(profile)
 				if !before {
 					env.SetSecretURL(name, u)
 				}
 				var logs strings.Builder
 				out := procexec.NewCapture(4096)
-				p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: env, Stdout: out, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				p, err := procexec.Start(context.Background(), procexec.Request{Program: "/usr/bin/env", Env: env, Stdout: out, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -91,7 +91,7 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 				if out.String() != name+"="+raw+"\n" {
 					t.Fatal("URL override changed")
 				}
-				p, err = procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' password-canary-987"}, Env: env, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+				p, err = procexec.Start(context.Background(), procexec.Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' password-canary-987"}, Env: env, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
 				if err != nil {
 					t.Fatal(err)
 				}

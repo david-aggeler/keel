@@ -30,7 +30,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		return nil, fmt.Errorf("keel/lock: open lock %q: %w", name, err)
 	}
 	operation := syscall.LOCK_EX | syscall.LOCK_NB
-	if mode == Shared {
+	if mode == ModeShared {
 		operation = syscall.LOCK_SH | syscall.LOCK_NB
 	}
 	started := time.Now()
@@ -70,7 +70,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 		}
 		if time.Since(started) >= options.MaxWait {
 			_ = file.Close()
-			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
+			return nil, &WaitTimeoutError{Name: name, Holder: readHolder(options, name), Waited: time.Since(started)}
 		}
 		select {
 		case <-ctx.Done():
@@ -78,7 +78,7 @@ func acquirePlatform(ctx context.Context, options Options, name string, mode Mod
 			return nil, fmt.Errorf("keel/lock: wait for lock %q: %w", name, ctx.Err())
 		case <-deadlineC:
 			_ = file.Close()
-			return nil, &WaitTimeoutError{Lock: name, Holder: readHolder(options, name), Waited: time.Since(started)}
+			return nil, &WaitTimeoutError{Name: name, Holder: readHolder(options, name), Waited: time.Since(started)}
 		case <-reports:
 			reporter.report()
 		case <-retryWait(retryInterval):

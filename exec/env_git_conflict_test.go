@@ -24,7 +24,7 @@ func TestGitInheritedConflicts(t *testing.T) {
 		return
 	}
 	env := procexec.NewEnv().InheritAll().SetGitCredential("https://h", "u", redact.NewSecret("credential-secret"))
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
 	if p != nil {
 		_, _ = p.Wait()
 		t.Fatal("started child")
@@ -41,7 +41,7 @@ func TestGitDistinctSchemeAndPort(t *testing.T) {
 	for _, url := range []string{"https://h", "https://h:8443", "http://h"} {
 		env.SetGitCredential(url, "u", redact.NewSecret("credential-secret"))
 	}
-	p, err := procexec.ProcessStart(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
 	if err != nil {
 		t.Fatal(err)
 	}

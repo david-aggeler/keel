@@ -19,13 +19,6 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 )
 
-type processLogger interface {
-	Debug(msg string, args ...any)
-	Error(msg string, args ...any)
-	Info(msg string, args ...any)
-	InfoContext(ctx context.Context, msg string, args ...any)
-}
-
 // Request describes one headless claude -p invocation.
 //
 // DHF-REQ: keel/requirement-135
@@ -50,13 +43,13 @@ type Request struct {
 	// Bin is the claude binary to execute. Empty → "claude" (resolved via PATH).
 	// Tests point this at a stub.
 	Bin string
-	// MaxOutputBytes bounds output retained by this adapter: decoded events,
+	// OutputBudgetBytes bounds output retained by this adapter: decoded events,
 	// raw bytes, and stderr share one budget. A non-positive value uses
-	// [procexec.DefaultMaxOutputBytes]. Overflow kills the child and returns
+	// [procexec.DefaultCaptureBytes]. Overflow kills the child and returns
 	// ErrOutputLimitExceeded with no Result.
 	//
 	// DHF-REQ: keel/requirement-81
-	MaxOutputBytes int
+	OutputBudgetBytes int
 	// Env is the complete child environment when non-nil. Nil gives only
 	// the adapter profile returned by NewEnv; InheritAll opts into the parent.
 	// DHF-REQ: keel/requirement-156
@@ -67,7 +60,7 @@ type Request struct {
 	// and redaction.
 	//
 	// DHF-REQ: keel/requirement-122
-	Logger processLogger
+	Logger procexec.Logger
 }
 
 // Usage mirrors the usage block of the claude -p result event. See
@@ -119,17 +112,16 @@ type Denial struct {
 // DHF-REQ: keel/requirement-135, keel/requirement-134
 type Result struct {
 	// Process reports the child run facts.
-	Process    procexec.Result
-	Text       string          // final result text
-	IsError    bool            // result event is_error flag
-	NumTurns   int             // agentic turns consumed
-	DurationMS int64           // wall-clock duration reported by the CLI
-	CostUSD    float64         // total_cost_usd
-	Usage      Usage           // token accounting
-	Raw        json.RawMessage // the verbatim result event for anything not surfaced
-	Denials    []Denial        // actions claude could not get permission to execute
-	// ExitCode is the child's process exit status (-1 if it never produced one).
-	ExitCode int
+	Process          procexec.Result
+	Text             string        // final result text
+	IsError          bool          // result event is_error flag
+	Turns            int           // agentic turns consumed
+	ReportedDuration time.Duration // wall-clock duration reported by the CLI
+	CostUSD          float64       // total_cost_usd
+	Usage            Usage         // token accounting
+
+	Denials []Denial // actions claude could not get permission to execute
+
 	// Events is every decoded event, in arrival order.
 	Events []Event
 	// Final points at the terminal `result` event inside Events.
@@ -209,8 +201,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		}
 	}
 
-	budget := retention.New(req.MaxOutputBytes)
-	stderr := procexec.NewCapture(req.MaxOutputBytes)
+	budget := retention.New(req.OutputBudgetBytes)
+	stderr := procexec.NewCapture(req.OutputBudgetBytes)
 	stdout := &claudeStreamWriter{logger: req.Logger, budget: budget}
 	logger := req.Logger
 	if logsink.Absent(logger) {
@@ -229,7 +221,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		return text
 	}
 
-	proc, startErr := procexec.ProcessStart(ctx, procexec.Request{
+	proc, startErr := procexec.Start(ctx, procexec.Request{
 		Program: bin,
 		Args:    args,
 		Dir:     req.Dir,
@@ -290,18 +282,18 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	ev := stdout.result
 
 	res := &Result{
-		Text:       ev.Result,
-		IsError:    ev.IsError,
-		NumTurns:   ev.NumTurns,
-		DurationMS: ev.DurationMS,
-		CostUSD:    ev.CostUSD,
-		Usage:      ev.Usage,
-		Raw:        json.RawMessage(out),
-		Denials:    ev.PermissionDenials,
-		ExitCode:   exitCode,
-		Process:    procResult,
-		Events:     stdout.Events(),
-		Limit:      limit,
+		Text:             ev.Result,
+		IsError:          ev.IsError,
+		Turns:            ev.NumTurns,
+		ReportedDuration: time.Duration(ev.DurationMS) * time.Millisecond,
+		CostUSD:          ev.CostUSD,
+		Usage:            ev.Usage,
+
+		Denials: ev.PermissionDenials,
+
+		Process: procResult,
+		Events:  stdout.Events(),
+		Limit:   limit,
 	}
 	res.Final = terminalEvent(res.Events)
 
@@ -335,7 +327,7 @@ func attributeQuota(err error, limit procexec.LimitState) error {
 	if err == nil || !limit.Reached() {
 		return err
 	}
-	return fmt.Errorf("%w — %w", err, procexec.ErrQuotaExhausted)
+	return fmt.Errorf("%w — %w", err, procexec.ErrLimitReached)
 }
 
 // claudeLimitAllowed is the rate_limit_info status claude reports while it is
@@ -389,7 +381,7 @@ func decodeLimitState(line []byte) (procexec.LimitState, bool) {
 	info := hdr.Info
 
 	state := procexec.LimitState{Reported: true}
-	state.ReachedReported = info.Status != "" && info.Status != claudeLimitAllowed
+	state.ReportedReached = info.Status != "" && info.Status != claudeLimitAllowed
 	if info.ResetsAt != nil {
 		state.ResetsAt = time.Unix(*info.ResetsAt, 0).UTC()
 	}
@@ -452,7 +444,7 @@ func Version(ctx context.Context, bin string) (string, error) {
 	const versionLimit = 64 * 1024
 	budget := retention.New(versionLimit)
 	out, stderr := procexec.NewCapture(versionLimit), procexec.NewCapture(versionLimit)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Program: bin,
 		Args:    []string{"--version"},
 		Env:     versionEnv(),
@@ -478,7 +470,7 @@ func truncateBytes(b []byte, n int) string {
 
 type claudeStreamWriter struct {
 	redact      func(string) string
-	logger      processLogger
+	logger      procexec.Logger
 	lines       retention.Lines
 	budget      *retention.Budget
 	result      resultEvent

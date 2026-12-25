@@ -33,7 +33,7 @@ func TestNonPositiveVolumeLimitAllowsLargeOutput(t *testing.T) {
 				if discard {
 					writer = &count
 				}
-				p, err := procexec.ProcessStart(context.Background(), procexec.Request{
+				p, err := procexec.Start(context.Background(), procexec.Request{
 					Program: "sh", Args: []string{"-c", "head -c 68157440 /dev/zero"}, Stdout: writer, MaxOutputBytes: limit,
 				})
 				if err != nil {
@@ -76,7 +76,7 @@ func TestVolumeLimitCountsEveryStream(t *testing.T) {
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				p, err := procexec.ProcessStart(ctx, req)
+				p, err := procexec.Start(ctx, req)
 				if err != nil {
 					t.Fatal(err)
 				}

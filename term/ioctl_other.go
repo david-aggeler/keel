@@ -7,5 +7,5 @@ package term
 func isTerminal(uintptr) bool { return false }
 
 // windowSize reports no size, so Size falls back to LINES, COLUMNS and
-// DefaultSize.
+// DefaultSize().
 func windowSize(uintptr) (Size, bool) { return Size{}, false }

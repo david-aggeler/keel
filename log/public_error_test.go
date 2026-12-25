@@ -11,7 +11,7 @@ import (
 // DHF-TEST: keel/requirement-217
 // DHF-TEST: keel/ac-1009
 func TestPublicErrorRendering(t *testing.T) {
-	e := &logging.OperationalError{Op: "canary-7f3a9c", Message: "canary-7f3a9c"}
+	e := &logging.OperationalError{Op: "canary-7f3a9c", Detail: "canary-7f3a9c"}
 	if e.Error() != "operational error" {
 		t.Errorf("Error() = %q", e.Error())
 	}

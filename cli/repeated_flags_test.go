@@ -17,7 +17,7 @@ func TestStartRejectsRepeatedConsumerGlobal(t *testing.T) {
 	} {
 		t.Run(strings.Join(argv, " "), func(t *testing.T) {
 			var target string
-			root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "t", Value: "instance", StringTarget: &target}}, nil)
+			root, _, stderr := consumerGlobalsTree([]FlagSpec{{Name: "target", Alias: "t", Placeholder: "instance", StringTarget: &target}}, nil)
 
 			_, words, code, done := root.Start(argv)
 			if code != 2 || !done || words != nil || !strings.Contains(stderr.String(), "--target given more than once") {
@@ -57,12 +57,12 @@ func TestDispatchRejectsRepeatedNonRepeatableCommandFlag(t *testing.T) {
 			var tags []string
 			called := false
 			root := parserTestRoot(&CommandSpec{
-				Name: "run",
-				Use:  "run",
+				Name:        "run",
+				UsageSuffix: "run",
 				Flags: []FlagSpec{
-					{Name: "out", Alias: "o", Value: "path", StringTarget: &out},
+					{Name: "out", Alias: "o", Placeholder: "path", StringTarget: &out},
 					{Name: "force", Alias: "f", BoolTarget: &force},
-					{Name: "tag", Value: "name", StringSliceTarget: &tags},
+					{Name: "tag", Placeholder: "name", StringSliceTarget: &tags},
 				},
 				Handler: func(context.Context, []string) error {
 					called = true
@@ -71,7 +71,7 @@ func TestDispatchRejectsRepeatedNonRepeatableCommandFlag(t *testing.T) {
 			})
 
 			err := root.Dispatch(context.Background(), tt.args)
-			var usage UsageError
+			var usage *UsageError
 			if !errors.As(err, &usage) || usage.ExitCode() != 2 || called || !strings.Contains(err.Error(), tt.flag+" given more than once") {
 				t.Fatalf("Dispatch(%q): err=%v called=%v", tt.args, err, called)
 			}
@@ -84,9 +84,9 @@ func TestDispatchAcceptsRepeatedRepeatableFlag(t *testing.T) {
 	var ids []string
 	calls := 0
 	root := parserTestRoot(&CommandSpec{
-		Name:  "run",
-		Use:   "run",
-		Flags: []FlagSpec{{Name: "id", Value: "id", Repeatable: true, StringSliceTarget: &ids}},
+		Name:        "run",
+		UsageSuffix: "run",
+		Flags:       []FlagSpec{{Name: "id", Placeholder: "id", Repeatable: true, StringSliceTarget: &ids}},
 		Handler: func(context.Context, []string) error {
 			calls++
 			return nil

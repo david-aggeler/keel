@@ -39,10 +39,10 @@ func TestBannerWidthIsSharedWithConsoleBanners(t *testing.T) {
 	}
 	var out bytes.Buffer
 	logger := mustNewLogger(t, logging.Config{
-		Console:          logging.ConsolePlain,
-		Service:          "keel-dev",
-		ConsoleVerbosity: slog.LevelDebug,
-		Writer:           &out,
+		Console:       logging.ConsoleHuman,
+		Service:       "keel-dev",
+		ConsoleLevel:  slog.LevelDebug,
+		ConsoleWriter: &out,
 	})
 	logger.Header("tool", "v1.2.3")
 	logger.Section("tool grp")

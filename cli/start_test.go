@@ -19,16 +19,16 @@ func startTree(invoked *[]string) *CommandSpec {
 	return &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Version:      "1.2.3",
-			RootSummary:  "tool does things.",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			Version:          "1.2.3",
+			RootSummary:      "tool does things.",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "run", Use: "run", Short: "Run it.", Handler: record("run")},
+			{Name: "run", UsageSuffix: "run", Short: "Run it.", Handler: record("run")},
 			{Name: "group", Short: "A group.", Subcommands: []*CommandSpec{
-				{Name: "leaf", Use: "group leaf", Short: "A leaf.", Handler: record("group leaf")},
+				{Name: "leaf", UsageSuffix: "group leaf", Short: "A leaf.", Handler: record("group leaf")},
 			}},
 		},
 	}
@@ -197,7 +197,7 @@ func TestDispatchServesHelpThroughTheHelpRenderer(t *testing.T) {
 	}
 	out.Reset()
 	err := tree.Dispatch(context.Background(), []string{"help", "nope"})
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) || out.Len() != 0 || !strings.Contains(errOut.String(), `unknown help topic "nope"`) {
 		t.Fatalf("Dispatch(help nope) err=%v stdout=%q stderr=%q", err, out.String(), errOut.String())
 	}

@@ -33,7 +33,7 @@ type desiredStateReportKey struct{}
 type Runtime struct {
 	Root     string
 	Protocol io.Writer
-	Log      *slog.Logger
+	Logger   *slog.Logger
 	Now      func() time.Time
 	RunID    func() string
 	// ProbeDeadline bounds one desired-state probe execution. Zero selects
@@ -101,7 +101,7 @@ type DiscoveryProvider interface {
 // DesiredStateProvider supplies declared desired-state rows for a selection.
 // The package executes row probes to derive the protocol state fields.
 type DesiredStateProvider interface {
-	DesiredState(context.Context, []string) (DesiredStateDeclaration, error)
+	DesiredState(ctx context.Context, ids []string) (declaration DesiredStateDeclaration, err error)
 }
 
 // DesiredStateDeclaration is the consumer-declared structure for desired state.
@@ -171,7 +171,7 @@ const (
 // reference consumer keel-demo-dev honors this; keel-dev's keelTestBridge.Run
 // now iterates the same way (keel/issue-92).
 type Runner interface {
-	Run(context.Context, RunRequest, vscode.RunEventWriter) (int, error)
+	Run(ctx context.Context, req RunRequest, emit vscode.RunEventSink) (exitCode int, err error)
 }
 
 // ConfigProvider supplies the consumer's test-bridge config template.
@@ -188,18 +188,6 @@ type WorkspaceProvider interface {
 // MetadataProvider supplies devtool identity for desired-state documents.
 type MetadataProvider interface {
 	Metadata() vscode.DevtoolMetadata
-}
-
-// TestTreeProvider is an explicit content-provider name for consumers that want
-// their package boundary to mirror the contract language.
-type TestTreeProvider interface {
-	DiscoveryProvider
-}
-
-// MaintenanceItemProvider describes maintenance items a consumer may fold into
-// its discovery tree before returning a DiscoveryDocument.
-type MaintenanceItemProvider interface {
-	MaintenanceItems(context.Context) ([]vscode.TestItem, error)
 }
 
 // Bridge-owned maintenance vocabulary. Consumers may reference these ids from
@@ -331,10 +319,10 @@ func orderTopLevelFrame(items []vscode.TestItem) []vscode.TestItem {
 	return append(roots, rest...)
 }
 
-// ClearStateProvider supplies the only consumer-owned action behind the
+// StateClearer supplies the only consumer-owned action behind the
 // bridge-owned Group-A vocabulary: clearing local devtool state.
-type ClearStateProvider interface {
-	ClearState(context.Context, RunRequest, vscode.RunEventWriter) (int, error)
+type StateClearer interface {
+	ClearState(context.Context, RunRequest, vscode.RunEventSink) (int, error)
 }
 
 // LaneProvider describes runnable lanes a consumer may fold into its discovery
@@ -351,12 +339,12 @@ type LaneFileProvider interface {
 
 // LaneFile is the bridge-written .vscode/test-lanes.json document.
 type LaneFile struct {
-	Version int            `json:"version"`
-	Lanes   []LaneFileLane `json:"lanes"`
+	Version int         `json:"version"`
+	Lanes   []LaneEntry `json:"lanes"`
 }
 
-// LaneFileLane is one persisted lane row in a bridge-written lane file.
-type LaneFileLane struct {
+// LaneEntry is one persisted lane row in a bridge-written lane file.
+type LaneEntry struct {
 	ID                string              `json:"id"`
 	Label             string              `json:"label"`
 	Description       string              `json:"description"`
@@ -400,11 +388,11 @@ type RunRequest struct {
 	Root  string
 }
 
-// CommandSpec returns a dispatch root for the canonical protocol token:
+// NewCommandSpec returns a dispatch root for the canonical protocol token:
 // test-bridge discover|desired-state|run and config-init|config-upgrade.
 //
 // DHF-REQ: keel/requirement-58, keel/requirement-60, keel/requirement-107
-func CommandSpec(bridge Bridge) *cli.CommandSpec {
+func NewCommandSpec(bridge Bridge) *cli.CommandSpec {
 	var discoverFormat string
 	var desiredStateFormat string
 	var desiredStateIDs []string
@@ -417,11 +405,11 @@ func CommandSpec(bridge Bridge) *cli.CommandSpec {
 				Name:  "test-bridge",
 				Short: "Serve VS Code test-bridge protocol commands.",
 				Subcommands: []*cli.CommandSpec{
-					{Name: "config-init", Use: "test-bridge config-init", Short: "Write .vscode/test-bridge.json if absent.", HelpCategory: "Config", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: guardWorkspace(bridge, handleConfigInit(bridge))},
-					{Name: "config-upgrade", Use: "test-bridge config-upgrade", Short: "Upgrade .vscode/test-bridge.json to the current schema.", HelpCategory: "Config", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: guardWorkspace(bridge, handleConfigUpgrade(bridge))},
-					{Name: "discover", Use: "test-bridge discover [--format json]", Short: "Emit the test discovery document.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "format", Value: "json", Default: "json", Enum: []string{"json"}, Short: "Output format.", StringTarget: &discoverFormat}}, Handler: guardWorkspace(bridge, handleDiscover(bridge, &discoverFormat))},
-					{Name: "desired-state", Use: "test-bridge desired-state [--format json] [--id test-id]", Short: "Emit the read-only desired-state document.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "format", Value: "json", Default: "json", Enum: []string{"json"}, Short: "Output format.", StringTarget: &desiredStateFormat}, {Name: "id", Value: "test-id", Repeatable: true, Short: "Selected test id.", StringSliceTarget: &desiredStateIDs}}, Handler: guardWorkspace(bridge, handleDesiredState(bridge, &desiredStateFormat, &desiredStateIDs))},
-					{Name: "run", Use: "test-bridge run [--dry-run] [--source surface] --id test-id", Short: "Run selected tests.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "id", Value: "test-id", Repeatable: true, Required: true, Short: "Selected test id.", StringSliceTarget: &runIDs}, {Name: "dry-run", Short: "Resolve selected test ids without executing them.", BoolTarget: &runDryRun}, {Name: "source", Value: "surface", Default: defaultRunSource, Enum: runSourceSurfaces, Short: "Initiating surface stamped onto every run event.", StringTarget: &runSource}}, Handler: guardWorkspace(bridge, handleRun(bridge, &runIDs, &runDryRun, &runSource))},
+					{Name: "config-init", UsageSuffix: "test-bridge config-init", Short: "Write .vscode/test-bridge.json if absent.", HelpCategory: "Config", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: guardWorkspace(bridge, handleConfigInit(bridge))},
+					{Name: "config-upgrade", UsageSuffix: "test-bridge config-upgrade", Short: "Upgrade .vscode/test-bridge.json to the current schema.", HelpCategory: "Config", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Handler: guardWorkspace(bridge, handleConfigUpgrade(bridge))},
+					{Name: "discover", UsageSuffix: "test-bridge discover [--format json]", Short: "Emit the test discovery document.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "format", Placeholder: "json", Default: "json", Enum: []string{"json"}, Description: "Output format.", StringTarget: &discoverFormat}}, Handler: guardWorkspace(bridge, handleDiscover(bridge, &discoverFormat))},
+					{Name: "desired-state", UsageSuffix: "test-bridge desired-state [--format json] [--id test-id]", Short: "Emit the read-only desired-state document.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "format", Placeholder: "json", Default: "json", Enum: []string{"json"}, Description: "Output format.", StringTarget: &desiredStateFormat}, {Name: "id", Placeholder: "test-id", Repeatable: true, Description: "Selected test id.", StringSliceTarget: &desiredStateIDs}}, Handler: guardWorkspace(bridge, handleDesiredState(bridge, &desiredStateFormat, &desiredStateIDs))},
+					{Name: "run", UsageSuffix: "test-bridge run [--dry-run] [--source surface] --id test-id", Short: "Run selected tests.", HelpCategory: "Tests", Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}}, Flags: []cli.FlagSpec{{Name: "id", Placeholder: "test-id", Repeatable: true, Required: true, Description: "Selected test id.", StringSliceTarget: &runIDs}, {Name: "dry-run", Description: "Resolve selected test ids without executing them.", BoolTarget: &runDryRun}, {Name: "source", Placeholder: "surface", Default: defaultRunSource, Enum: runSourceSurfaces, Description: "Initiating surface stamped onto every run event.", StringTarget: &runSource}}, Handler: guardWorkspace(bridge, handleRun(bridge, &runIDs, &runDryRun, &runSource))},
 				},
 			},
 		},
@@ -486,7 +474,7 @@ func bridgeMaintenanceItems() []vscode.TestItem {
 		{
 			ID:       MaintenanceGroupID,
 			Label:    "A - Test Bridge Maintenance",
-			Kind:     "group",
+			Kind:     vscode.TestItemKindGroup,
 			Profiles: []string{},
 		},
 		bridgeMaintenanceItem(MaintenanceDetectLanesID, "detect lanes"),
@@ -501,7 +489,7 @@ func bridgeMaintenanceItem(id, label string) vscode.TestItem {
 		ID:          id,
 		ParentID:    MaintenanceGroupID,
 		Label:       label,
-		Kind:        "maintenance",
+		Kind:        vscode.TestItemKindMaintenance,
 		Framework:   "testbridge",
 		Runner:      "testbridge",
 		RunnerLabel: "testbridge",
@@ -594,7 +582,7 @@ func withoutDesiredStateChildren(items []vscode.TestItem, parentID string) []vsc
 // DHF-REQ: keel/requirement-126
 func desiredStateParent(items []vscode.TestItem) (vscode.TestItem, bool) {
 	for _, item := range items {
-		if item.Kind == "group" && IsDesiredStateGroupID(item.ID) {
+		if item.Kind == vscode.TestItemKindGroup && IsDesiredStateGroupID(item.ID) {
 			return item, true
 		}
 	}
@@ -606,7 +594,7 @@ func desiredStateDiagnosticItem(parentID string, err error) vscode.TestItem {
 		ID:       parentID + "::diagnostic::desired-state",
 		ParentID: parentID,
 		Label:    "desired-state unavailable",
-		Kind:     "group",
+		Kind:     vscode.TestItemKindGroup,
 		Runnable: false,
 		Profiles: []string{},
 		// DHF-REQ: keel/requirement-138
@@ -644,7 +632,7 @@ func desiredStateDeclarationDiscoveryItems(ctx context.Context, root, parentID s
 			ID:                groupID,
 			ParentID:          parentID,
 			Label:             group.Label,
-			Kind:              "group",
+			Kind:              vscode.TestItemKindGroup,
 			Runnable:          runnable,
 			Profiles:          profiles,
 			DesiredStateGroup: &vscode.DesiredStateGroupFacts{MutuallyExclusive: group.MutuallyExclusive},
@@ -664,7 +652,7 @@ func desiredStateDeclarationDiscoveryItems(ctx context.Context, root, parentID s
 		// measurement.
 		//
 		// DHF-REQ: keel/requirement-138
-		lastRuns := vscode.LatestRunsForIDs(root, rowIDs)
+		lastRuns := vscode.LatestLaneRuns(root, rowIDs)
 		for _, row := range derivedRows {
 			item := desiredStateDeclarationDiscoveryItem(groupID, row.Declaration, row.State)
 			item.LastRun = lastRuns[item.ID].Facts()
@@ -700,7 +688,7 @@ func exclusiveGroupReconcileResults(derivedRows []derivedDesiredStateRow) []vsco
 		if row.State.Active {
 			results = append(results, vscode.ReconcileResult{
 				TestID:  row.State.RunID,
-				State:   "passed",
+				State:   vscode.ReconcileStatePassed,
 				Message: row.State.Resource + " is active",
 			})
 			continue
@@ -711,7 +699,7 @@ func exclusiveGroupReconcileResults(derivedRows []derivedDesiredStateRow) []vsco
 		}
 		results = append(results, vscode.ReconcileResult{
 			TestID:  row.State.RunID,
-			State:   "skipped",
+			State:   vscode.ReconcileStateSkipped,
 			Message: message,
 		})
 	}
@@ -726,12 +714,12 @@ func exclusiveGroupReconcileResults(derivedRows []derivedDesiredStateRow) []vsco
 func nonExclusiveGroupReconcileResults(derivedRows []derivedDesiredStateRow) []vscode.ReconcileResult {
 	results := make([]vscode.ReconcileResult, 0, len(derivedRows))
 	for _, row := range derivedRows {
-		if row.State.RunID == "" || row.State.Status != "satisfied" {
+		if row.State.RunID == "" || row.State.Status != vscode.DesiredStateStatusSatisfied {
 			continue
 		}
 		results = append(results, vscode.ReconcileResult{
 			TestID:  row.State.RunID,
-			State:   "passed",
+			State:   vscode.ReconcileStatePassed,
 			Message: row.State.Resource + " is satisfied (current=" + row.State.Current + ")",
 		})
 	}
@@ -747,7 +735,7 @@ func desiredStateGroupHasRunnableRows(group DesiredStateGroup) bool {
 	return false
 }
 
-func desiredStateDeclarationDiscoveryItem(parentID string, row DesiredStateRow, derived vscode.DesiredState) vscode.TestItem {
+func desiredStateDeclarationDiscoveryItem(parentID string, row DesiredStateRow, derived vscode.DesiredStateRow) vscode.TestItem {
 	action := derived.Action
 	id := row.RunID
 	if id == "" {
@@ -761,7 +749,7 @@ func desiredStateDeclarationDiscoveryItem(parentID string, row DesiredStateRow, 
 		ID:       id,
 		ParentID: parentID,
 		Label:    fmt.Sprintf("%s: %s", row.Resource, row.Desired),
-		Kind:     "group",
+		Kind:     vscode.TestItemKindGroup,
 		Runnable: row.RunID != "",
 		Profiles: profiles,
 		DesiredStateRow: &vscode.DesiredStateRowFacts{
@@ -830,7 +818,7 @@ func deriveDesiredStateDeclaration(ctx context.Context, bridge Bridge, ids []str
 		if err != nil {
 			return vscode.DesiredStateDocument{}, err
 		}
-		rows := make([]vscode.DesiredState, 0, len(derivedRows))
+		rows := make([]vscode.DesiredStateRow, 0, len(derivedRows))
 		for _, row := range derivedRows {
 			rows = append(rows, row.State)
 		}
@@ -912,7 +900,7 @@ func hasDesiredStateGroupSelection(ids []string) bool {
 
 type derivedDesiredStateRow struct {
 	Declaration DesiredStateRow
-	State       vscode.DesiredState
+	State       vscode.DesiredStateRow
 }
 
 // DHF-REQ: keel/requirement-88
@@ -924,7 +912,7 @@ func deriveDesiredStateGroupRows(ctx context.Context, root, parentID string, gro
 		if err != nil {
 			return nil, err
 		}
-		if group.MutuallyExclusive && derived.Status == "satisfied" {
+		if group.MutuallyExclusive && derived.Status == vscode.DesiredStateStatusSatisfied {
 			satisfied = append(satisfied, len(rows))
 		}
 		rows = append(rows, derivedDesiredStateRow{Declaration: row, State: derived})
@@ -958,19 +946,19 @@ func deriveDesiredStateGroupRows(ctx context.Context, root, parentID string, gro
 	return rows, nil
 }
 
-func exclusiveUnknownState(parentID, groupLabel string, active bool) vscode.DesiredState {
+func exclusiveUnknownState(parentID, groupLabel string, active bool) vscode.DesiredStateRow {
 	message := "no concrete alternative is active"
 	if !active {
 		message = "a concrete alternative is active"
 	}
-	return vscode.DesiredState{
+	return vscode.DesiredStateRow{
 		RunID:    exclusiveUnknownRunID(parentID, groupLabel),
 		Resource: exclusiveUnknownResource,
 		Kind:     exclusiveUnknownKind,
 		Desired:  exclusiveUnknownValue,
 		Current:  exclusiveUnknownValue,
-		Status:   "satisfied",
-		Action:   "reuse",
+		Status:   vscode.DesiredStateStatusSatisfied,
+		Action:   vscode.DesiredStateActionReuse,
 		Message:  message,
 		Reusable: true,
 		Owned:    false,
@@ -995,15 +983,15 @@ func isExclusiveUnknownRunID(id string) bool {
 }
 
 // DHF-REQ: keel/requirement-129, keel/requirement-75
-func deriveDesiredStateRow(ctx context.Context, root string, row DesiredStateRow) (vscode.DesiredState, error) {
+func deriveDesiredStateRow(ctx context.Context, root string, row DesiredStateRow) (vscode.DesiredStateRow, error) {
 	if row.Probe == nil {
-		return vscode.DesiredState{}, fmt.Errorf("keel/testbridge: desired-state row %q has no probe", row.Resource)
+		return vscode.DesiredStateRow{}, fmt.Errorf("keel/testbridge: desired-state row %q has no probe", row.Resource)
 	}
 	result, err := executeDesiredStateProbe(ctx, root, row)
 	if err != nil {
 		var bound probeBoundError
 		if !errors.As(err, &bound) {
-			return vscode.DesiredState{}, err
+			return vscode.DesiredStateRow{}, err
 		}
 		logDesiredStateProbeAbandoned(ctx, bound)
 		return abandonedDesiredState(row, bound), nil
@@ -1012,17 +1000,17 @@ func deriveDesiredStateRow(ctx context.Context, root string, row DesiredStateRow
 	if current == "" {
 		current = "unknown"
 	}
-	status := "reconcilable"
-	action := "reconcile_during_run"
+	status := vscode.DesiredStateStatusReconcilable
+	action := vscode.DesiredStateActionReconcileDuringRun
 	if result.Satisfied {
-		status = "satisfied"
-		action = "reuse"
+		status = vscode.DesiredStateStatusSatisfied
+		action = vscode.DesiredStateActionReuse
 	}
 	message := result.Message
 	if message == "" {
 		message = fmt.Sprintf("%s is %s", row.Resource, status)
 	}
-	return vscode.DesiredState{
+	return vscode.DesiredStateRow{
 		RunID:    row.RunID,
 		Resource: row.Resource,
 		Kind:     row.Kind,
@@ -1077,7 +1065,7 @@ func handleRun(bridge Bridge, ids *[]string, dryRun *bool, source *string) cli.H
 		if *dryRun {
 			writer := newRunProtocolWriter(rt, bridge.Workspace(), newRunID(rt), *source)
 			// DHF-REQ: keel/requirement-147 (keel/ac-609)
-			writer(vscode.RunEvent{Event: "run_started", Live: boolPtr(false), Requested: runResolutionRequests(requests)})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindRunStarted, Live: boolPtr(false), Requested: runResolutionRequests(requests)})
 			return nil
 		}
 		selected = runResolutionIDs(requests)
@@ -1090,17 +1078,17 @@ func handleRun(bridge Bridge, ids *[]string, dryRun *bool, source *string) cli.H
 		settled := newRunEventSettlementTracker(writer)
 		writer = settled.Write
 		exitCode := 1
-		writer(vscode.RunEvent{Event: "run_started", Live: boolPtr(true), Requested: runResolutionRequests(requests)})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindRunStarted, Live: boolPtr(true), Requested: runResolutionRequests(requests)})
 		if !bridgeLockExempt(bridge, selected) {
-			releaseLock, err := acquireRunLock(runtimeRoot(rt, bridge), selected, runID, rt.Log)
+			releaseLock, err := acquireRunLock(runtimeRoot(rt, bridge), selected, runID, rt.Logger)
 			if err != nil {
-				vscode.EmitErroredForTestIDs(selected, err.Error(), writer)
-				writer(vscode.RunEvent{Event: "run_finished", ExitCode: &exitCode})
+				vscode.EmitRunError(selected, err.Error(), writer)
+				writer(vscode.RunEvent{Event: vscode.RunEventKindRunFinished, ExitCode: &exitCode})
 				return err
 			}
 			defer func() {
-				if err := releaseLock(); err != nil && rt.Log != nil {
-					rt.Log.Warn("release testbridge run lock", "error", err.Error())
+				if err := releaseLock(); err != nil && rt.Logger != nil {
+					rt.Logger.Warn("release testbridge run lock", "error", err.Error())
 				}
 			}()
 		}
@@ -1118,17 +1106,17 @@ func handleRun(bridge Bridge, ids *[]string, dryRun *bool, source *string) cli.H
 		if runErr != nil {
 			erroredIDs = settled.UnsettledIDs(erroredIDs)
 			if len(erroredIDs) > 0 {
-				vscode.EmitErroredForTestIDs(erroredIDs, runErr.Error(), writer)
+				vscode.EmitRunError(erroredIDs, runErr.Error(), writer)
 			} else {
-				writer(vscode.RunEvent{Event: "errored", Message: runErr.Error()})
+				writer(vscode.RunEvent{Event: vscode.RunEventKindErrored, Message: runErr.Error()})
 			}
 		}
-		writer(vscode.RunEvent{Event: "run_finished", ExitCode: &exitCode})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindRunFinished, ExitCode: &exitCode})
 		if runErr != nil {
-			return RunError{ExitCode: exitCode, Err: runErr}
+			return &RunError{code: exitCode, Err: runErr}
 		}
 		if exitCode != 0 {
-			return RunError{ExitCode: exitCode, Err: fmt.Errorf("testbridge run exited %d", exitCode)}
+			return &RunError{code: exitCode, Err: fmt.Errorf("keel/testbridge: run exited %d", exitCode)}
 		}
 		return nil
 	}
@@ -1143,11 +1131,11 @@ func bridgeLockExempt(bridge Bridge, ids []string) bool {
 }
 
 type runEventSettlementTracker struct {
-	write   vscode.RunEventWriter
+	write   vscode.RunEventSink
 	settled map[string]struct{}
 }
 
-func newRunEventSettlementTracker(write vscode.RunEventWriter) *runEventSettlementTracker {
+func newRunEventSettlementTracker(write vscode.RunEventSink) *runEventSettlementTracker {
 	return &runEventSettlementTracker{
 		write:   write,
 		settled: map[string]struct{}{},
@@ -1212,7 +1200,7 @@ func (t *runEventSettlementTracker) UnsettledIDs(ids []string) []string {
 }
 
 // DHF-REQ: keel/requirement-75, keel/requirement-88, keel/requirement-98
-func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []runResolution, writer vscode.RunEventWriter) (int, []runResolution, error) {
+func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []runResolution, writer vscode.RunEventSink) (int, []runResolution, error) {
 	ids := runResolutionIDs(requests)
 	declared, err := bridge.DesiredState(ctx, ids)
 	if err != nil {
@@ -1224,7 +1212,7 @@ func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []ru
 		// DHF-REQ: keel/requirement-124
 		logDesiredStateResolutionFailure(runtimeOrDefault(ctx, bridge), ids, err)
 		writer(vscode.RunEvent{
-			Event:   "errored",
+			Event:   vscode.RunEventKindErrored,
 			Message: fmt.Sprintf("desired-state resolution failed for %s: %s", strings.Join(ids, ", "), err.Error()),
 		})
 		return 0, append([]runResolution{}, requests...), nil
@@ -1236,14 +1224,14 @@ func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []ru
 	for _, request := range requests {
 		id := request.Request.ID
 		if isExclusiveUnknownRunID(id) {
-			writer(vscode.RunEvent{Event: "test_started", TestID: id})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
 			resetExit, resetErr := runExclusiveGroupReset(ctx, bridge, declared, id, runtimeRoot(rt, bridge), writer)
 			if resetErr != nil {
-				writer(vscode.RunEvent{Event: "failed", TestID: id, Message: resetErr.Error()})
+				writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: resetErr.Error()})
 				return 1, remaining, resetErr
 			}
 			if resetExit != 0 {
-				writer(vscode.RunEvent{Event: "failed", TestID: id, Message: fmt.Sprintf("exclusive group reset exited %d", resetExit)})
+				writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: fmt.Sprintf("exclusive group reset exited %d", resetExit)})
 				exitCode = 1
 				continue
 			}
@@ -1259,15 +1247,15 @@ func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []ru
 		// first and announcing afterwards reported the row as running only once
 		// it had stopped running, so a row whose reconcile takes real time was
 		// never on screen in flight (keel/ac-580).
-		writer(vscode.RunEvent{Event: "test_started", TestID: id})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
 		root := runtimeRoot(rt, bridge)
 		handled, reconcileExit, reconcileErr := reconcileDesiredStateRow(ctx, bridge, root, row, writer)
 		if reconcileErr != nil {
-			writer(vscode.RunEvent{Event: "failed", TestID: id, Message: reconcileErr.Error()})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: reconcileErr.Error()})
 			return 1, remaining, reconcileErr
 		}
 		if handled && reconcileExit != 0 {
-			writer(vscode.RunEvent{Event: "failed", TestID: id, Message: fmt.Sprintf("reconcile of %s exited %d", row.Resource, reconcileExit)})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: fmt.Sprintf("reconcile of %s exited %d", row.Resource, reconcileExit)})
 			exitCode = 1
 			continue
 		}
@@ -1275,26 +1263,26 @@ func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []ru
 		if err != nil {
 			return 1, remaining, err
 		}
-		if derived.Status == "satisfied" {
-			writer(vscode.RunEvent{Event: "passed", TestID: id, Message: derived.Message})
+		if derived.Status == vscode.DesiredStateStatusSatisfied {
+			writer(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: derived.Message})
 			emitExclusiveDesiredStateSiblingClears(request.ExclusiveSiblingIDs, id, writer)
 			continue
 		}
-		writer(vscode.RunEvent{Event: "failed", TestID: id, Message: derived.Message})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindFailed, TestID: id, Message: derived.Message})
 		exitCode = 1
 	}
 	if exitCode != 0 {
-		return exitCode, remaining, fmt.Errorf("desired-state row failed")
+		return exitCode, remaining, fmt.Errorf("keel/testbridge: desired-state row failed")
 	}
 	return exitCode, remaining, nil
 }
 
-// DesiredStateRowRunRequest identifies the desired-state row a run is
+// DesiredStateReconcileRequest identifies the desired-state row a run is
 // executing, for a consumer that reconciles the row rather than only reporting
 // it.
 //
 // DHF-REQ: keel/requirement-75
-type DesiredStateRowRunRequest struct {
+type DesiredStateReconcileRequest struct {
 	RunID    string
 	Resource string
 	Kind     string
@@ -1315,19 +1303,19 @@ type DesiredStateRowRunRequest struct {
 //
 // DHF-REQ: keel/requirement-75, keel/requirement-129
 type DesiredStateRowReconciler interface {
-	ReconcileDesiredStateRow(context.Context, DesiredStateRowRunRequest, vscode.RunEventWriter) (bool, int, error)
+	ReconcileDesiredStateRow(ctx context.Context, req DesiredStateReconcileRequest, emit vscode.RunEventSink) (handled bool, exitCode int, err error)
 }
 
 // reconcileDesiredStateRow dispatches the optional consumer reconcile hook for
 // one row and drops that row's memoized probe outcome when the hook handled it.
 //
 // DHF-REQ: keel/requirement-75, keel/requirement-129
-func reconcileDesiredStateRow(ctx context.Context, bridge Bridge, root string, row DesiredStateRow, writer vscode.RunEventWriter) (bool, int, error) {
+func reconcileDesiredStateRow(ctx context.Context, bridge Bridge, root string, row DesiredStateRow, writer vscode.RunEventSink) (bool, int, error) {
 	reconciler, ok := bridge.(DesiredStateRowReconciler)
 	if !ok {
 		return false, 0, nil
 	}
-	handled, exitCode, err := reconciler.ReconcileDesiredStateRow(ctx, DesiredStateRowRunRequest{
+	handled, exitCode, err := reconciler.ReconcileDesiredStateRow(ctx, DesiredStateReconcileRequest{
 		RunID:    row.RunID,
 		Resource: row.Resource,
 		Kind:     row.Kind,
@@ -1340,44 +1328,44 @@ func reconcileDesiredStateRow(ctx context.Context, bridge Bridge, root string, r
 	return handled, exitCode, err
 }
 
-// ExclusiveResetRequest identifies the mutually-exclusive desired-state group
+// ExclusiveGroupResetRequest identifies the mutually-exclusive desired-state group
 // whose synthesized Unknown State reset peer was run.
-type ExclusiveResetRequest struct {
+type ExclusiveGroupResetRequest struct {
 	GroupLabel string
 	RunID      string
 	Root       string
 }
 
-// ExclusiveResetProvider is an optional consumer interface: deactivate
+// ExclusiveGroupResetter is an optional consumer interface: deactivate
 // whatever makes a member of the named mutually-exclusive group derive
 // active, so the next derivation yields the Unknown State reset peer as the
 // sole active row. Consumers that do not implement it keep the pass-through
 // behavior with an explicit "group reset not supported" message.
 //
 // DHF-REQ: keel/requirement-98
-type ExclusiveResetProvider interface {
-	ResetExclusiveGroup(context.Context, ExclusiveResetRequest, vscode.RunEventWriter) (int, error)
+type ExclusiveGroupResetter interface {
+	ResetExclusiveGroup(context.Context, ExclusiveGroupResetRequest, vscode.RunEventSink) (int, error)
 }
 
 // runExclusiveGroupReset dispatches the consumer reset hook for the exclusive
 // group owning unknownID and emits the terminal passed event on success.
 //
 // DHF-REQ: keel/requirement-98
-func runExclusiveGroupReset(ctx context.Context, bridge Bridge, declared DesiredStateDeclaration, unknownID, root string, writer vscode.RunEventWriter) (int, error) {
-	resetter, ok := bridge.(ExclusiveResetProvider)
+func runExclusiveGroupReset(ctx context.Context, bridge Bridge, declared DesiredStateDeclaration, unknownID, root string, writer vscode.RunEventSink) (int, error) {
+	resetter, ok := bridge.(ExclusiveGroupResetter)
 	if !ok {
-		writer(vscode.RunEvent{Event: "passed", TestID: unknownID, Message: "selected Unknown State; group reset not supported by this devtool"})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: unknownID, Message: "selected Unknown State; group reset not supported by this devtool"})
 		return 0, nil
 	}
 	label, ok := exclusiveGroupLabelForUnknownRunID(declared, unknownID)
 	if !ok {
 		return 0, fmt.Errorf("keel/testbridge: no mutually-exclusive group owns unknown id %q", unknownID)
 	}
-	exit, err := resetter.ResetExclusiveGroup(ctx, ExclusiveResetRequest{GroupLabel: label, RunID: unknownID, Root: root}, writer)
+	exit, err := resetter.ResetExclusiveGroup(ctx, ExclusiveGroupResetRequest{GroupLabel: label, RunID: unknownID, Root: root}, writer)
 	if err != nil || exit != 0 {
 		return exit, err
 	}
-	writer(vscode.RunEvent{Event: "passed", TestID: unknownID, Message: "reset exclusive group " + label})
+	writer(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: unknownID, Message: "reset exclusive group " + label})
 	return 0, nil
 }
 
@@ -1401,10 +1389,10 @@ func exclusiveGroupLabelForUnknownRunID(declared DesiredStateDeclaration, unknow
 // of the exclusive group shows no result.
 //
 // DHF-REQ: keel/requirement-88
-func emitExclusiveDesiredStateSiblingClears(ids []string, selectedID string, writer vscode.RunEventWriter) {
+func emitExclusiveDesiredStateSiblingClears(ids []string, selectedID string, writer vscode.RunEventSink) {
 	for _, id := range ids {
 		writer(vscode.RunEvent{
-			Event:   "cleared",
+			Event:   vscode.RunEventKindCleared,
 			TestID:  id,
 			Message: fmt.Sprintf("%s deactivated by exclusive desired-state selection of %s", id, selectedID),
 		})
@@ -1412,7 +1400,7 @@ func emitExclusiveDesiredStateSiblingClears(ids []string, selectedID string, wri
 }
 
 // DHF-REQ: keel/requirement-71, keel/requirement-86, keel/requirement-88
-func runRemainingSelections(ctx context.Context, bridge Bridge, requests []runResolution, runID, root string, writer vscode.RunEventWriter) (int, []string, error) {
+func runRemainingSelections(ctx context.Context, bridge Bridge, requests []runResolution, runID, root string, writer vscode.RunEventSink) (int, []string, error) {
 	type batchResult struct {
 		exitCode  int
 		errored   []string
@@ -1441,7 +1429,7 @@ func runRemainingSelections(ctx context.Context, bridge Bridge, requests []runRe
 	}
 	emitSkipped := func(pending []runResolution, reason string) {
 		for _, request := range pending {
-			writer(vscode.RunEvent{Event: "skipped", TestID: request.Request.ID, Message: reason})
+			writer(vscode.RunEvent{Event: vscode.RunEventKindSkipped, TestID: request.Request.ID, Message: reason})
 		}
 	}
 	mergeExit := func(current, next int) int {
@@ -1523,8 +1511,8 @@ func bridgeHandlesMaintenanceRun(id string) bool {
 }
 
 // DHF-REQ: keel/requirement-87
-func runBridgeMaintenance(ctx context.Context, bridge Bridge, root, runID, id string, writer vscode.RunEventWriter) (int, error) {
-	writer(vscode.RunEvent{Event: "test_started", TestID: id})
+func runBridgeMaintenance(ctx context.Context, bridge Bridge, root, runID, id string, writer vscode.RunEventSink) (int, error) {
+	writer(vscode.RunEvent{Event: vscode.RunEventKindTestStarted, TestID: id})
 	passedMessage := ""
 	switch id {
 	case MaintenanceDetectLanesID:
@@ -1539,7 +1527,7 @@ func runBridgeMaintenance(ctx context.Context, bridge Bridge, root, runID, id st
 		}
 	case MaintenanceClearResultsID:
 	case MaintenanceClearStateID:
-		clearer, ok := bridge.(ClearStateProvider)
+		clearer, ok := bridge.(StateClearer)
 		if !ok {
 			return 1, fmt.Errorf("keel/testbridge: bridge does not implement clear-state callback")
 		}
@@ -1550,11 +1538,11 @@ func runBridgeMaintenance(ctx context.Context, bridge Bridge, root, runID, id st
 	default:
 		return 2, cli.NewUsageError("unknown bridge maintenance id %q", id)
 	}
-	writer(vscode.RunEvent{Event: "passed", TestID: id, Message: passedMessage})
+	writer(vscode.RunEvent{Event: vscode.RunEventKindPassed, TestID: id, Message: passedMessage})
 	return 0, nil
 }
 
-func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, writer vscode.RunEventWriter) (string, error) {
+func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, writer vscode.RunEventSink) (string, error) {
 	var data []byte
 	var err error
 	var laneIDs []string
@@ -1567,7 +1555,7 @@ func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, w
 			provided.Version = 1
 		}
 		if provided.Lanes == nil {
-			provided.Lanes = []LaneFileLane{}
+			provided.Lanes = []LaneEntry{}
 		}
 		for _, lane := range provided.Lanes {
 			laneIDs = append(laneIDs, lane.ID)
@@ -1590,7 +1578,7 @@ func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, w
 			return "", err
 		}
 	} else {
-		writer(vscode.RunEvent{Event: "output", TestID: MaintenanceDetectLanesID, Message: "no LaneProvider; wrote empty .vscode/test-lanes.json"})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: MaintenanceDetectLanesID, Message: "no LaneProvider; wrote empty .vscode/test-lanes.json"})
 		data, err = json.MarshalIndent(bridgeLanesFile{Version: 1, Lanes: []bridgeLane{}}, "", "  ")
 		if err != nil {
 			return "", err
@@ -1604,7 +1592,7 @@ func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, w
 		return "", err
 	}
 	for _, id := range laneIDs {
-		writer(vscode.RunEvent{Event: "output", TestID: MaintenanceDetectLanesID, Message: fmt.Sprintf("detected %s", id)})
+		writer(vscode.RunEvent{Event: vscode.RunEventKindOutput, TestID: MaintenanceDetectLanesID, Message: fmt.Sprintf("detected %s", id)})
 	}
 	return "wrote .vscode/test-lanes.json", nil
 }
@@ -1612,7 +1600,7 @@ func writeBridgeDetectedLanes(ctx context.Context, bridge Bridge, root string, w
 func bridgeLaneFileRows(items []vscode.TestItem) []bridgeLane {
 	lanes := make([]bridgeLane, 0, len(items))
 	for _, item := range items {
-		if item.ID == "" || (item.Kind != "" && item.Kind != "lane") {
+		if item.ID == "" || (item.Kind != "" && item.Kind != vscode.TestItemKindLane) {
 			continue
 		}
 		id := bridgeLaneFileID(item)
@@ -1693,7 +1681,7 @@ func resolveRunRequests(ctx context.Context, bridge Bridge, ids []string, strict
 		item, ok := items[id]
 		if !ok {
 			if !strict {
-				appendResolved(runResolution{Request: vscode.RunRequest{ID: id, Label: id}})
+				appendResolved(runResolution{Request: vscode.RequestedItem{ID: id, Label: id}})
 				continue
 			}
 			return nil, cli.NewUsageError("unknown test id %q", id)
@@ -1747,7 +1735,7 @@ func resolveRunRequests(ctx context.Context, bridge Bridge, ids []string, strict
 }
 
 type runResolution struct {
-	Request             vscode.RunRequest
+	Request             vscode.RequestedItem
 	ExpandedGroupChild  bool
 	ExclusiveSiblingIDs []string
 }
@@ -1758,11 +1746,11 @@ type runResolution struct {
 //
 // DHF-REQ: keel/requirement-127
 func desiredStateGroupItem(item vscode.TestItem) bool {
-	return item.Kind == "group" && item.ParentID != "" && item.DesiredStateGroup != nil
+	return item.Kind == vscode.TestItemKindGroup && item.ParentID != "" && item.DesiredStateGroup != nil
 }
 
 func nonDesiredStateGroupItemWithDescendants(items []vscode.TestItem, item vscode.TestItem) bool {
-	if item.Kind != "group" || desiredStateGroupItem(item) {
+	if item.Kind != vscode.TestItemKindGroup || desiredStateGroupItem(item) {
 		return false
 	}
 	for _, candidate := range items {
@@ -1851,12 +1839,12 @@ func runnableDescendantLeafItems(items []vscode.TestItem, groupID string) []vsco
 	return leaves
 }
 
-func runRequestForTestItem(item vscode.TestItem) vscode.RunRequest {
+func runRequestForTestItem(item vscode.TestItem) vscode.RequestedItem {
 	label := item.Label
 	if label == "" {
 		label = item.ID
 	}
-	return vscode.RunRequest{ID: item.ID, Label: label}
+	return vscode.RequestedItem{ID: item.ID, Label: label}
 }
 
 func handleConfigInit(bridge Bridge) cli.Handler {
@@ -1891,14 +1879,14 @@ func handleConfigUpgrade(bridge Bridge) cli.Handler {
 //
 // DHF-REQ: keel/requirement-168
 func logConfigOutcome(rt Runtime, verb string, result ConfigResult, changed, unchanged string) {
-	if rt.Log == nil {
+	if rt.Logger == nil {
 		return
 	}
 	outcome := unchanged
 	if result.Changed {
 		outcome = changed
 	}
-	rt.Log.Info("testbridge config",
+	rt.Logger.Info("testbridge config",
 		"verb", verb,
 		"path", result.Path,
 		"outcome", outcome,
@@ -1950,10 +1938,10 @@ func runtimeOrDefault(ctx context.Context, bridge Bridge) Runtime {
 //
 // DHF-REQ: keel/requirement-124
 func logDesiredStateResolutionFailure(rt Runtime, ids []string, err error) {
-	if rt.Log == nil {
+	if rt.Logger == nil {
 		return
 	}
-	rt.Log.Warn("testbridge desired-state resolution failed",
+	rt.Logger.Warn("testbridge desired-state resolution failed",
 		"ids", append([]string{}, ids...),
 		"error", err.Error(),
 	)
@@ -1961,7 +1949,7 @@ func logDesiredStateResolutionFailure(rt Runtime, ids []string, err error) {
 
 // DHF-REQ: keel/requirement-78
 func logBridgeDispatch(rt Runtime, verb string, record bridgeDispatchLog) {
-	if rt.Log == nil {
+	if rt.Logger == nil {
 		return
 	}
 	attrs := []any{
@@ -1977,7 +1965,7 @@ func logBridgeDispatch(rt Runtime, verb string, record bridgeDispatchLog) {
 	if record.Err != nil {
 		attrs = append(attrs, "error", record.Err.Error())
 	}
-	rt.Log.Info("testbridge dispatch", attrs...)
+	rt.Logger.Info("testbridge dispatch", attrs...)
 }
 
 type bridgeDispatchLog struct {
@@ -2000,7 +1988,7 @@ func runtimeRoot(rt Runtime, bridge Bridge) string {
 // nothing about surfaces produces the historical stream.
 //
 // DHF-REQ: keel/requirement-36
-func newRunWriter(rt Runtime, workspace Workspace, runID, source string) (vscode.RunEventWriter, func(), error) {
+func newRunWriter(rt Runtime, workspace Workspace, runID, source string) (vscode.RunEventSink, func(), error) {
 	if source == "" {
 		source = defaultRunSource
 	}
@@ -2017,42 +2005,42 @@ func newRunWriter(rt Runtime, workspace Workspace, runID, source string) (vscode
 		return nil, nil, err
 	}
 	closeFn := func() { _ = external.Close() }
-	stamper := newRunEventStamper(rt, workspace, root, runID, source)
+	stamper := newRunEventStamper(rt, workspace, root, runID, vscode.RunEventSource(source))
 	out := rt.Protocol
 	if out == nil {
 		out = io.Discard
 	}
-	runLog := bridgeRunLog{logger: rt.Log}
+	runLog := bridgeRunLog{logger: rt.Logger}
 	return func(event vscode.RunEvent) {
 		stamped := stamper.Stamp(event)
 		if err := ValidateDocument(stamped); err != nil {
-			if rt.Log != nil {
-				rt.Log.Error("validate testbridge run event", "error", err.Error())
+			if rt.Logger != nil {
+				rt.Logger.Error("validate testbridge run event", "error", err.Error())
 			}
 			return
 		}
 		line, err := vscode.MarshalRunEventJSONL(stamped)
 		if err != nil {
-			if rt.Log != nil {
-				rt.Log.Error("marshal testbridge run event", "error", err.Error())
+			if rt.Logger != nil {
+				rt.Logger.Error("marshal testbridge run event", "error", err.Error())
 			}
 			return
 		}
 		_, _ = out.Write(line)
 		_, _ = external.Write(line)
 		runLog.observe(stamped)
-		if stamped.Event == "run_finished" {
-			if err := pruneCompletedRunStreams(runDir, externalRunStreamRetentionLimit); err != nil && rt.Log != nil {
-				rt.Log.Warn("prune testbridge run streams", "error", err.Error())
+		if stamped.Event == vscode.RunEventKindRunFinished {
+			if err := pruneCompletedRunStreams(runDir, externalRunStreamRetentionLimit); err != nil && rt.Logger != nil {
+				rt.Logger.Warn("prune testbridge run streams", "error", err.Error())
 			}
-			if err := pruneRunStreamsToByteCeiling(runDir, externalRunStreamRetentionBytes); err != nil && rt.Log != nil {
-				rt.Log.Warn("prune testbridge run streams to byte ceiling", "error", err.Error())
+			if err := pruneRunStreamsToByteCeiling(runDir, externalRunStreamRetentionBytes); err != nil && rt.Logger != nil {
+				rt.Logger.Warn("prune testbridge run streams to byte ceiling", "error", err.Error())
 			}
 		}
 	}, closeFn, nil
 }
 
-func newRunProtocolWriter(rt Runtime, workspace Workspace, runID, source string) vscode.RunEventWriter {
+func newRunProtocolWriter(rt Runtime, workspace Workspace, runID, source string) vscode.RunEventSink {
 	if source == "" {
 		source = defaultRunSource
 	}
@@ -2060,7 +2048,7 @@ func newRunProtocolWriter(rt Runtime, workspace Workspace, runID, source string)
 	if root == "" {
 		root = workspace.Root
 	}
-	stamper := newRunEventStamper(rt, workspace, root, runID, source)
+	stamper := newRunEventStamper(rt, workspace, root, runID, vscode.RunEventSource(source))
 	out := rt.Protocol
 	if out == nil {
 		out = io.Discard
@@ -2068,15 +2056,15 @@ func newRunProtocolWriter(rt Runtime, workspace Workspace, runID, source string)
 	return func(event vscode.RunEvent) {
 		stamped := stamper.Stamp(event)
 		if err := ValidateDocument(stamped); err != nil {
-			if rt.Log != nil {
-				rt.Log.Error("validate testbridge run event", "error", err.Error())
+			if rt.Logger != nil {
+				rt.Logger.Error("validate testbridge run event", "error", err.Error())
 			}
 			return
 		}
 		line, err := vscode.MarshalRunEventJSONL(stamped)
 		if err != nil {
-			if rt.Log != nil {
-				rt.Log.Error("marshal testbridge run event", "error", err.Error())
+			if rt.Logger != nil {
+				rt.Logger.Error("marshal testbridge run event", "error", err.Error())
 			}
 			return
 		}
@@ -2084,15 +2072,15 @@ func newRunProtocolWriter(rt Runtime, workspace Workspace, runID, source string)
 	}
 }
 
-func newRunEventStamper(rt Runtime, workspace Workspace, root, runID, source string) vscode.EventStamper {
+func newRunEventStamper(rt Runtime, workspace Workspace, root, runID string, source vscode.RunEventSource) vscode.EventStamper {
 	return vscode.EventStamper{
 		Now:       rt.Now,
 		RunID:     runID,
 		Source:    source,
 		Workspace: workspaceNode(workspace, root),
 		Logf: func(message string) {
-			if rt.Log != nil {
-				rt.Log.Warn("testbridge protocol event rejected", "detail", message)
+			if rt.Logger != nil {
+				rt.Logger.Warn("testbridge protocol event rejected", "detail", message)
 			}
 		},
 	}
@@ -2219,7 +2207,7 @@ func completedRunStreamTime(path string, fallback time.Time) (time.Time, bool) {
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			continue
 		}
-		if event.Event != "run_finished" {
+		if event.Event != vscode.RunEventKindRunFinished {
 			continue
 		}
 		completed = true
@@ -2247,7 +2235,7 @@ func (l *bridgeRunLog) observe(event vscode.RunEvent) {
 		l.terminal = append(l.terminal, event)
 		return
 	}
-	if event.Event != "run_finished" || event.ExitCode == nil {
+	if event.Event != vscode.RunEventKindRunFinished || event.ExitCode == nil {
 		return
 	}
 	exitCode := *event.ExitCode
@@ -2266,9 +2254,9 @@ func (l *bridgeRunLog) observe(event vscode.RunEvent) {
 
 func isTerminalRunEvent(event vscode.RunEvent) bool {
 	switch event.Event {
-	case "errored":
+	case vscode.RunEventKindErrored:
 		return true
-	case "passed", "failed", "skipped", "cancelled":
+	case vscode.RunEventKindPassed, vscode.RunEventKindFailed, vscode.RunEventKindSkipped, vscode.RunEventKindCancelled:
 		return event.TestID != ""
 	default:
 		return false
@@ -2499,8 +2487,8 @@ func runResolutionIDs(requests []runResolution) []string {
 	return out
 }
 
-func runResolutionRequests(requests []runResolution) []vscode.RunRequest {
-	out := make([]vscode.RunRequest, 0, len(requests))
+func runResolutionRequests(requests []runResolution) []vscode.RequestedItem {
+	out := make([]vscode.RequestedItem, 0, len(requests))
 	for _, request := range requests {
 		out = append(out, request.Request)
 	}
@@ -2512,15 +2500,46 @@ func boolPtr(v bool) *bool { return &v }
 // RunError reports a non-zero run result while preserving CLI-level error
 // handling for callers.
 type RunError struct {
-	ExitCode int
-	Err      error
+	code int
+	Err  error
 }
 
-func (e RunError) Error() string {
-	if e.Err == nil {
-		return fmt.Sprintf("testbridge run exited %d", e.ExitCode)
+// Error renders the run failure with exactly one keel/testbridge: prefix:
+// a wrapped error that already carries the prefix is not prefixed again. A
+// missing or empty wrapped error renders the exit status instead. A nil
+// *RunError renders empty.
+//
+// DHF-REQ: keel/requirement-33
+func (e *RunError) Error() string {
+	if e == nil {
+		return ""
 	}
-	return e.Err.Error()
+	const prefix = "keel/testbridge: "
+	msg := ""
+	if e.Err != nil {
+		msg = e.Err.Error()
+	}
+	if msg == "" {
+		return fmt.Sprintf(prefix+"run exited %d", e.code)
+	}
+	if strings.HasPrefix(msg, prefix) {
+		return msg
+	}
+	return prefix + msg
 }
 
-func (e RunError) Unwrap() error { return e.Err }
+// Unwrap returns the wrapped runner error; nil for a nil *RunError.
+func (e *RunError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// ExitCode returns the failed run status; 0 for a nil *RunError.
+func (e *RunError) ExitCode() int {
+	if e == nil {
+		return 0
+	}
+	return e.code
+}

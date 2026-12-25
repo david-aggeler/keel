@@ -21,7 +21,7 @@ func TestMatchingInheritedTokenDoesNotBypassUnsupportedPlatform(t *testing.T) {
 		MaxWait:  time.Second,
 		TokenEnv: tokenEnv,
 		Holder:   lock.Holder{RunID: "run-1"},
-	}, "a", lock.Exclusive)
+	}, "a", lock.ModeExclusive)
 	if handle != nil {
 		_ = handle.Release()
 	}

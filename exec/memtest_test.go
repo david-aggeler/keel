@@ -144,7 +144,7 @@ func TestExecMemtestStream(t *testing.T) {
 					growths = append(growths, memtestHeap(t, n, lines, memtestStreamBound, func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 						defer cancel()
-						p, err := procexec.ProcessStart(ctx, procexec.Request{
+						p, err := procexec.Start(ctx, procexec.Request{
 							Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
 							Env: procexec.NewEnv().SetEntries(memtestChildEnv(n, "stream")...), Stdout: shape.writer,
 							Logger: slog.New(h), MaxOutputBytes: 0,
@@ -196,7 +196,7 @@ func TestExecMemtestStreamBoundaries(t *testing.T) {
 			h := &memtestHandler{}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
-			p, err := procexec.ProcessStart(ctx, procexec.Request{
+			p, err := procexec.Start(ctx, procexec.Request{
 				Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
 				Env: procexec.NewEnv().SetEntries(memtestChildEnv(tc.volume, "stream")...), Stdout: &output,
 				Logger: slog.New(h), MaxOutputBytes: 0,
@@ -240,7 +240,7 @@ func TestExecMemtestCapture(t *testing.T) {
 		capture = procexec.NewCapture(memtestCaptureLimit)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		p, err := procexec.ProcessStart(ctx, procexec.Request{
+		p, err := procexec.Start(ctx, procexec.Request{
 			Program: exe, Args: []string{"-test.run=^TestExecMemtestChild$"},
 			Env: procexec.NewEnv().SetEntries(memtestChildEnv(volume, "stream")...), Stdout: capture,
 		})
@@ -276,11 +276,11 @@ func TestExecMemtestAdapters(t *testing.T) {
 		run  func(context.Context, []string) (bool, error)
 	}{
 		{"claude", func(ctx context.Context, env []string) (bool, error) {
-			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
+			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, OutputBudgetBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 		{"codex", func(ctx context.Context, env []string) (bool, error) {
-			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, MaxOutputBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
+			r, err := codex.Run(ctx, codex.Request{Prompt: "heap diagnostic", Bin: bin, OutputBudgetBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 	} {

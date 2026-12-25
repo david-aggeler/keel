@@ -30,34 +30,34 @@ func TestCaptureRecordsJSONThroughStandardNew(t *testing.T) {
 	logger.Info("first", "answer", 42)
 	logger.Warn("second")
 
-	last := capture.LastJSON()
+	last := capture.LastRecord()
 	if last == nil {
-		t.Fatal("LastJSON returned nil")
+		t.Fatal("LastRecord returned nil")
 	}
 	if got := last["msg"]; got != "second" {
-		t.Fatalf("LastJSON msg = %v, want second", got)
+		t.Fatalf("LastRecord msg = %v, want second", got)
 	}
 
-	all := capture.AllJSON()
+	all := capture.Records()
 	if len(all) != 2 {
-		t.Fatalf("AllJSON returned %d records, want 2", len(all))
+		t.Fatalf("Records returned %d records, want 2", len(all))
 	}
 	if got := all[0]["msg"]; got != "first" {
-		t.Fatalf("AllJSON[0] msg = %v, want first", got)
+		t.Fatalf("Records[0] msg = %v, want first", got)
 	}
 	if got := all[0]["service"]; got != "svc" {
-		t.Fatalf("AllJSON[0] service = %v, want svc", got)
+		t.Fatalf("Records[0] service = %v, want svc", got)
 	}
 	if got := all[0]["answer"]; got != float64(42) {
-		t.Fatalf("AllJSON[0] answer = %v, want 42", got)
+		t.Fatalf("Records[0] answer = %v, want 42", got)
 	}
 
 	capture.Reset()
-	if got := capture.LastJSON(); got != nil {
-		t.Fatalf("LastJSON after Reset = %v, want nil", got)
+	if got := capture.LastRecord(); got != nil {
+		t.Fatalf("LastRecord after Reset = %v, want nil", got)
 	}
-	if got := capture.AllJSON(); len(got) != 0 {
-		t.Fatalf("AllJSON after Reset returned %d records, want 0", len(got))
+	if got := capture.Records(); len(got) != 0 {
+		t.Fatalf("Records after Reset returned %d records, want 0", len(got))
 	}
 }
 
@@ -67,7 +67,7 @@ func TestCaptureWithGroupNestsFutureAttributes(t *testing.T) {
 	grouped := slog.New(capture.WithGroup("request")).With("id", "req-1")
 	grouped.Info("handled")
 
-	last := capture.LastJSON()
+	last := capture.LastRecord()
 	request, ok := last["request"].(map[string]any)
 	if !ok || request["id"] != "req-1" {
 		t.Fatalf("request group = %#v in record %#v, want id=req-1", last["request"], last)
@@ -79,10 +79,10 @@ func TestCaptureOnlyConfigDoesNotWriteConsoleAndStillRedacts(t *testing.T) {
 	var console bytes.Buffer
 	capture := logtest.NewCapture()
 	logger, err := logging.New(logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleNone,
-		Writer:   &console,
-		Handlers: []slog.Handler{capture},
+		Service:       "svc",
+		Console:       logging.ConsoleNone,
+		ConsoleWriter: &console,
+		Handlers:      []slog.Handler{capture},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -94,9 +94,9 @@ func TestCaptureOnlyConfigDoesNotWriteConsoleAndStillRedacts(t *testing.T) {
 	if got := strings.TrimSpace(console.String()); got != "" {
 		t.Fatalf("console output = %q, want empty capture-only config", got)
 	}
-	last := capture.LastJSON()
+	last := capture.LastRecord()
 	if last == nil {
-		t.Fatal("LastJSON returned nil")
+		t.Fatal("LastRecord returned nil")
 	}
 	for name, value := range map[string]string{
 		"msg":   stringValue(last["msg"]),

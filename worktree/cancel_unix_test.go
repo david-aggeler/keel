@@ -14,7 +14,7 @@ import (
 
 // TestHungGitDescendantDoesNotOutliveTheDeadline: git's descendant holds the
 // capture pipes open for two seconds; a 50 ms deadline must still bound the
-// call. This is the keel-side copy of the consumer repro in openbrain
+// call. This is the keel-side copy of the consumer repro in keel
 // issue-1817.
 //
 // DHF-TEST: keel/requirement-190 (keel/ac-836)

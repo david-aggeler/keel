@@ -15,12 +15,12 @@ func TestDispatchRendersHelpForDeepestNamedNode(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			helpStdout:   &help,
-			helpStderr:   &help,
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			helpStdout:       &help,
+			helpStderr:       &help,
 		},
 		Subcommands: []*CommandSpec{{
 			Name:  "group",
@@ -83,12 +83,12 @@ func TestDispatchResolvesLeadingHelpWordLikeHelpFlag(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			helpStdout:   &help,
-			helpStderr:   &help,
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			helpStdout:       &help,
+			helpStderr:       &help,
 		},
 		Subcommands: []*CommandSpec{{
 			Name:  "group",
@@ -142,12 +142,12 @@ func TestDispatchHelpWordUnknownTopicFallsBackToNearestNode(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			helpStdout:   &help,
-			helpStderr:   &help,
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			helpStdout:       &help,
+			helpStderr:       &help,
 		},
 		Subcommands: []*CommandSpec{{
 			Name:  "group",
@@ -193,7 +193,7 @@ func TestDispatchHelpWordUnknownTopicFallsBackToNearestNode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			help.Reset()
 			err := root.Dispatch(context.Background(), tt.args)
-			var usage UsageError
+			var usage *UsageError
 			if !errors.As(err, &usage) || usage.ExitCode() != 2 {
 				t.Fatalf("Dispatch(%q) = %v (%T), want UsageError exit 2", strings.Join(tt.args, " "), err, err)
 			}
@@ -223,10 +223,10 @@ func TestDispatchParsesTypedFlagsWithDefaultsBeforeHandler(t *testing.T) {
 	var capturedVerbose bool
 
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run",
+		Name:        "run",
+		UsageSuffix: "run",
 		Flags: []FlagSpec{
-			{Name: "name", Value: "text", Default: "guest", StringTarget: &name},
+			{Name: "name", Placeholder: "text", Default: "guest", StringTarget: &name},
 			{Name: "verbose", BoolTarget: &verbose},
 		},
 		Handler: func(_ context.Context, args []string) error {
@@ -269,8 +269,8 @@ func TestDispatchAcceptsGNUFlagSpellingsAndEndOfOptions(t *testing.T) {
 			var beta bool
 			var got string
 			root := parserTestRoot(&CommandSpec{
-				Name: "run",
-				Use:  "run [args]",
+				Name:        "run",
+				UsageSuffix: "run [args]",
 				Flags: []FlagSpec{
 					{Name: "mode", Alias: "m", Default: "human", StringTarget: &mode},
 					{Name: "alpha", Alias: "a", BoolTarget: &alpha},
@@ -297,7 +297,7 @@ func TestDispatchValidatesPositionalArityBeforeHandler(t *testing.T) {
 	var called bool
 	root := parserTestRoot(&CommandSpec{
 		Name:        "show",
-		Use:         "show <id>",
+		UsageSuffix: "show <id>",
 		Positionals: []PositionalSpec{{Name: "id", Min: 1, Max: 1}},
 		Handler: func(_ context.Context, args []string) error {
 			called = true
@@ -311,7 +311,7 @@ func TestDispatchValidatesPositionalArityBeforeHandler(t *testing.T) {
 	for _, args := range [][]string{{"show"}, {"show", "abc", "extra"}} {
 		called = false
 		err := root.Dispatch(context.Background(), args)
-		var usage UsageError
+		var usage *UsageError
 		if !errors.As(err, &usage) || usage.ExitCode() != 2 {
 			t.Fatalf("Dispatch(%q) = %v (%T), want UsageError exit 2", strings.Join(args, " "), err, err)
 		}
@@ -335,10 +335,10 @@ func TestDispatchValidatesPositionalArityBeforeHandler(t *testing.T) {
 func TestDispatchRejectsEnumAndRequiredFlagViolations(t *testing.T) {
 	var mode string
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run --mode human|ai",
+		Name:        "run",
+		UsageSuffix: "run --mode human|ai",
 		Flags: []FlagSpec{
-			{Name: "mode", Value: "human|ai", Enum: []string{"human", "ai"}, Required: true, StringTarget: &mode},
+			{Name: "mode", Placeholder: "human|ai", Enum: []string{"human", "ai"}, Required: true, StringTarget: &mode},
 		},
 		Handler: func(context.Context, []string) error {
 			t.Fatal("handler should not run for invalid flag input")
@@ -354,7 +354,7 @@ func TestDispatchRejectsEnumAndRequiredFlagViolations(t *testing.T) {
 		{args: []string{"run"}, want: "required flag --mode"},
 	} {
 		err := root.Dispatch(context.Background(), tt.args)
-		var usage UsageError
+		var usage *UsageError
 		if !errors.As(err, &usage) || usage.ExitCode() != 2 {
 			t.Fatalf("Dispatch(%q) = %v (%T), want UsageError exit 2", strings.Join(tt.args, " "), err, err)
 		}
@@ -370,11 +370,11 @@ func TestDispatchParsesBoolValuesAndRepeatableStringLists(t *testing.T) {
 	var tags []string
 	var got string
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run",
+		Name:        "run",
+		UsageSuffix: "run",
 		Flags: []FlagSpec{
 			{Name: "dry-run", BoolTarget: &dryRun},
-			{Name: "tag", Value: "name", Repeatable: true, StringSliceTarget: &tags},
+			{Name: "tag", Placeholder: "name", Repeatable: true, StringSliceTarget: &tags},
 		},
 		Handler: func(_ context.Context, args []string) error {
 			got = "dry-run=" + boolText(dryRun) + " tags=" + strings.Join(tags, ",") + " args=" + strings.Join(args, " ")
@@ -394,8 +394,8 @@ func TestDispatchParsesBoolValuesAndRepeatableStringLists(t *testing.T) {
 func TestDispatchReportsFlagParserEdgeCases(t *testing.T) {
 	var mode string
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run",
+		Name:        "run",
+		UsageSuffix: "run",
 		Flags: []FlagSpec{
 			{Name: "mode", Alias: "m", StringTarget: &mode},
 			{Name: "debug", Alias: "d", BoolTarget: new(bool)},
@@ -417,7 +417,7 @@ func TestDispatchReportsFlagParserEdgeCases(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			err := root.Dispatch(context.Background(), tt.args)
-			var usage UsageError
+			var usage *UsageError
 			if !errors.As(err, &usage) {
 				t.Fatalf("Dispatch(%q) = %v (%T), want UsageError", strings.Join(tt.args, " "), err, err)
 			}
@@ -444,7 +444,7 @@ func TestDispatchReportsFlagParserEdgeCases(t *testing.T) {
 func TestDispatchValidatesMinimumAndRangePositionals(t *testing.T) {
 	root := parserTestRoot(&CommandSpec{
 		Name:        "copy",
-		Use:         "copy <src> [dst]",
+		UsageSuffix: "copy <src> [dst]",
 		Positionals: []PositionalSpec{{Name: "path", Min: 1, Max: 2}},
 		Handler:     func(context.Context, []string) error { return nil },
 	})
@@ -486,12 +486,12 @@ func TestDeclaredGlobalFlagNamesReachCommandHandler(t *testing.T) {
 				var parsed string
 				var handled string
 				flag := tt.flag
-				flag.Value = "value"
+				flag.Placeholder = "value"
 				flag.StringTarget = &parsed
 				root := parserTestRoot(&CommandSpec{
-					Name:  "run",
-					Use:   "run",
-					Flags: []FlagSpec{flag},
+					Name:        "run",
+					UsageSuffix: "run",
+					Flags:       []FlagSpec{flag},
 					Handler: func(context.Context, []string) error {
 						handled = parsed
 						return nil
@@ -523,9 +523,9 @@ func TestDeclaredGlobalFlagNamesReachCommandHandler(t *testing.T) {
 // DHF-TEST: keel/requirement-153 (keel/ac-634)
 func TestUndeclaredGlobalFlagsRemainPositionIndependent(t *testing.T) {
 	root := parserTestRoot(&CommandSpec{
-		Name:    "run",
-		Use:     "run",
-		Handler: func(context.Context, []string) error { return nil },
+		Name:        "run",
+		UsageSuffix: "run",
+		Handler:     func(context.Context, []string) error { return nil },
 	})
 	tests := []struct {
 		name string
@@ -572,12 +572,12 @@ func TestDispatchDoesNotLeakFlagValuesAcrossCalls(t *testing.T) {
 	var gotIDs []string
 
 	root := parserTestRoot(&CommandSpec{
-		Name: "run",
-		Use:  "run",
+		Name:        "run",
+		UsageSuffix: "run",
 		Flags: []FlagSpec{
-			{Name: "name", Value: "text", Default: "guest", StringTarget: &name},
+			{Name: "name", Placeholder: "text", Default: "guest", StringTarget: &name},
 			{Name: "dry", BoolTarget: &dry},
-			{Name: "id", Value: "id", Repeatable: true, StringSliceTarget: &ids},
+			{Name: "id", Placeholder: "id", Repeatable: true, StringSliceTarget: &ids},
 		},
 		Handler: func(_ context.Context, _ []string) error {
 			gotName, gotDry, gotIDs = name, dry, append([]string(nil), ids...)
@@ -612,8 +612,8 @@ func parserTestRoot(child *CommandSpec) *CommandSpec {
 	return &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program: "tool",
-			Usage:   "tool <command> [args]",
+			Program:    "tool",
+			ErrorUsage: "tool <command> [args]",
 		},
 		Subcommands: []*CommandSpec{child},
 	}

@@ -3,10 +3,11 @@ package log_test
 // redaction_precision_test.go — both directions of redaction (keel/issue-260):
 // every row plants a secret AND a non-secret neighbor, and asserts the secret
 // is masked while the neighbor survives byte-identical. Tests that only check
-// "the secret is gone" cannot see over-redaction.
+// "the secret is gone" cannot see over-redact.
 
 import (
 	"bytes"
+	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strings"
 	"testing"
@@ -80,8 +81,8 @@ func TestRedactString_RecognizesCredentialSyntaxFailClosed(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := logging.RedactString(tc.input); got != tc.want {
-				t.Fatalf("RedactString(%q) = %q, want %q", tc.input, got, tc.want)
+			if got := redact.Default().RedactString(tc.input); got != tc.want {
+				t.Fatalf("redact.Default().RedactString(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}
@@ -99,8 +100,8 @@ func TestRedactString_MasksOnlySecretSpan(t *testing.T) {
 		{
 			// ac-764
 			name:   "DSN user and host survive, password masked",
-			input:  "postgres://app:pw-9f8e7d@db.internal:5432/openbrain",
-			want:   "postgres://app:***@db.internal:5432/openbrain",
+			input:  "postgres://app:pw-9f8e7d@db.internal:5432/keel",
+			want:   "postgres://app:***@db.internal:5432/keel",
 			secret: "pw-9f8e7d",
 		},
 		{
@@ -150,16 +151,16 @@ func TestRedactString_MasksOnlySecretSpan(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := logging.RedactString(tc.input)
+			got := redact.Default().RedactString(tc.input)
 			if strings.Contains(got, tc.secret) {
-				t.Fatalf("RedactString(%q) = %q, leaked secret %q", tc.input, got, tc.secret)
+				t.Fatalf("redact.Default().RedactString(%q) = %q, leaked secret %q", tc.input, got, tc.secret)
 			}
 			if tc.want != "" && got != tc.want {
-				t.Fatalf("RedactString(%q) = %q, want %q", tc.input, got, tc.want)
+				t.Fatalf("redact.Default().RedactString(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 			for _, k := range tc.keep {
 				if !strings.Contains(got, k) {
-					t.Fatalf("RedactString(%q) = %q, dropped non-secret %q", tc.input, got, k)
+					t.Fatalf("redact.Default().RedactString(%q) = %q, dropped non-secret %q", tc.input, got, k)
 				}
 			}
 		})
@@ -232,8 +233,8 @@ func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := logging.RedactString(tc.input); got != tc.want {
-				t.Fatalf("RedactString(%q) = %q, want %q", tc.input, got, tc.want)
+			if got := redact.Default().RedactString(tc.input); got != tc.want {
+				t.Fatalf("redact.Default().RedactString(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}
@@ -257,10 +258,10 @@ func TestRedaction_AttrKeyClassificationBothDirections(t *testing.T) {
 	extra := newCaptureHandler()
 	var console bytes.Buffer
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleJSON,
-		Writer:   &console,
-		Handlers: []slog.Handler{extra},
+		Service:       "svc",
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		Handlers:      []slog.Handler{extra},
 	})
 	args := make([]any, 0, 2*(len(masked)+len(kept)))
 	for _, k := range append(append([]string{}, masked...), kept...) {
@@ -293,14 +294,14 @@ func TestRedaction_AttrKeyClassificationBothDirections(t *testing.T) {
 
 // DHF-TEST: keel/requirement-177
 func TestRedaction_TokenCountersSurviveHandlerFanOut(t *testing.T) {
-	// ac-765: the openbrain recent-log shape.
+	// ac-765: the keel recent-log shape.
 	extra := newCaptureHandler()
 	var console bytes.Buffer
 	logger := mustNewLogger(t, logging.Config{
-		Service:  "svc",
-		Console:  logging.ConsoleJSON,
-		Writer:   &console,
-		Handlers: []slog.Handler{extra},
+		Service:       "svc",
+		Console:       logging.ConsoleJSON,
+		ConsoleWriter: &console,
+		Handlers:      []slog.Handler{extra},
 	})
 	logger.Warn("m", "token_kind", "input", "tokens_total", "12", "mcp_auth_token", "zz-secret")
 

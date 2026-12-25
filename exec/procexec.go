@@ -26,16 +26,18 @@ import (
 	redaction "github.com/david-aggeler/keel/redact"
 )
 
-type processLogger interface {
+// Logger is the logging interface used by child processes and adapters.
+// DHF-REQ: keel/requirement-33
+type Logger interface {
 	Debug(msg string, args ...any)
 	Error(msg string, args ...any)
 	Info(msg string, args ...any)
 	InfoContext(ctx context.Context, msg string, args ...any)
 }
 
-// DefaultMaxOutputBytes is the default budget for [Capture] and the CLI
+// DefaultCaptureBytes is the default budget for [Capture] and the CLI
 // adapters. The core runner applies no default volume limit.
-const DefaultMaxOutputBytes = 64 * 1024 * 1024
+const DefaultCaptureBytes = 64 * 1024 * 1024
 
 // ErrOutputLimitExceeded identifies runs stopped because a caller's capture
 // budget or the configured combined output volume limit was exceeded.
@@ -85,7 +87,7 @@ type Request struct {
 	// *slog.Logger — produces no output at all: keel/exec never reaches for a
 	// sink the caller did not supply. Inject a logger to get records, or
 	// [keel/log.Discard] to state the silence deliberately.
-	Logger processLogger
+	Logger Logger
 	// Configure, when non-nil, is called with the prepared [os/exec.Cmd] just
 	// before it starts — the escape hatch for setting a process group, custom
 	// Cancel, WaitDelay, or other fields keel/exec does not model directly.
@@ -116,21 +118,21 @@ type LineClass struct {
 	// Level overrides the child-output level for this line's record. Nil keeps
 	// the level configured on the logger (Config.ChildOutputLevel), else Debug.
 	Level slog.Leveler
-	// Declared is the level the child itself declared on this line, carried in
+	// DeclaredLevel is the level the child itself declared on this line, carried in
 	// the record's "declared_level" field. It never changes the record's own
 	// severity. Nil means the child declared none, or the adapter could not
 	// read one, and the field is then absent: an absent level is never
 	// reported as an inferred one.
-	Declared slog.Leveler
+	DeclaredLevel slog.Leveler
 }
 
-// FailureTailLines is the default number of most recent child output lines,
+// DefaultFailureTailLines is the default number of most recent child output lines,
 // across both streams, that [Process.Wait] replays when the child exits
 // non-zero, at Error unless [Request.FailureLevel] says otherwise. A keel/log
 // Logger can override it through Config.FailureTailLines.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-193
-const FailureTailLines = 20
+const DefaultFailureTailLines = 20
 
 // maxLogLineBytes caps the prefix retained while one child-output line is in
 // flight. Bytes beyond it are counted and reported when the line is emitted.
@@ -153,14 +155,14 @@ type Result struct {
 	// Duration is the wall-clock time from start to reap.
 	Duration time.Duration
 	// KillReason is writer_error, output_limit, context_cancel, or empty for a natural exit.
-	KillReason string
+	KillReason KillReason
 	// StdoutBytes counts admitted stdout bytes; -1 means the stream was not read.
 	StdoutBytes int64
 	// StderrBytes counts admitted stderr bytes; -1 means the stream was not read.
 	StderrBytes int64
 }
 
-// Process is a started subprocess supervised by ProcessStart.
+// Process is a started subprocess supervised by Start.
 type Process struct {
 	cmd     *exec.Cmd
 	program string
@@ -172,7 +174,7 @@ type Process struct {
 	started       time.Time
 	stdout        *captureWriter
 	stderr        *captureWriter
-	logger        processLogger
+	logger        Logger
 	tail          *outputTail
 	failure       slog.Level
 	waitErr       error
@@ -182,7 +184,7 @@ type Process struct {
 	outputFailure *outputFailure
 }
 
-// ProcessStart launches the command described by req and returns a running
+// Start launches the command described by req and returns a running
 // [Process] without waiting for it to finish. It emits the "process start"
 // lifecycle record (program, command_line, working_dir, process_id), wires
 // stdout/stderr to the caller's writers and redacted line records, and starts
@@ -201,7 +203,7 @@ type Process struct {
 // start attribute, started_at, and error, but no exit_code.
 //
 // DHF-REQ: openbrain/requirement-565, keel/requirement-1, keel/requirement-81, keel/requirement-171, keel/requirement-182, keel/requirement-183
-func ProcessStart(ctx context.Context, req Request) (*Process, error) {
+func Start(ctx context.Context, req Request) (*Process, error) {
 	if req.Program == "" {
 		return nil, errors.New("keel/exec: program is required")
 	}
@@ -292,7 +294,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	var cancelErr error
 	terminate := func() error {
 		cancelOnce.Do(func() {
-			failureState.setReason("context_cancel")
+			failureState.setReason(KillReasonContextCancel)
 			if cancel != nil {
 				cancelErr = cancel()
 			} else if cmd.Process != nil {
@@ -319,7 +321,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 	// device, with no copy goroutine. Logging retains only a bounded line prefix
 	// and failure tail; the caller alone owns any output capture.
 	// DHF-REQ: keel/requirement-81, keel/requirement-150
-	var streamLogger processLogger
+	var streamLogger Logger
 	var tail *outputTail
 	if hasLogger {
 		streamLogger = logger
@@ -411,7 +413,7 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 // The first output-writer error takes precedence over exit and context errors.
 // A zero exit with no error ends at Info. Any other outcome, including -1 for
 // a child that never produced an exit status,
-// first replays the last [FailureTailLines] output lines at Error and then
+// first replays the last [DefaultFailureTailLines] output lines at Error and then
 // ends at Error, so the reason for a failure is visible at the default console
 // floor without re-running at Debug. [Request.FailureLevel] replaces Error for
 // a child whose non-zero exit is not a failure. A tail record at Warn or higher
@@ -425,9 +427,10 @@ func ProcessStart(ctx context.Context, req Request) (*Process, error) {
 // output_tail_lines on a non-zero exit.
 //
 // DHF-REQ: keel/requirement-1, keel/requirement-24, keel/requirement-171, keel/requirement-183
+// DHF-REQ: keel/requirement-218
 func (p *Process) Wait() (Result, error) {
-	if p == nil {
-		return Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}, errors.New("keel/exec: nil process")
+	if p == nil || p.waitCh == nil {
+		return Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}, errors.New("keel/exec: process not started")
 	}
 
 	p.once.Do(func() {
@@ -495,14 +498,14 @@ func (p *Process) Wait() (Result, error) {
 // DHF-REQ: keel/requirement-183
 func (p *Process) endArgs(extra ...any) []any {
 	if reason := p.result.KillReason; reason != "" {
-		extra = append(extra, "kill_reason", reason)
+		extra = append(extra, "kill_reason", string(reason))
 	}
 	return endArgs(p.startAttrs, p.started, extra...)
 }
 
 // endArgs builds a process end record's args: event_type, then every start
 // attribute under its own key and value, then started_at (RFC 3339 nano, UTC),
-// then the outcome attributes in extra. ProcessStart uses it directly on a
+// then the outcome attributes in extra. Start uses it directly on a
 // start failure, before a [Process] exists.
 //
 // DHF-REQ: keel/requirement-183
@@ -529,7 +532,7 @@ type captureWriter struct {
 	stream         io.Writer
 	streamMu       *sync.Mutex
 	onError        func(error)
-	logger         processLogger
+	logger         Logger
 	// program is the Request's Program; it tags output records at Warn or
 	// higher so a line that reaches the default console names its command.
 	program string
@@ -774,7 +777,7 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 		truncated = lineBytes - uint64(len(data))
 	}
 
-	w.tail.add(w.streamName, data, class.Declared, truncated, engine)
+	w.tail.add(w.streamName, data, class.DeclaredLevel, truncated, engine)
 
 	// The failure tail requires the redacted line even when the handler would
 	// reject it. Decide before allocating record attributes.
@@ -789,8 +792,8 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 		"stream", w.streamName,
 		"data", lineRecordValue(w.logger, data),
 	}
-	if class.Declared != nil {
-		args = append(args, "declared_level", class.Declared.Level().String())
+	if class.DeclaredLevel != nil {
+		args = append(args, "declared_level", class.DeclaredLevel.Level().String())
 	}
 	if truncated > 0 {
 		args = append(args, "truncated_bytes", truncated)
@@ -805,7 +808,7 @@ func (w *captureWriter) logLine(line, maskedLine string, truncated uint64, visib
 // passed through the engine. Other logger implementations retain their string
 // attribute contract. Consumers cannot construct this internal value.
 // DHF-REQ: keel/requirement-206
-func lineRecordValue(logger processLogger, data string) any {
+func lineRecordValue(logger Logger, data string) any {
 	var handler slog.Handler
 	switch l := logger.(type) {
 	case *logging.Logger:
@@ -819,7 +822,7 @@ func lineRecordValue(logger processLogger, data string) any {
 	return data
 }
 
-func lineRecordEnabled(logger processLogger, level slog.Level) bool {
+func lineRecordEnabled(logger Logger, level slog.Level) bool {
 	ctx := context.Background()
 	if l, ok := logger.(interface {
 		Enabled(context.Context, slog.Level) bool
@@ -869,7 +872,7 @@ func appendProgramAtWarn(args []any, level slog.Level, program string) []any {
 // the stream enters the decision.
 //
 // DHF-REQ: keel/requirement-24, keel/requirement-171
-func childOutputLevel(logger processLogger, class LineClass) slog.Level {
+func childOutputLevel(logger Logger, class LineClass) slog.Level {
 	if class.Level != nil {
 		return class.Level.Level()
 	}
@@ -894,13 +897,13 @@ type failureTailLogger interface {
 }
 
 // DHF-REQ: keel/requirement-193
-func resolveFailureTailLines(logger processLogger) int {
+func resolveFailureTailLines(logger Logger) int {
 	if configured, ok := logger.(failureTailLogger); ok {
 		if lines := configured.FailureTailLines(); lines >= 1 && lines <= 1000 {
 			return lines
 		}
 	}
-	return FailureTailLines
+	return DefaultFailureTailLines
 }
 
 // levelLogger is the optional logger capability to emit at an arbitrary
@@ -911,7 +914,7 @@ type levelLogger interface {
 
 // logAt emits at level. A logger without Log gets the nearest of its three
 // methods at or below level.
-func logAt(logger processLogger, level slog.Level, msg string, args ...any) {
+func logAt(logger Logger, level slog.Level, msg string, args ...any) {
 	if ll, ok := logger.(levelLogger); ok {
 		ll.Log(context.Background(), level, msg, args...)
 		return
@@ -964,7 +967,7 @@ func (t *outputTail) add(stream, data string, declared slog.Leveler, truncated u
 	defer t.mu.Unlock()
 	capacity := t.capacity
 	if capacity <= 0 {
-		capacity = FailureTailLines
+		capacity = DefaultFailureTailLines
 	}
 	if t.buf == nil {
 		t.buf = make([]tailLine, capacity)
@@ -1130,7 +1133,7 @@ func shellQuote(s string) string {
 }
 
 // DHF-REQ: keel/requirement-210
-func loggerRedactor(logger processLogger) *redaction.Engine {
+func loggerRedactor(logger Logger) *redaction.Engine {
 	if r, ok := logger.(interface{ Redactor() *redaction.Engine }); ok {
 		return r.Redactor()
 	}
@@ -1161,3 +1164,16 @@ type maskedStartError struct {
 
 func (e *maskedStartError) Error() string { return e.text }
 func (e *maskedStartError) Unwrap() error { return e.cause }
+
+// KillReason describes why keel ended a child.
+// DHF-REQ: keel/requirement-33
+type KillReason string
+
+const (
+	// KillReasonWriterError means the caller's output writer failed.
+	KillReasonWriterError KillReason = "writer_error"
+	// KillReasonOutputLimit means the output byte budget was exceeded.
+	KillReasonOutputLimit KillReason = "output_limit"
+	// KillReasonContextCancel means the context was canceled or its deadline passed.
+	KillReasonContextCancel KillReason = "context_cancel"
+)

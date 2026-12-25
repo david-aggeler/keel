@@ -31,7 +31,7 @@ func TestSingleContract(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			var output bytes.Buffer
-			host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &output})
+			host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &output})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -58,7 +58,7 @@ func TestSingleLogs(t *testing.T) {
 	}
 	var console bytes.Buffer
 	cfg := loggerConfig(cliRuntimeForSingle())
-	cfg.Writer = &console
+	cfg.ConsoleWriter = &console
 	dir := t.TempDir()
 	logger, closeLogs, err := openRunLogger(cfg, dir)
 	if err != nil {
@@ -97,7 +97,7 @@ func cliRuntimeForSingle() cli.RuntimeConfig { return cli.RuntimeConfig{Mode: cl
 // DHF-TEST: keel/requirement-220
 func TestSingleInvalidName(t *testing.T) {
 	var output bytes.Buffer
-	host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &output})
+	host, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &output})
 	if err != nil {
 		t.Fatal(err)
 	}

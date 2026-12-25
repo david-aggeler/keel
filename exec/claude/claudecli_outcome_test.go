@@ -94,8 +94,8 @@ func TestRun_NonZeroExitFailsTheRunDespiteASuccessfulResultEvent(t *testing.T) {
 	if res == nil {
 		t.Fatal("Run returned nil Result alongside the error; want the decoded Result for a decodable failed run")
 	}
-	if res.ExitCode != 3 {
-		t.Errorf("ExitCode = %d, want 3", res.ExitCode)
+	if res.Process.ExitCode != 3 {
+		t.Errorf("ExitCode = %d, want 3", res.Process.ExitCode)
 	}
 }
 
@@ -117,8 +117,8 @@ func TestRun_FailingResultEventFailsTheRunOnAZeroExit(t *testing.T) {
 	if !res.IsError {
 		t.Error("Result.IsError = false; want the terminal event's flag surfaced")
 	}
-	if res.ExitCode != 0 {
-		t.Errorf("ExitCode = %d, want 0 — the child itself succeeded", res.ExitCode)
+	if res.Process.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0 — the child itself succeeded", res.Process.ExitCode)
 	}
 }
 
@@ -135,8 +135,8 @@ func TestRun_ResultCarriesExitCodeEventsAndTerminalEventPointer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.ExitCode != 0 {
-		t.Errorf("ExitCode = %d, want 0", res.ExitCode)
+	if res.Process.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0", res.Process.ExitCode)
 	}
 	if len(res.Events) != 3 {
 		t.Fatalf("len(Events) = %d, want 3 — every decoded event, not the terminal one alone: %+v", len(res.Events), res.Events)
@@ -165,7 +165,7 @@ func TestRun_OutputCeilingStillReturnsNoResult(t *testing.T) {
 	}
 	stub := writeStub(t, stdout.String(), 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub, MaxOutputBytes: 4096})
+	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub, OutputBudgetBytes: 4096})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)
 	}

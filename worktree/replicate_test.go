@@ -21,7 +21,7 @@ func TestUpReplicatesDeclaredIgnoredFile(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "local.secret"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "local.secret"}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -42,7 +42,7 @@ func TestUpSkipsTrackedAndNotIgnoredMatches(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{
+		ReplicateItems: []worktree.ReplicateItem{
 			{Pattern: "tracked.txt"},
 			{Pattern: "untracked.txt"},
 		},
@@ -72,7 +72,7 @@ func TestUpCopiesOnlyIgnoredCandidatesFromMixedPattern(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: ".claude/**"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: ".claude/**"}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -101,9 +101,9 @@ func TestUpReplicatesDeclaredIgnoredDirectoryAsLink(t *testing.T) {
 			writeFile(t, filepath.Join(root, ".devtools", "index.txt"), "reference\n")
 
 			m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
-			item := worktree.ReplicateItem{Pattern: pattern, Mode: worktree.ReplicateLink}
+			item := worktree.ReplicateItem{Pattern: pattern, Mode: worktree.ReplicateModeLink}
 			wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-				Replicate: []worktree.ReplicateItem{item},
+				ReplicateItems: []worktree.ReplicateItem{item},
 			})
 			if err != nil {
 				t.Fatalf("up: %v", err)
@@ -126,7 +126,7 @@ func TestUpReplicatesDeclaredIgnoredDirectoryAsLink(t *testing.T) {
 			assertReplication(t, wt.Replication, pattern, worktree.ReplicateOutcomeLinked)
 
 			reused, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-				Replicate: []worktree.ReplicateItem{item},
+				ReplicateItems: []worktree.ReplicateItem{item},
 			})
 			if err != nil {
 				t.Fatalf("reuse linked up: %v", err)
@@ -145,7 +145,7 @@ func TestUpReplicatesDeclaredIgnoredDirectoryByCopy(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: ".cache/"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: ".cache/"}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -167,7 +167,7 @@ func TestUpReplicationPoliciesFillMissingAndRefreshDrift(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{
+		ReplicateItems: []worktree.ReplicateItem{
 			{Pattern: "one.secret"},
 			{Pattern: "two.secret"},
 		},
@@ -181,7 +181,7 @@ func TestUpReplicationPoliciesFillMissingAndRefreshDrift(t *testing.T) {
 	}
 
 	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{
+		ReplicateItems: []worktree.ReplicateItem{
 			{Pattern: "one.secret"},
 			{Pattern: "two.secret"},
 		},
@@ -196,8 +196,8 @@ func TestUpReplicationPoliciesFillMissingAndRefreshDrift(t *testing.T) {
 	}
 
 	refreshed, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Policy: worktree.ReplicateRefresh,
-		Replicate: []worktree.ReplicateItem{
+		ReplicatePolicy: worktree.ReplicatePolicyRefresh,
+		ReplicateItems: []worktree.ReplicateItem{
 			{Pattern: "one.secret"},
 		},
 	})
@@ -220,7 +220,7 @@ func TestDownRemovesWorktreeWhoseOnlyExtraContentIsReplicatedCopy(t *testing.T) 
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "local.secret"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "local.secret"}},
 	})
 	if err != nil {
 		t.Fatalf("up: %v", err)
@@ -254,7 +254,7 @@ func TestUpRefusesHazardReplicatePatternBeforeCopy(t *testing.T) {
 			}
 
 			_, err = m.Up(context.Background(), "unit-1", worktree.UpOptions{
-				Replicate: []worktree.ReplicateItem{
+				ReplicateItems: []worktree.ReplicateItem{
 					{Pattern: pattern},
 					{Pattern: "local.secret"},
 				},
@@ -275,8 +275,8 @@ func TestUpReplicateOffSkipsReplicationValidation(t *testing.T) {
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 
 	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Policy:    worktree.ReplicateOff,
-		Replicate: []worktree.ReplicateItem{{Pattern: "../outside.secret"}},
+		ReplicatePolicy: worktree.ReplicatePolicyOff,
+		ReplicateItems:  []worktree.ReplicateItem{{Pattern: "../outside.secret"}},
 	})
 	if err != nil {
 		t.Fatalf("up with replicate off: %v", err)
@@ -290,16 +290,13 @@ func TestUpRejectsInvalidReplicationOptions(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 
-	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{Policy: "overwrite"}); !isCode(err, worktree.CodeInvalidArgument) {
+	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{ReplicatePolicy: "overwrite"}); !isCode(err, worktree.CodeInvalidArgument) {
 		t.Fatalf("invalid policy err = %v, want CodeInvalidArgument", err)
 	}
 	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "local.secret", Mode: "hard-link"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "local.secret", Mode: "hard-link"}},
 	}); !isCode(err, worktree.CodeInvalidArgument) {
 		t.Fatalf("invalid mode err = %v, want CodeInvalidArgument", err)
-	}
-	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{}, worktree.UpOptions{}); !isCode(err, worktree.CodeInvalidArgument) {
-		t.Fatalf("multiple options err = %v, want CodeInvalidArgument", err)
 	}
 }
 
@@ -311,14 +308,14 @@ func TestUpReportsReplicateFailedWhenEligibleItemCannotBeWritten(t *testing.T) {
 	writeFile(t, filepath.Join(root, "nested", "item.secret"), "primary\n")
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
-	wt, err := m.Up(context.Background(), "unit-1")
+	wt, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("initial up: %v", err)
 	}
 	writeFile(t, filepath.Join(wt.Path, "nested"), "file blocks directory materialization\n")
 
 	_, err = m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{{Pattern: "nested/"}},
+		ReplicateItems: []worktree.ReplicateItem{{Pattern: "nested/"}},
 	})
 	if !isCode(err, worktree.CodeReplicateFailed) {
 		t.Fatalf("replicate failure err = %v, want CodeReplicateFailed", err)
@@ -337,7 +334,7 @@ func TestUpLogsEveryDeclaredReplicationOutcome(t *testing.T) {
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", Logger: rec})
 
 	_, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{
-		Replicate: []worktree.ReplicateItem{
+		ReplicateItems: []worktree.ReplicateItem{
 			{Pattern: "local.secret"},
 			{Pattern: "plain.txt"},
 			{Pattern: "absent.secret"},

@@ -31,8 +31,8 @@ type Config struct {
 	// Headers are attached to OTLP HTTP export requests.
 	Headers map[string]string
 
-	// ServiceName is stamped as resource attribute service.name when non-empty.
-	ServiceName string
+	// Service is stamped as resource attribute service.name when non-empty.
+	Service string
 	// Resource is merged with the service.name resource. Caller attributes win
 	// on duplicate keys.
 	Resource *resource.Resource
@@ -85,10 +85,10 @@ func NewHandler(ctx context.Context, cfg Config) (slog.Handler, func(context.Con
 
 func buildResource(ctx context.Context, cfg Config) (*resource.Resource, error) {
 	var resources []*resource.Resource
-	if cfg.ServiceName != "" {
+	if cfg.Service != "" {
 		resources = append(resources, resource.NewWithAttributes(
 			semconv.SchemaURL,
-			semconv.ServiceName(cfg.ServiceName),
+			semconv.ServiceName(cfg.Service),
 		))
 	}
 	if len(cfg.ResourceAttributes) > 0 {

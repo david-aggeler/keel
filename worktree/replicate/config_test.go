@@ -18,10 +18,10 @@ func TestResolvePresetsExpandSymmetrically(t *testing.T) {
 		t.Fatalf("resolve presets: %v", err)
 	}
 	want := []worktree.ReplicateItem{
-		{Pattern: ".claude/**", Mode: worktree.ReplicateCopy},
-		{Pattern: ".mcp.json", Mode: worktree.ReplicateCopy},
-		{Pattern: ".codex/**", Mode: worktree.ReplicateCopy},
-		{Pattern: ".agents/**", Mode: worktree.ReplicateCopy},
+		{Pattern: ".claude/**", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".mcp.json", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".codex/**", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".agents/**", Mode: worktree.ReplicateModeCopy},
 	}
 	if !sameItems(items, want) {
 		t.Fatalf("resolved items = %#v, want %#v", items, want)
@@ -40,17 +40,17 @@ func TestResolveEmptyConfigReturnsNoItems(t *testing.T) {
 
 func TestResolveCustomEntriesDefaultCopyAndAllowExplicitLink(t *testing.T) {
 	items, err := (replicate.Config{
-		Custom: []replicate.CustomEntry{
-			{Pattern: "openbrain-client.local.yaml"},
-			{Pattern: ".devtools/", Mode: worktree.ReplicateLink},
+		Custom: []replicate.Entry{
+			{Pattern: "keel-client.local.yaml"},
+			{Pattern: ".devtools/", Mode: worktree.ReplicateModeLink},
 		},
 	}).Resolve()
 	if err != nil {
 		t.Fatalf("resolve custom entries: %v", err)
 	}
 	want := []worktree.ReplicateItem{
-		{Pattern: "openbrain-client.local.yaml", Mode: worktree.ReplicateCopy},
-		{Pattern: ".devtools/", Mode: worktree.ReplicateLink},
+		{Pattern: "keel-client.local.yaml", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".devtools/", Mode: worktree.ReplicateModeLink},
 	}
 	if !sameItems(items, want) {
 		t.Fatalf("resolved items = %#v, want %#v", items, want)
@@ -61,7 +61,7 @@ func TestConfigDecodesCustomShortAndLongYAMLForms(t *testing.T) {
 	var cfg replicate.Config
 	if err := yaml.Unmarshal([]byte(`
 custom:
-  - openbrain-client.local.yaml
+  - keel-client.local.yaml
   - pattern: .devtools/
     mode: link
 `), &cfg); err != nil {
@@ -72,8 +72,8 @@ custom:
 		t.Fatalf("resolve decoded config: %v", err)
 	}
 	want := []worktree.ReplicateItem{
-		{Pattern: "openbrain-client.local.yaml", Mode: worktree.ReplicateCopy},
-		{Pattern: ".devtools/", Mode: worktree.ReplicateLink},
+		{Pattern: "keel-client.local.yaml", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".devtools/", Mode: worktree.ReplicateModeLink},
 	}
 	if !sameItems(items, want) {
 		t.Fatalf("resolved items = %#v, want %#v", items, want)
@@ -89,7 +89,7 @@ func TestResolveRejectsUnknownPresetNamingValue(t *testing.T) {
 
 func TestResolveRejectsUnknownCustomModeNamingPattern(t *testing.T) {
 	_, err := (replicate.Config{
-		Custom: []replicate.CustomEntry{{Pattern: ".devtools/", Mode: "hard-link"}},
+		Custom: []replicate.Entry{{Pattern: ".devtools/", Mode: "hard-link"}},
 	}).Resolve()
 	if err == nil || !strings.Contains(err.Error(), ".devtools/") {
 		t.Fatalf("unknown mode err = %v, want error naming pattern", err)
@@ -102,7 +102,7 @@ func TestResolveRejectsLinkModeForPresetCoveredPattern(t *testing.T) {
 		t.Run(pattern, func(t *testing.T) {
 			_, err := (replicate.Config{
 				Presets: []replicate.Preset{replicate.PresetClaude, replicate.PresetCodex},
-				Custom:  []replicate.CustomEntry{{Pattern: pattern, Mode: worktree.ReplicateLink}},
+				Custom:  []replicate.Entry{{Pattern: pattern, Mode: worktree.ReplicateModeLink}},
 			}).Resolve()
 			if err == nil || !strings.Contains(err.Error(), pattern) {
 				t.Fatalf("preset-covered link err = %v, want error naming %q", err, pattern)
@@ -117,13 +117,13 @@ func TestResolveRejectsLinkModeForPatternCoveringPresetExpansion(t *testing.T) {
 		t.Run(pattern, func(t *testing.T) {
 			items, err := (replicate.Config{
 				Presets: []replicate.Preset{replicate.PresetClaude, replicate.PresetCodex},
-				Custom:  []replicate.CustomEntry{{Pattern: pattern, Mode: worktree.ReplicateLink}},
+				Custom:  []replicate.Entry{{Pattern: pattern, Mode: worktree.ReplicateModeLink}},
 			}).Resolve()
 			if err == nil || !strings.Contains(err.Error(), pattern) {
 				t.Fatalf("preset-covering link err = %v, want error naming %q", err, pattern)
 			}
 			for _, item := range items {
-				if item.Pattern == pattern && item.Mode == worktree.ReplicateLink {
+				if item.Pattern == pattern && item.Mode == worktree.ReplicateModeLink {
 					t.Fatalf("resolved items include link-mode custom item %#v after validation failure", item)
 				}
 			}
@@ -135,17 +135,17 @@ func TestResolveRejectsLinkModeForPatternCoveringPresetExpansion(t *testing.T) {
 func TestResolveAllowsLinkModeForPatternOutsidePresetExpansion(t *testing.T) {
 	items, err := (replicate.Config{
 		Presets: []replicate.Preset{replicate.PresetClaude, replicate.PresetCodex},
-		Custom:  []replicate.CustomEntry{{Pattern: "docs/**", Mode: worktree.ReplicateLink}},
+		Custom:  []replicate.Entry{{Pattern: "docs/**", Mode: worktree.ReplicateModeLink}},
 	}).Resolve()
 	if err != nil {
 		t.Fatalf("resolve outside-preset link pattern: %v", err)
 	}
 	want := []worktree.ReplicateItem{
-		{Pattern: ".claude/**", Mode: worktree.ReplicateCopy},
-		{Pattern: ".mcp.json", Mode: worktree.ReplicateCopy},
-		{Pattern: ".codex/**", Mode: worktree.ReplicateCopy},
-		{Pattern: ".agents/**", Mode: worktree.ReplicateCopy},
-		{Pattern: "docs/**", Mode: worktree.ReplicateLink},
+		{Pattern: ".claude/**", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".mcp.json", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".codex/**", Mode: worktree.ReplicateModeCopy},
+		{Pattern: ".agents/**", Mode: worktree.ReplicateModeCopy},
+		{Pattern: "docs/**", Mode: worktree.ReplicateModeLink},
 	}
 	if !sameItems(items, want) {
 		t.Fatalf("resolved items = %#v, want %#v", items, want)

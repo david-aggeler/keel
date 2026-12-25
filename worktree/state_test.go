@@ -34,7 +34,7 @@ func TestCompareAccumulatesEveryReasonAndRendersNoVerdict(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "origin/unit-1"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -74,7 +74,7 @@ func TestCompareReportsNoCommitsAheadSeparately(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestStateReportsRegistrationHealthAndCounts(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestStateReportsRegistrationHealthAndCounts(t *testing.T) {
 	if state.Ahead != 1 {
 		t.Errorf("ahead = %d, want 1", state.Ahead)
 	}
-	if got := blockerPaths(state.Stale, worktree.BlockerUntrackedFile); len(got) != 1 || got[0] != "scratch.txt" {
+	if got := blockerPaths(state.Blockers, worktree.BlockerUntrackedFile); len(got) != 1 || got[0] != "scratch.txt" {
 		t.Errorf("untracked blockers = %v, want [scratch.txt]", got)
 	}
 
@@ -159,11 +159,11 @@ func TestReportsIssueNoMutatingGitCommand(t *testing.T) {
 	rec := &commandRecorder{}
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", Logger: rec})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	sibling, err := m.Up(ctx, "unit-2")
+	sibling, err := m.Up(ctx, "unit-2", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up sibling: %v", err)
 	}
@@ -201,8 +201,8 @@ func TestReportsIssueNoMutatingGitCommand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("sibling state: %v", err)
 	}
-	if !siblingState.Stale.Has(worktree.BlockerStaleRegistration) {
-		t.Errorf("sibling blockers = %+v, want a stale-registration blocker", siblingState.Stale.Blockers)
+	if !siblingState.Blockers.Has(worktree.BlockerStaleRegistration) {
+		t.Errorf("sibling blockers = %+v, want a stale-registration blocker", siblingState.Blockers.Blockers)
 	}
 }
 

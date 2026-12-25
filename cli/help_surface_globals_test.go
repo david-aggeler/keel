@@ -28,12 +28,12 @@ func globalSpellings() []string {
 // globalProbeArgv returns argv that exercises one spelling: a value flag gets
 // the first member of its value set.
 func globalProbeArgv(spec cli.FlagSpec, spelling string) []string {
-	if spec.Value == "" {
+	if spec.Placeholder == "" {
 		return []string{spelling}
 	}
 	values := spec.Enum
 	if len(values) == 0 {
-		values = strings.Split(spec.Value, "|")
+		values = strings.Split(spec.Placeholder, "|")
 	}
 	return []string{spelling, values[0]}
 }
@@ -154,13 +154,13 @@ func globalSurfaceTree(width int) *cli.CommandSpec {
 	tree := &cli.CommandSpec{
 		Name: "tool",
 		Config: cli.Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*cli.CommandSpec{
-			{Name: "status", Use: "status", Short: "Show status.", Handler: func(context.Context, []string) error { return nil }},
+			{Name: "status", UsageSuffix: "status", Short: "Show status.", Handler: func(context.Context, []string) error { return nil }},
 		},
 	}
 	tree.SetHelpWidth(width)
@@ -248,7 +248,7 @@ func TestRootHelpSynopsisWrapsToHelpWidthWithoutSplittingFlagSegments(t *testing
 // DHF-TEST: keel/requirement-101 (keel/ac-716)
 func TestRootHelpSynopsisListsConsumerGlobalsAndOptionalCommandForInvocableRoot(t *testing.T) {
 	tree := globalSurfaceTree(0)
-	tree.Config.GlobalFlags = []cli.FlagSpec{{Name: "profile", Value: "name", Short: "Binary-specific profile."}}
+	tree.Config.GlobalFlags = []cli.FlagSpec{{Name: "profile", Placeholder: "name", Description: "Binary-specific profile."}}
 	tree.Config.RootHandler = func(context.Context, []string) error { return nil }
 	var help bytes.Buffer
 	tree.RenderRootHelp(&help)
@@ -273,10 +273,10 @@ type helpJSONInventoryElement struct {
 }
 
 type helpJSONInventoryFlag struct {
-	Name    string   `json:"name"`
-	Aliases []string `json:"aliases"`
-	Value   string   `json:"value"`
-	Enum    []string `json:"enum"`
+	Name        string   `json:"name"`
+	Aliases     []string `json:"aliases"`
+	Placeholder string   `json:"value"`
+	Enum        []string `json:"enum"`
 }
 
 func renderInventory(t *testing.T, tree *cli.CommandSpec) []helpJSONInventoryElement {
@@ -332,7 +332,7 @@ func TestRenderHelpJSONRootEntryCarriesEveryGlobalFlag(t *testing.T) {
 		if !slices.Equal(got.Enum, spec.Enum) {
 			t.Fatalf("--%s enum = %q, want %q", spec.Name, got.Enum, spec.Enum)
 		}
-		if spec.Value != "" && len(got.Enum) == 0 {
+		if spec.Placeholder != "" && len(got.Enum) == 0 {
 			t.Fatalf("value flag --%s carries no value set", spec.Name)
 		}
 	}

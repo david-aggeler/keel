@@ -5,7 +5,7 @@ import "testing"
 func assertRunEvent(t *testing.T, events []RunEvent, eventName, testID string) RunEvent {
 	t.Helper()
 	for _, event := range events {
-		if event.Event == eventName && event.TestID == testID {
+		if event.Event == RunEventKind(eventName) && event.TestID == testID {
 			return event
 		}
 	}
@@ -27,7 +27,7 @@ func assertRunEventWithArtifactName(t *testing.T, events []RunEvent, testID, nam
 func assertNoRunEvent(t *testing.T, events []RunEvent, eventName, testID string) {
 	t.Helper()
 	for _, event := range events {
-		if event.Event == eventName && event.TestID == testID {
+		if event.Event == RunEventKind(eventName) && event.TestID == testID {
 			t.Fatalf("unexpected event %q test %q in %#v", eventName, testID, events)
 		}
 	}

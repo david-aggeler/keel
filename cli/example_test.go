@@ -17,17 +17,17 @@ func ExampleCommandSpec() {
 	root := &cli.CommandSpec{
 		Name: "keel-demo",
 		Config: cli.Config{
-			Program: "keel-demo",
-			Usage:   "keel-demo <command> [args]",
+			Program:    "keel-demo",
+			ErrorUsage: "keel-demo <command> [args]",
 			GlobalFlags: []cli.FlagSpec{
-				{Name: "mode", Value: "human|ai|json", Default: "human", Short: "Console protocol."},
+				{Name: "mode", Placeholder: "human|ai|json", Default: "human", Description: "Console protocol."},
 			},
 		},
 		Subcommands: []*cli.CommandSpec{
 			{
-				Name:  "echo",
-				Use:   "echo <text>",
-				Short: "Print text.",
+				Name:        "echo",
+				UsageSuffix: "echo <text>",
+				Short:       "Print text.",
 				Handler: func(_ context.Context, args []string) error {
 					fmt.Println(strings.Join(args, " "))
 					return nil

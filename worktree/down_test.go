@@ -11,7 +11,7 @@ import (
 	"github.com/david-aggeler/keel/worktree"
 )
 
-func blockedReport(t *testing.T, err error) worktree.StaleReport {
+func blockedReport(t *testing.T, err error) worktree.BlockerReport {
 	t.Helper()
 	var e *worktree.Error
 	if !errors.As(err, &e) {
@@ -20,13 +20,13 @@ func blockedReport(t *testing.T, err error) worktree.StaleReport {
 	if e.Code != worktree.CodeBlocked {
 		t.Fatalf("err code = %v, want CodeBlocked (err %v)", e.Code, err)
 	}
-	if e.Report == nil {
+	if e.Blockers == nil {
 		t.Fatalf("blocked err carries no report: %v", err)
 	}
-	return *e.Report
+	return *e.Blockers
 }
 
-func blockerPaths(report worktree.StaleReport, kind worktree.BlockerKind) []string {
+func blockerPaths(report worktree.BlockerReport, kind worktree.BlockerKind) []string {
 	var out []string
 	for _, b := range report.OfKind(kind) {
 		out = append(out, b.Path)
@@ -47,7 +47,7 @@ func TestDownRefusesUncommittedAndUntrackedWork(t *testing.T) {
 
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", ExcludePaths: []string{".stamp"}})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestDownRefusesUnpushedCommits(t *testing.T) {
 	root, _ := newRepoWithRemote(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestDownMergedBranchTearsDownOnUnpushedCheckout(t *testing.T) {
 	root, _ := newRepoWithRemote(t)
 	m := newManager(t, worktree.Config{RepoRoot: root})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestDownPolicyKeepsBranchCommitsReachable(t *testing.T) {
 	keepBranchCommits := worktree.DownOptions{Policy: worktree.DownPolicyKeepBranchCommits}
 
 	for _, name := range []string{"unit-1", "unit-2"} {
-		wt, err := m.Up(ctx, name)
+		wt, err := m.Up(ctx, name, worktree.UpOptions{})
 		if err != nil {
 			t.Fatalf("%s up: %v", name, err)
 		}
@@ -211,7 +211,7 @@ func TestDownPolicyKeepsBranchCommitsReachable(t *testing.T) {
 		}
 	}
 
-	wt, err := m.Up(ctx, "unit-3")
+	wt, err := m.Up(ctx, "unit-3", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("unit-3 up: %v", err)
 	}
@@ -234,7 +234,7 @@ func TestDownCleanNeverMergedSucceedsWithoutMergeQuery(t *testing.T) {
 	rec := &commandRecorder{}
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", Logger: rec})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -272,7 +272,7 @@ func TestDownAlreadyGoneIsADistinctNoop(t *testing.T) {
 	rec := &commandRecorder{}
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main", Logger: rec})
 	ctx := context.Background()
-	if _, err := m.Up(ctx, "unit-1"); err != nil {
+	if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	first, err := m.Down(ctx, "unit-1", worktree.DownOptions{})
@@ -313,7 +313,7 @@ func TestDownPrunesARegistrationWhoseDirectoryIsGone(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -337,8 +337,8 @@ func TestDownPrunesARegistrationWhoseDirectoryIsGone(t *testing.T) {
 	if state.Registered {
 		t.Error("the stale registration outlived the tear-down")
 	}
-	if !state.Stale.Empty() {
-		t.Errorf("state still reports blockers after the prune: %+v", state.Stale)
+	if !state.Blockers.Empty() {
+		t.Errorf("state still reports blockers after the prune: %+v", state.Blockers)
 	}
 
 	// The branch outlives the registration, and a re-run is the plain no-op.
@@ -363,7 +363,7 @@ func TestDownReportsARegistrationAPruneCannotClear(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -395,7 +395,7 @@ func TestDownReportsLostRegistration(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -428,7 +428,7 @@ func TestDownReportsLockedRegistration(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -459,7 +459,7 @@ func TestDownReportsUndeletableContent(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
@@ -502,7 +502,7 @@ func TestDownRefusesTheDirectoryTheCallerIsStandingIn(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
-	wt, err := m.Up(ctx, "unit-1")
+	wt, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}

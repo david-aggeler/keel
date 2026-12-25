@@ -51,7 +51,7 @@ func (c TestBridgeConfig) DisplayOrDefault() DisplayConfig {
 	return *c.Display
 }
 
-type ConfigUpgradeResult struct {
+type configUpgradeResult struct {
 	Path        string
 	Changed     bool
 	FromVersion int
@@ -96,64 +96,64 @@ func ReadTestBridgeConfig(root string) (TestBridgeConfig, error) {
 	return cfg, nil
 }
 
-// InitTestBridgeConfig writes the current default template. It refuses to
-// clobber an existing config; upgrades are handled by UpgradeTestBridgeConfig.
+// initTestBridgeConfig writes the current default template. It refuses to
+// clobber an existing config; upgrades are handled by upgradeTestBridgeConfig.
 //
 // DHF-REQ: keel/requirement-40
-func InitTestBridgeConfig(root string) (ConfigUpgradeResult, error) {
+func initTestBridgeConfig(root string) (configUpgradeResult, error) {
 	target := TestBridgeConfigPath(root)
 	if _, err := os.Stat(target); err == nil {
 		cfg, readErr := ReadTestBridgeConfig(root)
 		if readErr != nil {
-			return ConfigUpgradeResult{}, readErr
+			return configUpgradeResult{}, readErr
 		}
-		return ConfigUpgradeResult{Path: target, FromVersion: cfg.Version, ToVersion: cfg.Version}, nil
+		return configUpgradeResult{Path: target, FromVersion: cfg.Version, ToVersion: cfg.Version}, nil
 	} else if !os.IsNotExist(err) {
-		return ConfigUpgradeResult{}, err
+		return configUpgradeResult{}, err
 	}
 	if err := writeConfigFile(target, DefaultTestBridgeConfig()); err != nil {
-		return ConfigUpgradeResult{}, err
+		return configUpgradeResult{}, err
 	}
-	return ConfigUpgradeResult{Path: target, Changed: true, FromVersion: 0, ToVersion: CurrentConfigVersion}, nil
+	return configUpgradeResult{Path: target, Changed: true, FromVersion: 0, ToVersion: CurrentConfigVersion}, nil
 }
 
-// UpgradeTestBridgeConfig migrates supported older configs to the current
+// upgradeTestBridgeConfig migrates supported older configs to the current
 // version while preserving user-owned values. It is byte-idempotent and refuses
 // newer-than-binary configs without writing.
 //
 // DHF-REQ: keel/requirement-40
-func UpgradeTestBridgeConfig(root string) (ConfigUpgradeResult, error) {
+func upgradeTestBridgeConfig(root string) (configUpgradeResult, error) {
 	target := TestBridgeConfigPath(root)
 	before, err := os.ReadFile(target)
 	if err != nil {
-		return ConfigUpgradeResult{}, err
+		return configUpgradeResult{}, err
 	}
 	var cfg TestBridgeConfig
 	if err := json.Unmarshal(before, &cfg); err != nil {
-		return ConfigUpgradeResult{}, fmt.Errorf("keel/vscode: parse test bridge config: %w", err)
+		return configUpgradeResult{}, fmt.Errorf("keel/vscode: parse test bridge config: %w", err)
 	}
 	from := cfg.Version
 	if from > CurrentConfigVersion {
-		return ConfigUpgradeResult{}, fmt.Errorf("keel/vscode: test bridge config version %d is newer than this binary supports (%d); refusing to write", from, CurrentConfigVersion)
+		return configUpgradeResult{}, fmt.Errorf("keel/vscode: test bridge config version %d is newer than this binary supports (%d); refusing to write", from, CurrentConfigVersion)
 	}
 	for cfg.Version < CurrentConfigVersion {
 		next, err := MigrateTestBridgeConfig(cfg, DefaultTestBridgeConfig())
 		if err != nil {
-			return ConfigUpgradeResult{}, err
+			return configUpgradeResult{}, err
 		}
 		cfg = next
 	}
 	after, err := marshalConfig(cfg)
 	if err != nil {
-		return ConfigUpgradeResult{}, err
+		return configUpgradeResult{}, err
 	}
 	if bytes.Equal(before, after) {
-		return ConfigUpgradeResult{Path: target, FromVersion: from, ToVersion: cfg.Version}, nil
+		return configUpgradeResult{Path: target, FromVersion: from, ToVersion: cfg.Version}, nil
 	}
 	if err := os.WriteFile(target, after, 0o644); err != nil {
-		return ConfigUpgradeResult{}, err
+		return configUpgradeResult{}, err
 	}
-	return ConfigUpgradeResult{Path: target, Changed: true, FromVersion: from, ToVersion: cfg.Version}, nil
+	return configUpgradeResult{Path: target, Changed: true, FromVersion: from, ToVersion: cfg.Version}, nil
 }
 
 // MigrateTestBridgeConfig advances a config by exactly one version and is the

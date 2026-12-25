@@ -28,7 +28,7 @@ type step struct {
 	program string
 	args    []string
 	// maxOutputBytes, when positive, sets the combined output volume limit
-	// and the stdout capture limit; captures otherwise use DefaultMaxOutputBytes.
+	// and the stdout capture limit; captures otherwise use DefaultCaptureBytes.
 	maxOutputBytes int
 	// stdoutFails, when set and returning a non-empty message for the captured
 	// stdout, turns a zero-exit run into a failure carrying that message.
@@ -375,7 +375,7 @@ func runCommandTreeGate(ctx context.Context, logger *slog.Logger, dir string) er
 // derived from the tree itself because keel/cli writes help only to its own
 // streams (keel/requirement-172).
 func commandInventoryFromTree(tree *cli.CommandSpec) []commandInventoryItem {
-	tree.InheritConfig()
+
 	var inventory []commandInventoryItem
 	var walk func(node *cli.CommandSpec, path []string)
 	walk = func(node *cli.CommandSpec, path []string) {
@@ -395,7 +395,7 @@ func commandInventoryFromTree(tree *cli.CommandSpec) []commandInventoryItem {
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func commandInventoryFromGoRun(ctx context.Context, logger *slog.Logger, dir, pkg string) ([]commandInventoryItem, error) {
 	stdout := procexec.NewCapture(1024 * 1024)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:         stdout,
 		Stderr:         io.Discard,
 		Program:        "go",
@@ -625,8 +625,8 @@ func trackedFilesWithExt(ctx context.Context, logger *slog.Logger, dir string, e
 // DHF-REQ: keel/requirement-85
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func listTrackedFiles(ctx context.Context, logger *slog.Logger, dir string) ([]string, error) {
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  io.Discard,
 		Program: "git",
@@ -785,7 +785,7 @@ func classifyGateArgvError(words []string, err error) error {
 	if err == nil || len(words) < 2 {
 		return err
 	}
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) {
 		return err
 	}
@@ -801,11 +801,11 @@ func classifyGateArgvError(words []string, err error) error {
 func gateOperationalError(stepName, logFile string, startLine int, err error) error {
 	e := logging.NewOperationalError("", err)
 	e.Op = "keel-dev ci"
-	e.Message = fmt.Sprintf("ci gate %q failed", stepName)
+	e.Detail = fmt.Sprintf("ci gate %q failed", stepName)
 	e.Task = "ci:" + stepName
 	e.LogFile = logFile
 	e.StartLine = startLine
-	e.ExitCode = gateExitCode(err)
+	e.ExitStatus = gateExitCode(err)
 	e.Hint = gateFailureHint(logFile, startLine)
 	return e
 }
@@ -889,7 +889,7 @@ func runStep(ctx context.Context, logger *slog.Logger, dir string, s step) error
 	if s.stdoutFails != nil {
 		limit := s.maxOutputBytes
 		if limit <= 0 {
-			limit = procexec.DefaultMaxOutputBytes
+			limit = procexec.DefaultCaptureBytes
 		}
 		capture = procexec.NewCapture(limit)
 		req.Stdout = capture
@@ -898,7 +898,7 @@ func runStep(ctx context.Context, logger *slog.Logger, dir string, s step) error
 		req.Stdout = lines
 	}
 
-	proc, err := procexec.ProcessStart(ctx, req)
+	proc, err := procexec.Start(ctx, req)
 	if err != nil {
 		return err
 	}
@@ -1072,7 +1072,7 @@ func (p childStderrPolicy) classify(stream, line string) procexec.LineClass {
 	}
 	class := procexec.LineClass{Level: p.filter.level(line)}
 	if declared, ok := p.filter.declared(line); ok {
-		class.Declared = declared
+		class.DeclaredLevel = declared
 	}
 	return class
 }
@@ -1172,8 +1172,8 @@ func runCoreDependencyQuarantine(ctx context.Context, logger *slog.Logger, dir, 
 	if _, err := os.Stat(filepath.Join(dir, strings.TrimPrefix(pkg, "./"))); os.IsNotExist(err) {
 		return nil
 	}
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  io.Discard,
 		Program: "go",
@@ -1220,7 +1220,7 @@ func runModuleHygiene(ctx context.Context, logger *slog.Logger, dir string) erro
 	if err := copyModuleHygieneTree(dir, scratch); err != nil {
 		return err
 	}
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  io.Discard,
 		Stderr:  io.Discard,
 		Program: "go",
@@ -1277,8 +1277,8 @@ func runModuleZipCheck(ctx context.Context, logger *slog.Logger, dir string) err
 
 // DHF-REQ: keel/requirement-205 (keel/ac-940)
 func listTrackedModuleZipFiles(ctx context.Context, logger *slog.Logger, dir string) ([]zip.File, error) {
-	stdout := procexec.NewCapture(procexec.DefaultMaxOutputBytes)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  io.Discard,
 		Program: "git",

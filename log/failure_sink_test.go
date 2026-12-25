@@ -28,7 +28,7 @@ func TestFailureHostSinks(t *testing.T) {
 				ctx := context.WithValue(context.Background(), failureTestKey{}, "request-context")
 				var seen any
 				observer := &failureContextObserver{Handler: slog.NewJSONHandler(&external, nil), seen: &seen}
-				l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{observer}})
+				l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{observer}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -115,7 +115,7 @@ func TestFailureIdentityMatrix(t *testing.T) {
 	for _, kind := range []string{"nil", "typed nil", "wrapped nil", "valid", "empty", "invalid", "foreign"} {
 		t.Run(kind, func(t *testing.T) {
 			var out bytes.Buffer
-			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &out})
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &out})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -235,7 +235,7 @@ func assertFailureRecord(t *testing.T, b []byte, id, cause string, host, structu
 func TestOrdinaryErrorAllSinks(t *testing.T) {
 	var console, external bytes.Buffer
 	dir := t.TempDir()
-	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{slog.NewJSONHandler(&external, nil)}})
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &console, TextDir: dir, JSONLDir: dir, Handlers: []slog.Handler{slog.NewJSONHandler(&external, nil)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +244,8 @@ func TestOrdinaryErrorAllSinks(t *testing.T) {
 	e.CorrelationID = "req-1"
 	e.Public = map[string]any{"attempt": 3}
 	e.Op, e.Task, e.LogFile, e.Hint = "open", "sync", "run.log", "inspect"
-	e.StartLine, e.ExitCode = 3, 4
-	e.Message = "postgres://u:pw123456@h"
+	e.StartLine, e.ExitStatus = 3, 4
+	e.Detail = "postgres://u:pw123456@h"
 	e.Metadata = map[string]any{"detail": "postgres://u:pw123456@h"}
 	l.Error("failed", "err", e)
 	l.Error("failed", "err", fmt.Errorf("sync: %w", e))
@@ -313,7 +313,7 @@ func TestFailureInlineGroups(t *testing.T) {
 	for _, mode := range []string{"inline", "nested", "valuer"} {
 		t.Run(mode, func(t *testing.T) {
 			var host, injected bytes.Buffer
-			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: &host, Handlers: []slog.Handler{slog.NewJSONHandler(&injected, nil)}})
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &host, Handlers: []slog.Handler{slog.NewJSONHandler(&injected, nil)}})
 			if err != nil {
 				t.Fatal(err)
 			}

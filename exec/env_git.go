@@ -22,9 +22,9 @@ type gitCredential struct {
 // helper set through GIT_CONFIG_* variables reads it once. No variable holds
 // the credential. It needs git 2.31 or later, sh, cat and a unix platform.
 // DHF-REQ: keel/requirement-211
-func (e *Env) SetGitCredential(raw, user string, s redact.Secret) *Env {
-	u, err := url.Parse(raw)
-	if err != nil || u == nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(raw, "?#") || (u.Scheme != "http" && u.Scheme != "https") {
+func (e *Env) SetGitCredential(hostURL, user string, s redact.Secret) *Env {
+	u, err := url.Parse(hostURL)
+	if err != nil || u == nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(hostURL, "?#") || (u.Scheme != "http" && u.Scheme != "https") {
 		e.data().err = fmt.Errorf("keel/exec: invalid git credential URL")
 		return e
 	}

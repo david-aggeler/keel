@@ -27,7 +27,7 @@ func ExampleRun() {
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println(res.Text, res.NumTurns, res.Usage.TotalInput())
+	fmt.Println(res.Text, res.Turns, res.Usage.TotalInput())
 	// Output: PONG 1 12
 }
 

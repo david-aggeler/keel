@@ -18,16 +18,16 @@ func runChild(t *testing.T, cfg logging.Config, classify func(stream, line strin
 	t.Helper()
 	var logBuf bytes.Buffer
 	cfg.Console = logging.ConsoleJSON
-	cfg.Writer = &logBuf
+	cfg.ConsoleWriter = &logBuf
 	logger := mustLogger(t, cfg)
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:   logger,
 		Program:  "sh",
 		Args:     []string{"-c", script},
 		Classify: classify,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	return parseJSONLogRecords(t, logBuf.String())
@@ -47,7 +47,7 @@ func recordsWithEvent(records []map[string]any, event string) []map[string]any {
 func TestChildOutputClassifiesAtOneConfiguredLevelOnBothStreamsWithStreamAttribute(t *testing.T) {
 	// keel/ac-712: with no level set anywhere, both streams land at the one
 	// default (Debug); neither stream earns a level of its own.
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, nil,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, nil,
 		"echo out-line; echo err-line 1>&2")
 	outputs := recordsWithEvent(records, "process_output")
 	if len(outputs) != 2 {
@@ -77,13 +77,13 @@ func TestChildOutputLevelIsStreamIndependentForAPlainSlogLogger(t *testing.T) {
 	// default still applies to both streams alike.
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
 		Args:    []string{"-c", "echo a; echo b 1>&2"},
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	if _, err := proc.Wait(); err != nil {
 		t.Fatalf("Wait: %v", err)
@@ -97,7 +97,7 @@ func TestChildOutputLevelIsStreamIndependentForAPlainSlogLogger(t *testing.T) {
 
 // DHF-TEST: keel/requirement-24
 func TestFailingChildEndsAtErrorWithOutputTailReplayedAtDefaultFloor(t *testing.T) {
-	// keel/ac-713: the default console floor (zero ConsoleVerbosity) hides the
+	// keel/ac-713: the default console floor (zero ConsoleLevel) hides the
 	// Debug per-line records, so the failure reason must reach it through the
 	// Error END record and the replayed tail.
 	records := runChild(t, logging.Config{}, nil,
@@ -134,7 +134,7 @@ func TestFailingChildEndsAtErrorWithOutputTailReplayedAtDefaultFloor(t *testing.
 func TestSucceedingChildEndsAtInfoWithoutTailReplay(t *testing.T) {
 	// keel/ac-713 control: only the exit status promotes; a clean exit that
 	// wrote to stderr stays quiet.
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, nil,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, nil,
 		"echo chatter 1>&2; exit 0")
 	ends := recordsWithEvent(records, "process_end")
 	if len(ends) != 1 || ends[0]["level"] != "INFO" {
@@ -155,13 +155,13 @@ func TestFailureTailKeepsOnlyTheLastLines(t *testing.T) {
 	records := runChild(t, logging.Config{}, nil,
 		"i=0; while [ $i -lt 100 ]; do echo line-$i; i=$((i+1)); done; exit 1")
 	tail := recordsWithEvent(records, "process_output_tail")
-	if len(tail) != procexec.FailureTailLines {
-		t.Fatalf("tail records = %d, want %d", len(tail), procexec.FailureTailLines)
+	if len(tail) != procexec.DefaultFailureTailLines {
+		t.Fatalf("tail records = %d, want %d", len(tail), procexec.DefaultFailureTailLines)
 	}
 	if last := tail[len(tail)-1]["data"]; last != "line-99" {
 		t.Fatalf("last tail record = %#v, want line-99", last)
 	}
-	if first := tail[0]["data"]; first != "line-"+strconv.Itoa(100-procexec.FailureTailLines) {
+	if first := tail[0]["data"]; first != "line-"+strconv.Itoa(100-procexec.DefaultFailureTailLines) {
 		t.Fatalf("first tail record = %#v, want the oldest retained line", first)
 	}
 }
@@ -177,13 +177,13 @@ func levelTokenAdapter(_ string, line string) procexec.LineClass {
 	if err := level.UnmarshalText([]byte(strings.TrimPrefix(token, "LEVEL="))); err != nil {
 		return procexec.LineClass{}
 	}
-	return procexec.LineClass{Declared: level}
+	return procexec.LineClass{DeclaredLevel: level}
 }
 
 // DHF-TEST: keel/requirement-24
 func TestAdapterDeclaredLevelIsCarriedInItsOwnFieldAndAbsentWhenUndeclared(t *testing.T) {
 	// keel/ac-714.
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, levelTokenAdapter,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, levelTokenAdapter,
 		"echo 'LEVEL=WARN disk nearly full' 1>&2; echo 'no level here' 1>&2")
 	byData := map[string]map[string]any{}
 	for _, rec := range recordsWithEvent(records, "process_output") {
@@ -211,7 +211,7 @@ func TestAdapterDeclaredLevelIsCarriedInItsOwnFieldAndAbsentWhenUndeclared(t *te
 
 // DHF-TEST: keel/requirement-24
 func TestDeclaredLevelIsAbsentWithoutAnAdapter(t *testing.T) {
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, nil,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, nil,
 		"echo 'LEVEL=ERROR looks declared' 1>&2")
 	for _, rec := range recordsWithEvent(records, "process_output") {
 		if v, present := rec["declared_level"]; present {
@@ -245,7 +245,7 @@ func TestAdapterLevelOverridesConfiguredLevelPerProcessType(t *testing.T) {
 		}
 		return procexec.LineClass{}
 	}
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug, ChildOutputLevel: slog.LevelInfo}, override,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug, ChildOutputLevel: slog.LevelInfo}, override,
 		"echo known-bad 1>&2; echo other 1>&2")
 	levels := map[string]any{}
 	for _, rec := range recordsWithEvent(records, "process_output") {
@@ -261,15 +261,15 @@ func TestFailureLevelOverridesTheNonZeroExitSeverityPerProcessType(t *testing.T)
 	// A caller whose child answers with its exit status (a probe) states the
 	// severity that answer deserves; nothing is promoted to Error.
 	var logBuf bytes.Buffer
-	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleVerbosity: slog.LevelDebug, Writer: &logBuf})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleLevel: slog.LevelDebug, ConsoleWriter: &logBuf})
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:       logger,
 		Program:      "sh",
 		Args:         []string{"-c", "echo not-found 1>&2; exit 1"},
 		FailureLevel: slog.LevelDebug,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	records := parseJSONLogRecords(t, logBuf.String())
@@ -304,7 +304,7 @@ func warnErrorAdapter(_ string, line string) procexec.LineClass {
 
 // DHF-TEST: keel/requirement-171, keel/ac-734
 func TestChildOutputAtWarnOrHigherNamesItsProgramAndLowerLinesDoNot(t *testing.T) {
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, warnErrorAdapter,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, warnErrorAdapter,
 		"echo warn-line 1>&2; echo error-line 1>&2; echo plain-line")
 	byData := map[string]map[string]any{}
 	for _, rec := range recordsWithEvent(records, "process_output") {
@@ -345,7 +345,7 @@ func TestChildOutputAtConfiguredWarnLevelNamesItsProgram(t *testing.T) {
 		}
 		return procexec.LineClass{}
 	}
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug, ChildOutputLevel: slog.LevelWarn}, lower,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug, ChildOutputLevel: slog.LevelWarn}, lower,
 		"echo plain-line; echo info-line")
 	byData := map[string]map[string]any{}
 	for _, rec := range recordsWithEvent(records, "process_output") {
@@ -369,15 +369,15 @@ func TestChildOutputAtConfiguredWarnLevelNamesItsProgram(t *testing.T) {
 func runFailingChild(t *testing.T, failure slog.Leveler, script string) []map[string]any {
 	t.Helper()
 	var logBuf bytes.Buffer
-	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleVerbosity: slog.LevelDebug, Writer: &logBuf})
-	proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+	logger := mustLogger(t, logging.Config{Console: logging.ConsoleJSON, ConsoleLevel: slog.LevelDebug, ConsoleWriter: &logBuf})
+	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:       logger,
 		Program:      "sh",
 		Args:         []string{"-c", script},
 		FailureLevel: failure,
 	})
 	if err != nil {
-		t.Fatalf("ProcessStart: %v", err)
+		t.Fatalf("Start: %v", err)
 	}
 	_, _ = proc.Wait()
 	return parseJSONLogRecords(t, logBuf.String())
@@ -414,7 +414,7 @@ func TestFailureTailBelowWarnDoesNotNameItsProgram(t *testing.T) {
 
 // DHF-TEST: keel/requirement-171, keel/ac-733
 func TestSuccessfulChildLogsStartAndEndAtInfoWithOutputAtDebugInBetween(t *testing.T) {
-	records := runChild(t, logging.Config{ConsoleVerbosity: slog.LevelDebug}, nil,
+	records := runChild(t, logging.Config{ConsoleLevel: slog.LevelDebug}, nil,
 		"echo out-line; echo err-line 1>&2; exit 0")
 	type step struct{ event, level string }
 	var got []step

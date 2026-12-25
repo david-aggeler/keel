@@ -50,35 +50,35 @@ func TestCommandModelDispatchHelpAndUsageErrors(t *testing.T) {
 	root := &CommandSpec{
 		Name: "keel-dev",
 		Config: Config{
-			Program:      "keel-dev",
-			RootSummary:  "keel-dev is keel's development CLI.",
-			Usage:        "keel-dev [--mode human|ai|json] [-v|--verbose] <command> [args]",
-			HelpUsage:    "keel-dev help [command]",
-			CommandUsage: "keel-dev <command> --help",
+			Program:          "keel-dev",
+			RootSummary:      "keel-dev is keel's development CLI.",
+			ErrorUsage:       "keel-dev [--mode human|ai|json] [-v|--verbose] <command> [args]",
+			HelpUsage:        "keel-dev help [command]",
+			CommandHelpUsage: "keel-dev <command> --help",
 			GlobalFlags: []FlagSpec{
-				{Name: "mode", Value: "human|ai|json", Default: "human", Short: "Console mode."},
-				{Name: "verbose", Short: "Include debug-level detail."},
+				{Name: "mode", Placeholder: "human|ai|json", Default: "human", Description: "Console mode."},
+				{Name: "verbose", Description: "Include debug-level detail."},
 			},
 			Trailing: "Run keel-dev help <command> for command details.",
 		},
 		Subcommands: []*CommandSpec{
 			{
-				Name:  "ci",
-				Use:   "ci",
-				Short: "Run the verification gate.",
+				Name:        "ci",
+				UsageSuffix: "ci",
+				Short:       "Run the verification gate.",
 				Handler: func(_ context.Context, args []string) error {
 					called = append(called, args...)
 					return nil
 				},
 			},
 			{
-				Name:  "release",
-				Use:   "release vX.Y.Z",
-				Short: "Cut a release.",
+				Name:        "release",
+				UsageSuffix: "release vX.Y.Z",
+				Short:       "Cut a release.",
 			},
 		},
 	}
-	root.InheritConfig()
+	root.inheritRootConfig()
 
 	if child, ok := root.Child("ci"); !ok || child.Name != "ci" {
 		t.Fatalf("Child(ci) = %v, %v; want ci, true", child, ok)
@@ -103,7 +103,7 @@ func TestCommandModelDispatchHelpAndUsageErrors(t *testing.T) {
 	// An unrecognized flag-shaped argument is a usage error (exit 2), never
 	// coerced into a positional handler argument. DHF-REQ: keel/requirement-21
 	flagErr := root.Dispatch(context.Background(), []string{"ci", "--fast"})
-	var flagUsage UsageError
+	var flagUsage *UsageError
 	if !errors.As(flagErr, &flagUsage) {
 		t.Fatalf("Dispatch(ci --fast) error = %T, want UsageError", flagErr)
 	}
@@ -115,7 +115,7 @@ func TestCommandModelDispatchHelpAndUsageErrors(t *testing.T) {
 	root.RenderRootHelp(&help)
 	for _, want := range []string{
 		"keel-dev is keel's development CLI.",
-		// The root synopsis is generated from GlobalFlagSpecs, not Config.Usage.
+		// The root synopsis is generated from GlobalFlagSpecs, not Config.ErrorUsage.
 		"keel-dev [--mode human|ai|json] [-v|--verbose] [-q|--quiet]",
 		"--mode human|ai|json",
 		"ci       Run the verification gate.",
@@ -140,7 +140,7 @@ func TestCommandModelDispatchHelpAndUsageErrors(t *testing.T) {
 	}
 
 	err := root.Dispatch(context.Background(), []string{"unknown"})
-	var usageErr UsageError
+	var usageErr *UsageError
 	if !errors.As(err, &usageErr) {
 		t.Fatalf("Dispatch unknown error = %T, want UsageError", err)
 	}
@@ -154,12 +154,12 @@ func TestRenderRootHelpRendersOptionalProgramVersionHeader(t *testing.T) {
 	root := &CommandSpec{
 		Name: "keel-demo",
 		Config: Config{
-			Program:      "keel-demo",
-			Version:      "1.2.3",
-			RootSummary:  "keel-demo runs the showcase.",
-			Usage:        "keel-demo [--mode human|ai|json]",
-			HelpUsage:    "keel-demo help [command]",
-			CommandUsage: "keel-demo <command> --help",
+			Program:          "keel-demo",
+			Version:          "1.2.3",
+			RootSummary:      "keel-demo runs the showcase.",
+			ErrorUsage:       "keel-demo [--mode human|ai|json]",
+			HelpUsage:        "keel-demo help [command]",
+			CommandHelpUsage: "keel-demo <command> --help",
 		},
 	}
 
@@ -229,21 +229,21 @@ func TestRenderAllHelpEmitsRootAndEveryCommandOnceInTreeOrder(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "parent",
 				Short: "Parent command.",
 				Subcommands: []*CommandSpec{
-					{Name: "beta", Use: "parent beta", Short: "Second."},
-					{Name: "alpha", Use: "parent alpha", Short: "First."},
+					{Name: "beta", UsageSuffix: "parent beta", Short: "Second."},
+					{Name: "alpha", UsageSuffix: "parent alpha", Short: "First."},
 				},
 			},
-			{Name: "status", Use: "status", Short: "Show status."},
+			{Name: "status", UsageSuffix: "status", Short: "Show status."},
 		},
 	}
 
@@ -312,7 +312,7 @@ type helpJSONElement struct {
 	Lines   []string `json:"lines"`
 	Flags   []struct {
 		Name        string `json:"name"`
-		Value       string `json:"value"`
+		Placeholder string `json:"value"`
 		Default     string `json:"default"`
 		Description string `json:"description"`
 	} `json:"flags"`
@@ -323,21 +323,21 @@ func TestRenderHelpJSONEmitsFlatArrayOneElementPerCommand(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "parent",
 				Short: "Parent command.",
 				Subcommands: []*CommandSpec{
-					{Name: "beta", Use: "parent beta", Short: "Second.", Flags: []FlagSpec{{Name: "flag", Value: "n", Default: "1", Short: "Declared flag."}}},
-					{Name: "alpha", Use: "parent alpha", Short: "First."},
+					{Name: "beta", UsageSuffix: "parent beta", Short: "Second.", Flags: []FlagSpec{{Name: "flag", Placeholder: "n", Default: "1", Description: "Declared flag."}}},
+					{Name: "alpha", UsageSuffix: "parent alpha", Short: "First."},
 				},
 			},
-			{Name: "status", Use: "status", Short: "Show status."},
+			{Name: "status", UsageSuffix: "status", Short: "Show status."},
 		},
 	}
 	// The root entry, commands across all depths, and the keel-owned help-only
@@ -387,7 +387,7 @@ func TestRenderHelpJSONEmitsFlatArrayOneElementPerCommand(t *testing.T) {
 			if e.Summary == "" || e.Usage != "tool help mode" {
 				t.Fatalf("mode inventory summary/usage = %q/%q, want topic summary and help usage", e.Summary, e.Usage)
 			}
-			for _, want := range ModeHelpLines() {
+			for _, want := range modeHelpLines() {
 				if !stringSliceContains(e.Lines, want) {
 					t.Fatalf("mode inventory lines missing %q: %+v", want, e.Lines)
 				}
@@ -418,7 +418,7 @@ func TestRenderHelpJSONEmitsFlatArrayOneElementPerCommand(t *testing.T) {
 	if beta == nil {
 		t.Fatalf("expected an element with path %q\n%s", "parent beta", buf.String())
 	}
-	if len(beta.Flags) != 1 || beta.Flags[0].Name != "flag" || beta.Flags[0].Value != "n" ||
+	if len(beta.Flags) != 1 || beta.Flags[0].Name != "flag" || beta.Flags[0].Placeholder != "n" ||
 		beta.Flags[0].Default != "1" || beta.Flags[0].Description != "Declared flag." {
 		t.Fatalf("parent beta flags = %+v, want one {flag,n,1,Declared flag.}", beta.Flags)
 	}
@@ -448,17 +448,17 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command>",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command>",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
 			{
 				Name:  "parent",
 				Short: "Parent command.",
 				Subcommands: []*CommandSpec{
-					{Name: "beta", Short: "Second.", Flags: []FlagSpec{{Name: "flag", Short: "Declared flag."}}, Handler: func(_ context.Context, args []string) error {
+					{Name: "beta", Short: "Second.", Flags: []FlagSpec{{Name: "flag", Description: "Declared flag."}}, Handler: func(_ context.Context, args []string) error {
 						called = append(called, args...)
 						return nil
 					}},
@@ -467,12 +467,12 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 			},
 		},
 	}
-	root.InheritConfig()
+	root.inheritRootConfig()
 
 	if got := root.Subcommands[0].Usage([]string{"parent"}); got != "usage: tool parent beta|alpha" {
 		t.Fatalf("nested usage = %q", got)
 	}
-	if got := SubcommandAlternates(root.Subcommands[0].Subcommands); got != "beta|alpha" {
+	if got := subcommandAlternates(root.Subcommands[0].Subcommands); got != "beta|alpha" {
 		t.Fatalf("alternates preserve command-tree order = %q", got)
 	}
 
@@ -491,7 +491,7 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 	}
 
 	help.Reset()
-	var missing UsageError
+	var missing *UsageError
 	if err := root.RenderTopicHelp(&help, []string{"missing"}); !errors.As(err, &missing) {
 		t.Fatalf("RenderTopicHelp(missing) = %v (%T), want UsageError", err, err)
 	}
@@ -515,7 +515,7 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 	// A declared flag is accepted; an undeclared flag-shaped token is rejected
 	// with exit 2 rather than coerced. DHF-REQ: keel/requirement-21
 	nope := root.Dispatch(context.Background(), []string{"parent", "beta", "--nope"})
-	var nopeUsage UsageError
+	var nopeUsage *UsageError
 	if !errors.As(nope, &nopeUsage) || nopeUsage.ExitCode() != 2 {
 		t.Fatalf("Dispatch(parent beta --nope) = %v (%T), want UsageError exit 2", nope, nope)
 	}
@@ -529,14 +529,14 @@ func TestCommandHelpersCoverNestedAndErrorPaths(t *testing.T) {
 		t.Fatalf("handler last arg = %q, want --flag=x", got)
 	}
 	badEq := root.Dispatch(context.Background(), []string{"parent", "beta", "--nope=1"})
-	var badEqUsage UsageError
+	var badEqUsage *UsageError
 	if !errors.As(badEq, &badEqUsage) || badEqUsage.ExitCode() != 2 {
 		t.Fatalf("Dispatch(parent beta --nope=1) = %v (%T), want UsageError exit 2", badEq, badEq)
 	}
 
-	specs := SimpleSpecs("tool group", map[string]string{"b": "Bee.", "a": "Aye."})
-	if len(specs) != 2 || specs[0].Name != "a" || specs[1].Use != "tool group b" {
-		t.Fatalf("SimpleSpecs = %#v", specs)
+	specs := simpleSpecs("tool group", map[string]string{"b": "Bee.", "a": "Aye."})
+	if len(specs) != 2 || specs[0].Name != "a" || specs[1].UsageSuffix != "tool group b" {
+		t.Fatalf("simpleSpecs = %#v", specs)
 	}
 }
 
@@ -546,7 +546,7 @@ func TestUsageErrorAndGlobalParseErrors(t *testing.T) {
 	if err.Error() != "bad args" {
 		t.Fatalf("Error = %q", err.Error())
 	}
-	if (UsageError{}).Error() != "" {
+	if (&UsageError{}).Error() != "" {
 		t.Fatalf("zero UsageError should render empty text")
 	}
 	if !errors.Is(fmt.Errorf("wrap: %w", err), err.Err) {
@@ -566,7 +566,7 @@ func TestUsageErrorAndGlobalParseErrors(t *testing.T) {
 
 // DHF-TEST: keel/requirement-21, keel/requirement-152
 func TestDefaultUsage(t *testing.T) {
-	// A root with no Use and no Config.Usage falls back to the generic
+	// A root with no UsageSuffix and no Config.ErrorUsage falls back to the generic
 	// "<command> [args]" suffix, but the program token itself has no fallback:
 	// it is the root's Config.Program and nothing else. The former assertion
 	// here pinned the literal "command" that rootProgram returned for a nameless
@@ -622,18 +622,18 @@ func TestRenderRootHelpRendersKeelOwnedGlobalFlagsWithoutConsumerRedeclaration(t
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command> [args]",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command> [args]",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 			// Only a binary-specific global; the consumer declares none of
 			// keel's parsed flags.
 			GlobalFlags: []FlagSpec{
-				{Name: "target", Value: "path", Short: "Repository root to operate on."},
+				{Name: "target", Placeholder: "path", Description: "Repository root to operate on."},
 			},
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the gate."},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the gate."},
 		},
 	}
 
@@ -669,17 +669,17 @@ func TestRenderRootHelpDocumentsModeOnceFromKeelText(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command> [args]",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			helpStdout:   &dispatchHelp,
-			helpStderr:   &dispatchHelp,
+			Program:          "tool",
+			ErrorUsage:       "tool <command> [args]",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			helpStdout:       &dispatchHelp,
+			helpStderr:       &dispatchHelp,
 			// No ModeHelp, no GlobalFlags: everything mode-related must come
 			// from keel.
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the gate."},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the gate."},
 		},
 	}
 
@@ -701,7 +701,7 @@ func TestRenderRootHelpDocumentsModeOnceFromKeelText(t *testing.T) {
 	if err := root.RenderTopicHelp(&help, []string{"mode"}); err != nil {
 		t.Fatalf("RenderTopicHelp(mode): %v", err)
 	}
-	for _, want := range ModeHelpLines() {
+	for _, want := range modeHelpLines() {
 		if !strings.Contains(help.String(), want) {
 			t.Fatalf("mode topic missing keel-owned text %q:\n%s", want, help.String())
 		}
@@ -724,15 +724,15 @@ func TestRenderRootHelpDeDupesConsumerReDeclaredKeelFlagsAndAppendsExtras(t *tes
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command> [args]",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command> [args]",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 			GlobalFlags: []FlagSpec{
 				// Legacy re-declaration of a keel-owned flag: must not double-render.
-				{Name: "mode", Value: "human|ai|json", Default: "human", Short: "Console mode."},
+				{Name: "mode", Placeholder: "human|ai|json", Default: "human", Description: "Console mode."},
 				// A genuinely binary-specific global: additive.
-				{Name: "target", Value: "path", Short: "Repository root to operate on."},
+				{Name: "target", Placeholder: "path", Description: "Repository root to operate on."},
 			},
 			ModeHelp: []string{
 				// Legacy duplicate of a keel canonical mode line: de-duped.
@@ -742,7 +742,7 @@ func TestRenderRootHelpDeDupesConsumerReDeclaredKeelFlagsAndAppendsExtras(t *tes
 			},
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the gate."},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the gate."},
 		},
 	}
 
@@ -779,15 +779,15 @@ func TestModeHelpTopicDoesNotLeakIntoCommandSurface(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command> [args]",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
-			helpStdout:   &renderedHelp,
-			helpStderr:   &renderedHelp,
+			Program:          "tool",
+			ErrorUsage:       "tool <command> [args]",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
+			helpStdout:       &renderedHelp,
+			helpStderr:       &renderedHelp,
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the gate.", Handler: noopHandler},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the gate.", Handler: noopHandler},
 		},
 	}
 
@@ -798,7 +798,7 @@ func TestModeHelpTopicDoesNotLeakIntoCommandSurface(t *testing.T) {
 	}
 
 	err := root.Dispatch(context.Background(), []string{"mode"})
-	var usage UsageError
+	var usage *UsageError
 	if !errors.As(err, &usage) {
 		t.Fatalf("Dispatch(mode) = %v (%T), want UsageError", err, err)
 	}
@@ -812,13 +812,13 @@ func TestRenderAllHelpIncludesModeTopicAfterCommands(t *testing.T) {
 	root := &CommandSpec{
 		Name: "tool",
 		Config: Config{
-			Program:      "tool",
-			Usage:        "tool <command> [args]",
-			HelpUsage:    "tool help [command]",
-			CommandUsage: "tool <command> --help",
+			Program:          "tool",
+			ErrorUsage:       "tool <command> [args]",
+			HelpUsage:        "tool help [command]",
+			CommandHelpUsage: "tool <command> --help",
 		},
 		Subcommands: []*CommandSpec{
-			{Name: "ci", Use: "ci", Short: "Run the gate."},
+			{Name: "ci", UsageSuffix: "ci", Short: "Run the gate."},
 		},
 	}
 
@@ -826,9 +826,18 @@ func TestRenderAllHelpIncludesModeTopicAfterCommands(t *testing.T) {
 	root.RenderAllHelp(&all)
 	got := all.String()
 	assertBefore(t, got, "\ntool ci\n", "\ntool help mode\n")
-	for _, want := range ModeHelpLines() {
+	for _, want := range modeHelpLines() {
 		if !strings.Contains(got, want) {
 			t.Fatalf("RenderAllHelp missing mode topic line %q:\n%s", want, got)
 		}
+	}
+}
+
+// DHF-TEST: keel/requirement-33, keel/ac-1081
+func TestNilUsageErrorRendersEmpty(t *testing.T) {
+	var typed *UsageError
+	var err error = typed
+	if got := err.Error(); got != "" {
+		t.Fatalf("nil *UsageError text = %q, want empty", got)
 	}
 }

@@ -50,7 +50,7 @@ func acquireWriterFile(path string) (*os.File, bool, bool, error) {
 type passHandle interface{ Release() error }
 
 func acquirePassLock(ctx context.Context, dir string) (passHandle, error) {
-	return lock.Acquire(ctx, lock.Options{Dir: dir, MaxWait: 0}, "retention", lock.Exclusive)
+	return lock.Acquire(ctx, lock.Options{Dir: dir, MaxWait: 0}, "retention", lock.ModeExclusive)
 }
 
 func passLockHeld(err error) bool {
@@ -74,7 +74,7 @@ func acquireExistingPassLock(ctx context.Context, dir string) (passHandle, error
 	if err != nil {
 		_ = f.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
-			return nil, &lock.WaitTimeoutError{Lock: "retention"}
+			return nil, &lock.WaitTimeoutError{Name: "retention"}
 		}
 		return nil, err
 	}

@@ -159,7 +159,7 @@ func TestImportExternalRunCrashKeysSyntheticErroredToRequestedIDs(t *testing.T) 
 
 func hasRunEvent(events []RunEvent, eventName, testID, messageContains string) bool {
 	for _, event := range events {
-		if event.Event == eventName && event.TestID == testID && strings.Contains(event.Message, messageContains) {
+		if event.Event == RunEventKind(eventName) && event.TestID == testID && strings.Contains(event.Message, messageContains) {
 			return true
 		}
 	}

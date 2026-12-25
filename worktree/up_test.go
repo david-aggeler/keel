@@ -34,12 +34,12 @@ func TestUpCreatesAttachesAndReuses(t *testing.T) {
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()
 
-	created, err := m.Up(ctx, "unit-1")
+	created, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("first up: %v", err)
 	}
-	if created.Outcome != worktree.OutcomeCreated {
-		t.Errorf("first up outcome = %q, want %q", created.Outcome, worktree.OutcomeCreated)
+	if created.Outcome != worktree.UpCreated {
+		t.Errorf("first up outcome = %q, want %q", created.Outcome, worktree.UpCreated)
 	}
 	if created.Branch != "unit-1" {
 		t.Errorf("branch = %q, want %q", created.Branch, "unit-1")
@@ -48,22 +48,22 @@ func TestUpCreatesAttachesAndReuses(t *testing.T) {
 		t.Errorf("worktree not populated: %v", err)
 	}
 
-	reused, err := m.Up(ctx, "unit-1")
+	reused, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("second up: %v", err)
 	}
-	if reused.Outcome != worktree.OutcomeReused {
-		t.Errorf("second up outcome = %q, want %q", reused.Outcome, worktree.OutcomeReused)
+	if reused.Outcome != worktree.UpReused {
+		t.Errorf("second up outcome = %q, want %q", reused.Outcome, worktree.UpReused)
 	}
 
 	// Drop the checkout but keep the branch: the next bring-up re-attaches.
 	git(t, root, "worktree", "remove", created.Path)
-	attached, err := m.Up(ctx, "unit-1")
+	attached, err := m.Up(ctx, "unit-1", worktree.UpOptions{})
 	if err != nil {
 		t.Fatalf("third up: %v", err)
 	}
-	if attached.Outcome != worktree.OutcomeAttached {
-		t.Errorf("third up outcome = %q, want %q", attached.Outcome, worktree.OutcomeAttached)
+	if attached.Outcome != worktree.UpAttached {
+		t.Errorf("third up outcome = %q, want %q", attached.Outcome, worktree.UpAttached)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestUpRefusesUnownedPath(t *testing.T) {
 		}
 		writeFile(t, path, "not a directory\n")
 
-		if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
+		if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeConflict) {
 			t.Fatalf("up err = %v, want CodeConflict", err)
 		} else if !strings.Contains(err.Error(), "not a directory") {
 			t.Errorf("err %q does not name the condition", err)
@@ -104,7 +104,7 @@ func TestUpRefusesUnownedPath(t *testing.T) {
 		}
 		writeFile(t, filepath.Join(path, "stray.txt"), "stray\n")
 
-		if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
+		if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeConflict) {
 			t.Fatalf("up err = %v, want CodeConflict", err)
 		} else if !strings.Contains(err.Error(), "not a worktree registered with") {
 			t.Errorf("err %q does not name the condition", err)
@@ -123,7 +123,7 @@ func TestUpRefusesUnownedPath(t *testing.T) {
 		}
 		git(t, root, "worktree", "add", "-b", "other", path, "main")
 
-		if _, err := m.Up(ctx, "unit-1"); !isCode(err, worktree.CodeConflict) {
+		if _, err := m.Up(ctx, "unit-1", worktree.UpOptions{}); !isCode(err, worktree.CodeConflict) {
 			t.Fatalf("up err = %v, want CodeConflict", err)
 		} else if !strings.Contains(err.Error(), `registered on branch "other"`) {
 			t.Errorf("err %q does not name the occupying branch", err)
@@ -148,7 +148,7 @@ func TestUpRefusesBranchCheckedOutElsewhere(t *testing.T) {
 	}
 	before := git(t, root, "worktree", "list", "--porcelain")
 
-	_, err = m.Up(context.Background(), "unit-1")
+	_, err = m.Up(context.Background(), "unit-1", worktree.UpOptions{})
 	if !isCode(err, worktree.CodeConflict) {
 		t.Fatalf("up err = %v, want CodeConflict", err)
 	}

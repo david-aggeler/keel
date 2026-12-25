@@ -227,13 +227,13 @@ func TestRaceStageFailsTheGateOnADataRace(t *testing.T) {
 	if !errors.As(err, &opErr) {
 		t.Fatalf("race stage error = %T %v, want the gate's OperationalError", err, err)
 	}
-	if opErr.Task != "ci:race" || !strings.Contains(opErr.Message, `"race"`) {
-		t.Fatalf("gate error task %q message %q, want it to name stage race", opErr.Task, opErr.Message)
+	if opErr.Task != "ci:race" || !strings.Contains(opErr.Detail, `"race"`) {
+		t.Fatalf("gate error task %q message %q, want it to name stage race", opErr.Task, opErr.Detail)
 	}
-	if opErr.ExitCode == 0 {
+	if opErr.ExitStatus == 0 {
 		t.Fatal("gate error carries exit code 0; keel-dev ci must exit non-zero")
 	}
-	records := cap.AllJSON()
+	records := cap.Records()
 	if !strings.Contains(recordsText(records), "WARNING: DATA RACE") {
 		t.Fatalf("logged child output lacks the race detector marker:\n%s", recordsText(records))
 	}
@@ -249,7 +249,7 @@ func TestRaceStagePassesTheMutexGuardedTwin(t *testing.T) {
 	logger, cap := testLogger("keel-dev")
 
 	if err := runGateSteps(context.Background(), logger, nil, dir, []step{stage}); err != nil {
-		t.Fatalf("race stage failed over the mutex-guarded fixture: %v\n%s", err, recordsText(cap.AllJSON()))
+		t.Fatalf("race stage failed over the mutex-guarded fixture: %v\n%s", err, recordsText(cap.Records()))
 	}
 }
 
@@ -264,7 +264,7 @@ func TestRaceStageFailsLoudWithoutCgo(t *testing.T) {
 	if err == nil {
 		t.Fatal("race stage returned nil with CGO_ENABLED=0")
 	}
-	records := cap.AllJSON()
+	records := cap.Records()
 	if !strings.Contains(err.Error(), "-race requires cgo") && !strings.Contains(recordsText(records), "-race requires cgo") {
 		t.Fatalf("neither the error %q nor the logged child output carries the toolchain message:\n%s", err, recordsText(records))
 	}
@@ -308,7 +308,7 @@ func TestRaceStageRefusesAnUnlistableOrEmptyPackageSet(t *testing.T) {
 			if cause := opErr.Unwrap(); cause == nil || !strings.Contains(cause.Error(), tc.want) {
 				t.Fatalf("race stage error cause = %v, want it to name %q", cause, tc.want)
 			}
-			records := cap.AllJSON()
+			records := cap.Records()
 			if n := countRecords(records, "process start", "", ""); n != 0 {
 				t.Fatalf("race stage launched %d processes; want none before a package set exists", n)
 			}

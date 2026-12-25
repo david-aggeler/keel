@@ -27,11 +27,11 @@ import (
 func TestCommandSpecOwnsCanonicalBridgeWire(t *testing.T) {
 	root := t.TempDir()
 	fake := newFakeBridge(root)
-	spec := testbridge.CommandSpec(fake)
+	spec := testbridge.NewCommandSpec(fake)
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &bytes.Buffer{},
-		Log:      logging.Discard(),
+		Logger:   logging.Discard(),
 		RunID:    func() string { return "run-fixed" },
 	})
 
@@ -113,42 +113,46 @@ func TestBridgeDispatchAndTerminalEventsReachLogSinksWithoutChangingProtocol(t *
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 		Now:      func() time.Time { return time.Unix(10, 0).UTC() },
 		RunID:    func() string { return "run-log" },
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	discoverProtocol := protocol.String()
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json", "--id", "demo::desired-state::cache"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json", "--id", "demo::desired-state::cache"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	protocol.Reset()
-	err = testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err = testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "demo::desired-state::db",
 		"--id", "demo::desired-state::cache",
 	})
-	var runErr testbridge.RunError
-	if !errors.As(err, &runErr) || runErr.ExitCode != 1 {
+	var runErr *testbridge.RunError
+	if !errors.As(err, &runErr) || runErr.ExitCode() != 1 {
 		t.Fatalf("run dispatch err = %#v, want non-zero RunError", err)
 	}
+	// DHF-TEST: keel/requirement-33
+	if got, want := runErr.Error(), "keel/testbridge: desired-state row failed"; got != want {
+		t.Fatalf("desired-state RunError text = %q, want %q (one package prefix)", got, want)
+	}
 	runProtocol := protocol.String()
-	records := capture.AllJSON()
+	records := capture.Records()
 
 	capture.Reset()
 	protocol.Reset()
 	plainCtx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      logging.Discard(),
+		Logger:   logging.Discard(),
 		Now:      func() time.Time { return time.Unix(10, 0).UTC() },
 		RunID:    func() string { return "run-log" },
 	})
-	if err := testbridge.CommandSpec(fake).Dispatch(plainCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(plainCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("plain discover dispatch: %v", err)
 	}
 	if got := protocol.String(); got != discoverProtocol {
@@ -171,12 +175,12 @@ func TestBridgeDispatchAndTerminalEventsReachLogSinksWithoutChangingProtocol(t *
 
 	capture.Reset()
 	protocol.Reset()
-	err = testbridge.CommandSpec(fake).Dispatch(plainCtx, []string{
+	err = testbridge.NewCommandSpec(fake).Dispatch(plainCtx, []string{
 		"test-bridge", "run",
 		"--id", "demo::desired-state::db",
 		"--id", "demo::desired-state::cache",
 	})
-	if !errors.As(err, &runErr) || runErr.ExitCode != 1 {
+	if !errors.As(err, &runErr) || runErr.ExitCode() != 1 {
 		t.Fatalf("plain run dispatch err = %#v, want non-zero RunError", err)
 	}
 	if got := protocol.String(); got != runProtocol {
@@ -201,21 +205,21 @@ func TestBridgeDispatchLogsDryRunAndValidationFailures(t *testing.T) {
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: io.Discard,
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("run dispatch: %v", err)
 	}
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("dry-run dispatch: %v", err)
 	}
-	err = testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id"})
-	var usage cli.UsageError
+	err = testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id"})
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) {
 		t.Fatalf("run invalid args err = %v, want usage error", err)
 	}
-	records := capture.AllJSON()
+	records := capture.Records()
 	if !hasBridgeDispatchRecord(records, "run", []string{"demo::lane::fast"}) {
 		t.Fatalf("records = %+v, want non-dry-run id dispatch", records)
 	}
@@ -239,11 +243,11 @@ func TestRunDryRunEmitsResolvedRequestsOnly(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("single dry-run dispatch: %v", err)
 	}
 	singleEvents := decodeEvents(t, protocol.String())
-	wantSingle := []vscode.RunRequest{{ID: "demo::lane::fast", Label: "Fast"}}
+	wantSingle := []vscode.RequestedItem{{ID: "demo::lane::fast", Label: "Fast"}}
 	if len(singleEvents) != 1 || singleEvents[0].Event != "run_started" || !reflect.DeepEqual(singleEvents[0].Requested, wantSingle) {
 		t.Fatalf("single events = %+v, want one run_started frame with requests %+v", singleEvents, wantSingle)
 	}
@@ -252,7 +256,7 @@ func TestRunDryRunEmitsResolvedRequestsOnly(t *testing.T) {
 	}
 	protocol.Reset()
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lanes"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lanes"}); err != nil {
 		t.Fatalf("dry-run dispatch: %v", err)
 	}
 	if len(fake.runIDs) != 0 || fake.sawRunLock {
@@ -263,7 +267,7 @@ func TestRunDryRunEmitsResolvedRequestsOnly(t *testing.T) {
 	}
 
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{
+	wantRequested := []vscode.RequestedItem{
 		{ID: "demo::lane::fast", Label: "Fast"},
 		{ID: "demo::lane::fail", Label: "Fail"},
 		{ID: "demo::lane::slow", Label: "Slow"},
@@ -276,7 +280,7 @@ func TestRunDryRunEmitsResolvedRequestsOnly(t *testing.T) {
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("real run dispatch: %v", err)
 	}
 	realEvents := decodeEvents(t, protocol.String())
@@ -307,16 +311,16 @@ func TestBridgeTerminalLogIncludesRunLevelErrors(t *testing.T) {
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 		RunID:    func() string { return "run-level-error" },
 	})
 
-	err = testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"})
-	var runErr testbridge.RunError
-	if !errors.As(err, &runErr) || runErr.ExitCode != 1 {
+	err = testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"})
+	var runErr *testbridge.RunError
+	if !errors.As(err, &runErr) || runErr.ExitCode() != 1 {
 		t.Fatalf("run dispatch err = %#v, want non-zero RunError", err)
 	}
-	records := capture.AllJSON()
+	records := capture.Records()
 	if !hasBridgeTerminalMessageRecord(records, "", "errored", 1, "runner failed before test id") {
 		t.Fatalf("records = %+v, want run-level terminal error record", records)
 	}
@@ -432,7 +436,7 @@ func TestDiscoverDerivesDesiredStateGroupsFromProvider(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -488,7 +492,7 @@ func TestDesiredStateDerivationIgnoresGroupDisplayLabel(t *testing.T) {
 		}}
 		var protocol bytes.Buffer
 		ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
-		if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+		if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 			t.Fatalf("discover dispatch: %v", err)
 		}
 		var doc vscode.DiscoveryDocument
@@ -596,7 +600,7 @@ func TestBridgeEntryRefusesWorkspaceNodeThatCannotRoundTrip(t *testing.T) {
 		{"test-bridge", "discover", "--format", "json"},
 		{"test-bridge", "desired-state", "--format", "json"},
 	} {
-		err := testbridge.CommandSpec(bridge).Dispatch(ctx, argv)
+		err := testbridge.NewCommandSpec(bridge).Dispatch(ctx, argv)
 		if err == nil {
 			t.Fatalf("%v dispatch with workspace node %q returned nil, want refusal", argv, bridge.Workspace().Node)
 		}
@@ -636,7 +640,7 @@ func TestDiscoveryServesReconcileResultsForExclusiveGroups(t *testing.T) {
 	discover := func() vscode.DiscoveryDocument {
 		var protocol bytes.Buffer
 		ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
-		if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+		if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 			t.Fatalf("discover dispatch: %v", err)
 		}
 		var doc vscode.DiscoveryDocument
@@ -699,7 +703,7 @@ func TestDiscoveryServesPassedReconcileResultsForSatisfiedNonExclusiveRows(t *te
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -752,7 +756,7 @@ func TestExclusiveDesiredStateGroupsDeriveUnknownAndSingleActiveMember(t *testin
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var discovery vscode.DiscoveryDocument
@@ -771,7 +775,7 @@ func TestExclusiveDesiredStateGroupsDeriveUnknownAndSingleActiveMember(t *testin
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch with no concrete satisfied: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -790,7 +794,7 @@ func TestExclusiveDesiredStateGroupsDeriveUnknownAndSingleActiveMember(t *testin
 
 	fake.desiredGroups[0].Rows[1] = probedCountingRow(calls, "demo::desired-state::dataset::full", "app-db-full", "full", true, "full active")
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch with one concrete satisfied: %v", err)
 	}
 	decodeJSON(t, &protocol, &desired)
@@ -825,7 +829,7 @@ func TestExclusiveUnknownRunIsBridgeOwnedAndDoesNotInvokeConsumer(t *testing.T) 
 	})
 
 	unknownID := "demo::desired-state::group::data-set::unknown"
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
 		t.Fatalf("run Unknown dispatch: %v\n%s", err, protocol.String())
 	}
 	if fake.runCalls != 0 {
@@ -860,7 +864,7 @@ func TestExclusiveDesiredStateSingleSelectionClearsSiblingResults(t *testing.T) 
 
 	fullID := "demo::desired-state::dataset::full"
 	unknownID := "demo::desired-state::group::data-set::unknown"
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
 		t.Fatalf("run concrete dispatch: %v\n%s", err, protocol.String())
 	}
 	events := decodeEvents(t, protocol.String())
@@ -876,7 +880,7 @@ func TestExclusiveDesiredStateSingleSelectionClearsSiblingResults(t *testing.T) 
 
 	protocol.Reset()
 	fake.runCalls = 0
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
 		t.Fatalf("run Unknown dispatch: %v\n%s", err, protocol.String())
 	}
 	if fake.runCalls != 0 {
@@ -920,7 +924,7 @@ func TestExclusiveDesiredStateReconcileSelectionClearsSiblingResults(t *testing.
 
 	fullID := "demo::desired-state::dataset::full"
 	unknownID := "demo::desired-state::group::data-set::unknown"
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
 		t.Fatalf("run reconcile concrete dispatch: %v\n%s", err, protocol.String())
 	}
 	if got, want := fake.runIDs, []string{fullID}; !reflect.DeepEqual(got, want) {
@@ -935,7 +939,7 @@ func TestExclusiveDesiredStateReconcileSelectionClearsSiblingResults(t *testing.
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("post-run desired-state dispatch: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -978,7 +982,7 @@ func TestExclusiveDesiredStateRedBatchDefersSiblingClears(t *testing.T) {
 			RunID:    func() string { return "run-exclusive-batch" },
 		})
 
-		err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+		err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 			"test-bridge", "run",
 			"--id", fullID,
 			"--id", fastID,
@@ -1030,7 +1034,7 @@ func TestDiscoverInjectsBridgeOwnedMaintenanceVocabulary(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 
@@ -1069,10 +1073,10 @@ func TestBridgeOwnedVocabularyIsConsumerAgnostic(t *testing.T) {
 	root := t.TempDir()
 	fake := newFakeBridge(root)
 	fake.lanes = []vscode.TestItem{{
-		ID:        "openbrain-dev::lane::acceptance",
+		ID:        "keel-dev::lane::acceptance",
 		Label:     "",
 		Kind:      "lane",
-		Framework: "openbrain-dev",
+		Framework: "keel-dev",
 		Runnable:  true,
 		Profiles:  []string{"run"},
 	}}
@@ -1091,7 +1095,7 @@ func TestBridgeOwnedVocabularyIsConsumerAgnostic(t *testing.T) {
 
 	var discoverOut bytes.Buffer
 	discoverCtx := testbridge.WithRuntime(ctx, testbridge.Runtime{Root: root, Protocol: &discoverOut})
-	if err := testbridge.CommandSpec(fake).Dispatch(discoverCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(discoverCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var discovery vscode.DiscoveryDocument
@@ -1114,7 +1118,7 @@ func TestBridgeOwnedVocabularyIsConsumerAgnostic(t *testing.T) {
 
 	var desiredOut bytes.Buffer
 	desiredCtx := testbridge.WithRuntime(ctx, testbridge.Runtime{Root: root, Protocol: &desiredOut})
-	if err := testbridge.CommandSpec(emptyNodeBridge{fake}).Dispatch(desiredCtx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(emptyNodeBridge{fake}).Dispatch(desiredCtx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -1126,7 +1130,7 @@ func TestBridgeOwnedVocabularyIsConsumerAgnostic(t *testing.T) {
 
 	var runOut bytes.Buffer
 	runCtx := testbridge.WithRuntime(ctx, testbridge.Runtime{Root: root, Protocol: &runOut, RunID: func() string { return "run-neutral" }})
-	if err := testbridge.CommandSpec(fake).Dispatch(runCtx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceDetectLanesID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(runCtx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceDetectLanesID}); err != nil {
 		t.Fatalf("detect-lanes dispatch: %v\n%s", err, runOut.String())
 	}
 	data, err := os.ReadFile(filepath.Join(root, ".vscode", "test-lanes.json"))
@@ -1166,7 +1170,7 @@ func TestRunBridgeOwnedClearStateInvokesConsumerCallback(t *testing.T) {
 		RunID:    func() string { return "run-clear-state" },
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceClearStateID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceClearStateID}); err != nil {
 		t.Fatalf("clear-state run dispatch: %v\n%s", err, protocol.String())
 	}
 
@@ -1206,7 +1210,7 @@ func TestBridgeInjectedRunnableMaintenanceIDsHaveDefinedRunPaths(t *testing.T) {
 		Protocol: &discover,
 		RunID:    func() string { return "run-maintenance" },
 	})
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -1227,7 +1231,7 @@ func TestBridgeInjectedRunnableMaintenanceIDsHaveDefinedRunPaths(t *testing.T) {
 			Protocol: &protocol,
 			RunID:    func() string { return "run-maintenance" },
 		})
-		if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", id}); err != nil {
+		if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", id}); err != nil {
 			t.Fatalf("maintenance id %s dispatched through undefined path: %v\n%s", id, err, protocol.String())
 		}
 		events := decodeEvents(t, protocol.String())
@@ -1263,7 +1267,7 @@ func TestDiscoverDesiredStateRowUsesProbeDerivedCurrentAndAction(t *testing.T) {
 
 	var discoverOut bytes.Buffer
 	discoverCtx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &discoverOut})
-	if err := testbridge.CommandSpec(fake).Dispatch(discoverCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(discoverCtx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var discovery vscode.DiscoveryDocument
@@ -1271,7 +1275,7 @@ func TestDiscoverDesiredStateRowUsesProbeDerivedCurrentAndAction(t *testing.T) {
 
 	var desiredOut bytes.Buffer
 	desiredCtx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &desiredOut})
-	if err := testbridge.CommandSpec(fake).Dispatch(desiredCtx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(desiredCtx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desiredState vscode.DesiredStateDocument
@@ -1318,7 +1322,7 @@ func TestDiscoverAnonymousDesiredStateRowIDIgnoresProbeDerivedAction(t *testing.
 		t.Helper()
 		var out bytes.Buffer
 		ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &out})
-		if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+		if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 			t.Fatalf("discover dispatch: %v", err)
 		}
 		var doc vscode.DiscoveryDocument
@@ -1370,7 +1374,7 @@ func TestNonExclusiveDesiredStateRowActiveFollowsItsProbe(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var discovery vscode.DiscoveryDocument
@@ -1395,7 +1399,7 @@ func TestNonExclusiveDesiredStateRowActiveFollowsItsProbe(t *testing.T) {
 	}
 
 	protocol.Reset()
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desired vscode.DesiredStateDocument
@@ -1455,7 +1459,7 @@ func TestDiscoverServesRunnableNonExclusiveDesiredStateGroups(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover dispatch: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -1495,7 +1499,7 @@ func TestRunDryRunResolvesDerivedDesiredStateRunIDsReadOnly(t *testing.T) {
 	}}
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::action::seed-small"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::action::seed-small"}); err != nil {
 		t.Fatalf("dry-run desired-state run_id dispatch: %v", err)
 	}
 	if len(fake.runIDs) != 0 || fake.sawRunLock {
@@ -1522,7 +1526,7 @@ func TestDiscoverRejectsDuplicateDerivedDesiredStateIDs(t *testing.T) {
 	}}
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"})
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"})
 	if err == nil || !strings.Contains(err.Error(), "duplicate discovery item id") {
 		t.Fatalf("duplicate derived ID err = %v, want duplicate discovery item id", err)
 	}
@@ -1537,7 +1541,7 @@ func TestDiscoverDegradesDesiredStateProviderFailure(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
 		t.Fatalf("discover should degrade desired-state failure, got: %v", err)
 	}
 	var doc vscode.DiscoveryDocument
@@ -1567,7 +1571,7 @@ func runDesiredStateSelectionDispatch(t *testing.T, selection string, configure 
 		Protocol: &protocol,
 		RunID:    func() string { return "run-desired-state-resolution" },
 	})
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", selection})
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", selection})
 	return decodeEvents(t, protocol.String()), err
 }
 
@@ -1621,15 +1625,15 @@ func TestRunDesiredStateResolutionFailureReachesLogSink(t *testing.T) {
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 		RunID:    func() string { return "run-desired-state-log" },
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("run dispatch: %v", err)
 	}
 
-	for _, record := range capture.AllJSON() {
+	for _, record := range capture.Records() {
 		level, _ := record["level"].(string)
 		if level != "WARN" && level != "ERROR" {
 			continue
@@ -1638,7 +1642,7 @@ func TestRunDesiredStateResolutionFailureReachesLogSink(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("captured records = %+v, want a WARN/ERROR record naming %q", capture.AllJSON(), providerFailure)
+	t.Fatalf("captured records = %+v, want a WARN/ERROR record naming %q", capture.Records(), providerFailure)
 }
 
 // DHF-TEST: keel/requirement-75
@@ -1680,7 +1684,7 @@ func TestDesiredStateDerivationExecutesProbeAndMapsStateFields(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--format", "json"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	var desiredState vscode.DesiredStateDocument
@@ -1716,7 +1720,7 @@ func TestRunExecutesDesiredStateProbeInsideTestbridge(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-probe" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::db"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::db"}); err != nil {
 		t.Fatalf("desired-state run dispatch: %v\n%s", err, protocol.String())
 	}
 	if len(fake.runIDs) != 0 {
@@ -1747,7 +1751,7 @@ func TestRunExecutesMultipleDesiredStateRows(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-multi" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "demo::desired-state::db",
 		"--id", "demo::desired-state::cache",
@@ -1788,7 +1792,7 @@ func TestRunMixedDesiredStateRowsDoesNotRestampSettledRowsErrored(t *testing.T) 
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-mixed-desired-state" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", readyID,
 		"--id", missingID,
@@ -1833,7 +1837,7 @@ func TestRunDesiredStateErrorFansOutToNotYetStartedRequestedID(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-desired-state-error-fanout" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", missingID,
 		"--id", laneID,
@@ -1881,7 +1885,7 @@ func TestRunDesiredStateReconcileErrorFansOutToNotYetStartedRequestedID(t *testi
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-reconcile-error-fanout" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", firstID,
 		"--id", secondID,
@@ -1925,7 +1929,7 @@ func TestRunExpandsRunnableDesiredStateGroupToRows(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-group" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::group::test-preconditions"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::group::test-preconditions"}); err != nil {
 		t.Fatalf("group run dispatch: %v\n%s", err, protocol.String())
 	}
 	if len(fake.runIDs) != 0 {
@@ -1938,7 +1942,7 @@ func TestRunExpandsRunnableDesiredStateGroupToRows(t *testing.T) {
 		t.Fatalf("probe calls = %+v, want one shared probe execution per runnable member row", calls)
 	}
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{
+	wantRequested := []vscode.RequestedItem{
 		{ID: "demo::desired-state::db", Label: "db: seeded"},
 		{ID: "demo::desired-state::cache", Label: "cache: warm"},
 	}
@@ -1970,7 +1974,7 @@ func TestDesiredStateExpandsRunnableGroupSelectionBeforeProviderFilter(t *testin
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "desired-state",
 		"--format", "json",
 		"--id", "demo::desired-state::group::test-preconditions",
@@ -2008,7 +2012,7 @@ func TestRunGroupSelectionDoesNotDuplicateExplicitMemberRows(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-mixed" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "demo::desired-state::group::test-preconditions",
 		"--id", "demo::desired-state::db",
@@ -2022,7 +2026,7 @@ func TestRunGroupSelectionDoesNotDuplicateExplicitMemberRows(t *testing.T) {
 		t.Fatalf("probe calls = %+v, want one deduplicated probe execution per member row", calls)
 	}
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{
+	wantRequested := []vscode.RequestedItem{
 		{ID: "demo::desired-state::db", Label: "db: seeded"},
 		{ID: "demo::desired-state::cache", Label: "cache: warm"},
 	}
@@ -2047,8 +2051,8 @@ func TestRunDesiredStateGroupWithNoRunnableRowsFailsLoudly(t *testing.T) {
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-empty-group" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::group::informational-checks"})
-	var usage cli.UsageError
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::desired-state::group::informational-checks"})
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) || !strings.Contains(err.Error(), "has no runnable rows") {
 		t.Fatalf("zero-runnable group err = %v, want loud usage error", err)
 	}
@@ -2100,14 +2104,14 @@ func TestRunExpandsNonDesiredStateGroupToRunnableDescendantLeaves(t *testing.T) 
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-lanes" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"}); err != nil {
 		t.Fatalf("non-desired group run dispatch: %v\n%s", err, protocol.String())
 	}
 	if !equalStrings(fake.runIDs, []string{"demo::lane::fast", "demo::lane::slow"}) {
 		t.Fatalf("consumer runner ids = %v, want runnable descendant leaves only", fake.runIDs)
 	}
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{
+	wantRequested := []vscode.RequestedItem{
 		{ID: "demo::lane::fast", Label: "Fast"},
 		{ID: "demo::lane::slow", Label: "Slow"},
 	}
@@ -2208,7 +2212,7 @@ func TestRunCoversGroupSelectionDoesNotDuplicateExplicitOwningLane(t *testing.T)
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-mixed-covers" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "keel::lane::lint::covers",
 		"--id", "keel::lane::lint",
@@ -2219,7 +2223,7 @@ func TestRunCoversGroupSelectionDoesNotDuplicateExplicitOwningLane(t *testing.T)
 		t.Fatalf("consumer runner ids = %v, want deduplicated owning lane", fake.runIDs)
 	}
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{{ID: "keel::lane::lint", Label: "lint"}}
+	wantRequested := []vscode.RequestedItem{{ID: "keel::lane::lint", Label: "lint"}}
 	if len(events) == 0 || !reflect.DeepEqual(events[0].Requested, wantRequested) {
 		t.Fatalf("run_started requested = %+v, want deduplicated owning lane request %+v", events[0].Requested, wantRequested)
 	}
@@ -2249,8 +2253,8 @@ func TestRunNonDesiredStateGroupWithNoRunnableDescendantsFailsLoudly(t *testing.
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-empty-tree" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::empty-group"})
-	var usage cli.UsageError
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::empty-group"})
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) || !strings.Contains(err.Error(), `group "demo::empty-group" has no runnable descendants`) {
 		t.Fatalf("zero-runnable non-desired group err = %v, want loud usage error", err)
 	}
@@ -2294,7 +2298,7 @@ func TestRunNonDesiredStateGroupSelectionDoesNotDuplicateExplicitLeaves(t *testi
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-mixed-lanes" }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "demo::lanes",
 		"--id", "demo::lane::fast",
@@ -2305,12 +2309,73 @@ func TestRunNonDesiredStateGroupSelectionDoesNotDuplicateExplicitLeaves(t *testi
 		t.Fatalf("consumer runner ids = %v, want deduplicated runnable leaves", fake.runIDs)
 	}
 	events := decodeEvents(t, protocol.String())
-	wantRequested := []vscode.RunRequest{
+	wantRequested := []vscode.RequestedItem{
 		{ID: "demo::lane::fast", Label: "Fast"},
 		{ID: "demo::lane::slow", Label: "Slow"},
 	}
 	if len(events) == 0 || !reflect.DeepEqual(events[0].Requested, wantRequested) {
 		t.Fatalf("run_started requested = %+v, want deduplicated leaf requests %+v", events[0].Requested, wantRequested)
+	}
+}
+
+// DHF-TEST: keel/requirement-33
+func TestRunErrorTextCarriesOnePackagePrefix(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(*fakeBridge)
+		want  string
+	}{
+		{
+			name:  "non-zero exit without runner error",
+			setup: func(f *fakeBridge) { f.runExitCodes = map[string]int{"demo::lane::fast": 1} },
+			want:  "keel/testbridge: run exited 1",
+		},
+		{
+			name:  "runner error without package prefix",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("runner failed") },
+			want:  "keel/testbridge: runner failed",
+		},
+		{
+			name:  "runner error already carrying the package prefix",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("keel/testbridge: runner failed") },
+			want:  "keel/testbridge: runner failed",
+		},
+		{
+			name:  "runner error with empty text",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("") },
+			want:  "keel/testbridge: run exited 1",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			fake := newFakeBridge(root)
+			tc.setup(fake)
+			ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard, RunID: func() string { return "run-error-text" }})
+			err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"})
+			var runErr *testbridge.RunError
+			if !errors.As(err, &runErr) {
+				t.Fatalf("run err = %#v, want RunError", err)
+			}
+			if got := runErr.Error(); got != tc.want {
+				t.Fatalf("RunError text = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-33, keel/ac-1081
+func TestNilRunErrorRendersEmpty(t *testing.T) {
+	var typed *testbridge.RunError
+	var err error = typed
+	if got := err.Error(); got != "" {
+		t.Fatalf("nil *RunError text = %q, want empty", got)
+	}
+	if got := typed.ExitCode(); got != 0 {
+		t.Fatalf("nil *RunError ExitCode = %d, want 0", got)
+	}
+	if got := typed.Unwrap(); got != nil {
+		t.Fatalf("nil *RunError Unwrap = %v, want nil", got)
 	}
 }
 
@@ -2323,7 +2388,7 @@ func TestRunNonDesiredStateGroupSettlesEveryRequestedChildAfterFailure(t *testin
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-failing-group" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"})
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"})
 	if err == nil {
 		t.Fatal("failing group run returned nil error, want non-zero exit")
 	}
@@ -2360,7 +2425,7 @@ func TestRunNonDesiredStateGroupFailureMatchesExplicitMultiSelectCoverage(t *tes
 	}
 }
 
-func runTestBridgeID(t *testing.T, items []vscode.TestItem, id string) ([]string, []vscode.RunRequest) {
+func runTestBridgeID(t *testing.T, items []vscode.TestItem, id string) ([]string, []vscode.RequestedItem) {
 	t.Helper()
 	root := t.TempDir()
 	fake := newFakeBridge(root)
@@ -2368,7 +2433,7 @@ func runTestBridgeID(t *testing.T, items []vscode.TestItem, id string) ([]string
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-" + strings.ReplaceAll(id, ":", "-") }})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", id}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", id}); err != nil {
 		t.Fatalf("run %q dispatch: %v\n%s", id, err, protocol.String())
 	}
 	events := decodeEvents(t, protocol.String())
@@ -2390,7 +2455,7 @@ func runFailingGroupGesture(t *testing.T, ids []string) ([]string, []string, *in
 	for _, id := range ids {
 		args = append(args, "--id", id)
 	}
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, args); err == nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, args); err == nil {
 		t.Fatalf("run %v returned nil error, want non-zero exit", ids)
 	}
 	events := decodeEvents(t, protocol.String())
@@ -2470,7 +2535,7 @@ func TestRunNonDesiredStateGroupCancellationStopsRemainingChildren(t *testing.T)
 	var protocol bytes.Buffer
 	ctx = testbridge.WithRuntime(ctx, testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-cancel-lanes" }})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"})
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lanes"})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled group run err = %v, want context.Canceled", err)
 	}
@@ -2506,8 +2571,8 @@ func TestRunDoesNotTreatLimitationStringAloneAsDesiredStateGroup(t *testing.T) {
 	}}
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::custom::info"})
-	var usage cli.UsageError
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::custom::info"})
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) || !strings.Contains(err.Error(), `resolves to non-runnable id "demo::custom::info"`) {
 		t.Fatalf("limitation-string collision err = %v, want ordinary non-runnable-id error", err)
 	}
@@ -2515,7 +2580,7 @@ func TestRunDoesNotTreatLimitationStringAloneAsDesiredStateGroup(t *testing.T) {
 
 // DHF-TEST: keel/requirement-60
 func TestArgvContractForDesiredStateAndRun(t *testing.T) {
-	spec := testbridge.CommandSpec(newFakeBridge(t.TempDir()))
+	spec := testbridge.NewCommandSpec(newFakeBridge(t.TempDir()))
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: t.TempDir(), Protocol: io.Discard})
 
 	if err := spec.Dispatch(ctx, []string{"test-bridge", "discover", "--format", "json"}); err != nil {
@@ -2525,7 +2590,7 @@ func TestArgvContractForDesiredStateAndRun(t *testing.T) {
 		t.Fatalf("desired-state --format json: %v", err)
 	}
 	err := spec.Dispatch(ctx, []string{"test-bridge", "run", "--format", "json", "--id", "demo::lane::fast"})
-	var usage cli.UsageError
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) || !strings.Contains(err.Error(), "unknown flag \"--format\"") {
 		t.Fatalf("run --format err = %v, want usage error rejecting --format", err)
 	}
@@ -2539,14 +2604,14 @@ func TestDesiredStateIsReadOnly(t *testing.T) {
 	fake.mutateDuringRun = marker
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "desired-state", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("desired-state dispatch: %v", err)
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("desired-state mutated workspace marker, stat err=%v", err)
 	}
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("run dispatch: %v", err)
 	}
 	if _, err := os.Stat(marker); err != nil {
@@ -2562,7 +2627,7 @@ func TestRunDryRunResolvesDiscoveryServedIDsReadOnly(t *testing.T) {
 	fake.mutateDuringRun = marker
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("dry-run dispatch: %v", err)
 	}
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
@@ -2572,8 +2637,8 @@ func TestRunDryRunResolvesDiscoveryServedIDsReadOnly(t *testing.T) {
 		t.Fatalf("dry-run executed run path: sawRunLock=%v runIDs=%v", fake.sawRunLock, fake.runIDs)
 	}
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::missing"})
-	var usage cli.UsageError
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--dry-run", "--id", "demo::missing"})
+	var usage *cli.UsageError
 	if !errors.As(err, &usage) || !strings.Contains(err.Error(), "unknown test id") {
 		t.Fatalf("unknown dry-run err = %v, want structured unknown-id usage error", err)
 	}
@@ -2594,7 +2659,7 @@ func TestRunResolvesAliasToCanonicalBeforeRunner(t *testing.T) {
 	}}
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::alias::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::alias::fast"}); err != nil {
 		t.Fatalf("alias run dispatch: %v", err)
 	}
 	if !equalStrings(fake.runIDs, []string{"demo::lane::fast"}) {
@@ -2620,7 +2685,7 @@ func TestRunStartedRequestedLabelsUseDiscoveryLabelsOrRawIDs(t *testing.T) {
 		RunID:    func() string { return "run-labels" },
 	})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{
 		"test-bridge", "run",
 		"--id", "demo::lane::friendly",
 		"--id", "other::lane::raw",
@@ -2632,7 +2697,7 @@ func TestRunStartedRequestedLabelsUseDiscoveryLabelsOrRawIDs(t *testing.T) {
 	if len(events) == 0 || events[0].Event != "run_started" {
 		t.Fatalf("events = %+v, want first event run_started", events)
 	}
-	want := []vscode.RunRequest{
+	want := []vscode.RequestedItem{
 		{ID: "demo::lane::friendly", Label: "Friendly Fast"},
 		{ID: "other::lane::raw", Label: "other::lane::raw"},
 	}
@@ -2724,13 +2789,13 @@ func TestRunErrorsAndLockConflictsUsePackagePaths(t *testing.T) {
 	root := t.TempDir()
 	fake := newFakeBridge(root)
 	fake.runErr = errors.New("runner failed")
-	spec := testbridge.CommandSpec(fake)
+	spec := testbridge.NewCommandSpec(fake)
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-error" }})
 
 	err := spec.Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"})
-	var runErr testbridge.RunError
-	if !errors.As(err, &runErr) || runErr.ExitCode != 1 || !strings.Contains(runErr.Error(), "runner failed") || runErr.Unwrap() == nil {
+	var runErr *testbridge.RunError
+	if !errors.As(err, &runErr) || runErr.ExitCode() != 1 || !strings.Contains(runErr.Error(), "runner failed") || runErr.Unwrap() == nil {
 		t.Fatalf("run error = %#v, want RunError wrapping runner failure", err)
 	}
 	if !eventsContain(decodeEvents(t, protocol.String()), "errored", "", "runner failed") {
@@ -2766,7 +2831,7 @@ func TestRunLockExemptionLeavesExistingLockForConsumerMaintenance(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::maintenance::unlock"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::maintenance::unlock"}); err != nil {
 		t.Fatalf("lock-exempt run dispatch: %v", err)
 	}
 	got, err := os.ReadFile(testbridge.RunLockPath(root))
@@ -2787,11 +2852,11 @@ func TestRunLockReleaseSymmetryDoesNotWarnWhenNoLockWasAcquiredOrLockIsAbsent(t 
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: io.Discard,
-		Log:      slog.New(slog.NewTextHandler(&logs, nil)),
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 		RunID:    func() string { return "run-exempt" },
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::maintenance::unlock"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::maintenance::unlock"}); err != nil {
 		t.Fatalf("lock-exempt run dispatch: %v", err)
 	}
 	if strings.Contains(logs.String(), "release testbridge run lock") || strings.Contains(logs.String(), "no such file or directory") {
@@ -2805,11 +2870,11 @@ func TestRunLockReleaseSymmetryDoesNotWarnWhenNoLockWasAcquiredOrLockIsAbsent(t 
 	ctx = testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: io.Discard,
-		Log:      slog.New(slog.NewTextHandler(&logs, nil)),
+		Logger:   slog.New(slog.NewTextHandler(&logs, nil)),
 		RunID:    func() string { return "run-missing-lock" },
 	})
 
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("run with absent lock at release dispatch: %v", err)
 	}
 	if strings.Contains(logs.String(), "release testbridge run lock") || strings.Contains(logs.String(), "no such file or directory") {
@@ -2819,7 +2884,7 @@ func TestRunLockReleaseSymmetryDoesNotWarnWhenNoLockWasAcquiredOrLockIsAbsent(t 
 	root = t.TempDir()
 	fake = newFakeBridge(root)
 	ctx = testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard, RunID: func() string { return "run-locked" }})
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"}); err != nil {
 		t.Fatalf("locked run dispatch: %v", err)
 	}
 	if _, err := os.Stat(testbridge.RunLockPath(root)); !errors.Is(err, os.ErrNotExist) {
@@ -2837,7 +2902,7 @@ func TestValidationRejectsInvalidProtocolDocuments(t *testing.T) {
 		{name: "unsupported", doc: struct{}{}, want: "unsupported protocol document"},
 		{name: "discovery version", doc: vscode.DiscoveryDocument{Version: 2, Workspace: "w", ModulePath: "m", GeneratedAt: now}, want: "discovery version"},
 		{name: "discovery item id", doc: vscode.DiscoveryDocument{Version: 1, Workspace: "w", ModulePath: "m", GeneratedAt: now, Items: []vscode.TestItem{{ID: "bad", Label: "bad", Kind: "lane"}}}, want: "does not match schema pattern"},
-		{name: "desiredState status", doc: vscode.DesiredStateDocument{Version: 3, Devtool: vscode.DevtoolMetadata{Name: "d", Version: "v"}, Workspace: "w", GeneratedAt: now, Groups: []vscode.DesiredStateGroup{{Label: "Test Preconditions", Rows: []vscode.DesiredState{{Resource: "db", Kind: "service", Desired: "up", Current: "down", Status: "bogus", Action: "reuse"}}}}}, want: "invalid status"},
+		{name: "desiredState status", doc: vscode.DesiredStateDocument{Version: 3, Devtool: vscode.DevtoolMetadata{Name: "d", Version: "v"}, Workspace: "w", GeneratedAt: now, Groups: []vscode.DesiredStateGroup{{Label: "Test Preconditions", Rows: []vscode.DesiredStateRow{{Resource: "db", Kind: "service", Desired: "up", Current: "down", Status: "bogus", Action: "reuse"}}}}}, want: "invalid status"},
 		{name: "run event", doc: vscode.RunEvent{Version: 1, Event: "bogus", Time: now}, want: "invalid event"},
 		{name: "run lock", doc: vscode.RunLockFile{PID: 0, CreatedAt: now.Format(time.RFC3339Nano), IDs: []string{"x"}, Token: "t"}, want: "run-lock missing pid"},
 		{name: "config", doc: vscode.TestBridgeConfig{Version: 999, Command: "bin/demo", DisplayName: "Demo"}, want: "config version"},
@@ -2864,7 +2929,7 @@ func TestDesiredStateGroupsRequireExactlyOneActiveRowInExclusiveGroups(t *testin
 			Label:             "Data set",
 			Order:             10,
 			MutuallyExclusive: true,
-			Rows: []vscode.DesiredState{
+			Rows: []vscode.DesiredStateRow{
 				{Resource: "db-empty", Kind: "fixture-data", Desired: "empty", Current: "empty", Status: "satisfied", Action: "reuse", Message: "already empty", Reusable: true, Active: true},
 				{Resource: "db-small", Kind: "fixture-data", Desired: "small", Current: "empty", Status: "reconcilable", Action: "reconcile_during_run", Message: "seed small", Owned: true},
 			},
@@ -2904,7 +2969,7 @@ func TestDesiredStateRowRunIDsAreUniqueAcrossDocument(t *testing.T) {
 		Groups: []vscode.DesiredStateGroup{{
 			Label: "Test Preconditions",
 			Order: 10,
-			Rows: []vscode.DesiredState{
+			Rows: []vscode.DesiredStateRow{
 				{Resource: "python", Kind: "tool", Desired: "available", Current: "available", Status: "satisfied", Action: "reuse", Message: "ok", Reusable: true},
 				{RunID: "demo::action::provision-python-env", Resource: "python-env", Kind: "dependency", Desired: "provisioned", Current: "missing", Status: "reconcilable", Action: "reconcile", Message: "provision", Owned: true},
 			},
@@ -2933,7 +2998,7 @@ func TestDesiredStateDocumentV3EnvelopeAndGroupsOnly(t *testing.T) {
 		Groups: []vscode.DesiredStateGroup{{
 			Label: "Test Preconditions",
 			Order: 10,
-			Rows: []vscode.DesiredState{{
+			Rows: []vscode.DesiredStateRow{{
 				RunID:    "demo::desired-state::db",
 				Resource: "db",
 				Kind:     "service",
@@ -3010,7 +3075,7 @@ func TestDesiredStateDocumentV3EnvelopeAndGroupsOnly(t *testing.T) {
 func TestCommandSpecErrorsAndRuntimeDefaults(t *testing.T) {
 	root := t.TempDir()
 	fake := newFakeBridge(root)
-	spec := testbridge.CommandSpec(fake)
+	spec := testbridge.NewCommandSpec(fake)
 
 	if err := spec.Dispatch(context.Background(), []string{"test-bridge", "discover"}); err != nil {
 		t.Fatalf("discover with default runtime: %v", err)
@@ -3056,7 +3121,7 @@ func TestCommandSpecErrorsAndRuntimeDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	fileFake := newFakeBridge(fileRoot)
-	err := testbridge.CommandSpec(fileFake).Dispatch(testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: fileRoot, Protocol: io.Discard}), []string{"test-bridge", "run", "--id", "demo::lane::fast"})
+	err := testbridge.NewCommandSpec(fileFake).Dispatch(testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: fileRoot, Protocol: io.Discard}), []string{"test-bridge", "run", "--id", "demo::lane::fast"})
 	if err == nil {
 		t.Fatal("run with file root returned nil, want run writer mkdir failure")
 	}
@@ -3086,7 +3151,7 @@ func TestValidationCoversClosedEnumsAndRequiredFields(t *testing.T) {
 			GeneratedAt: now,
 			Groups: []vscode.DesiredStateGroup{{
 				Label: "Test Preconditions",
-				Rows: []vscode.DesiredState{{
+				Rows: []vscode.DesiredStateRow{{
 					Resource: "db",
 					Kind:     "service",
 					Desired:  "up",
@@ -3151,7 +3216,7 @@ func TestValidationCoversClosedEnumsAndRequiredFields(t *testing.T) {
 func cloneDesiredStateGroups(groups []vscode.DesiredStateGroup) []vscode.DesiredStateGroup {
 	cloned := append([]vscode.DesiredStateGroup(nil), groups...)
 	for i := range cloned {
-		cloned[i].Rows = append([]vscode.DesiredState(nil), cloned[i].Rows...)
+		cloned[i].Rows = append([]vscode.DesiredStateRow(nil), cloned[i].Rows...)
 	}
 	return cloned
 }
@@ -3167,7 +3232,7 @@ func desiredStateGroupByLabel(t *testing.T, groups []vscode.DesiredStateGroup, l
 	return vscode.DesiredStateGroup{}
 }
 
-func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredState, resource string) vscode.DesiredState {
+func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredStateRow, resource string) vscode.DesiredStateRow {
 	t.Helper()
 	for _, row := range rows {
 		if row.Resource == resource {
@@ -3175,7 +3240,7 @@ func desiredStateRowByResource(t *testing.T, rows []vscode.DesiredState, resourc
 		}
 	}
 	t.Fatalf("missing desired-state row %q in %+v", resource, rows)
-	return vscode.DesiredState{}
+	return vscode.DesiredStateRow{}
 }
 
 type fakeBridge struct {
@@ -3410,7 +3475,7 @@ func testItemByID(items []vscode.TestItem, id string) (vscode.TestItem, bool) {
 	return vscode.TestItem{}, false
 }
 
-func (f *fakeBridge) Run(_ context.Context, req testbridge.RunRequest, emit vscode.RunEventWriter) (int, error) {
+func (f *fakeBridge) Run(_ context.Context, req testbridge.RunRequest, emit vscode.RunEventSink) (int, error) {
 	f.runCalls++
 	f.runIDs = append(f.runIDs, req.IDs...)
 	if f.cancelAfterFirstRun != nil && f.runCalls == 1 {
@@ -3452,7 +3517,7 @@ func (f *fakeBridge) LockExemptRun([]string) bool {
 	return f.exemptRun
 }
 
-func (f *fakeBridge) ClearState(_ context.Context, _ testbridge.RunRequest, _ vscode.RunEventWriter) (int, error) {
+func (f *fakeBridge) ClearState(_ context.Context, _ testbridge.RunRequest, _ vscode.RunEventSink) (int, error) {
 	f.clearStateCalls++
 	if f.clearStatePath == "" {
 		return 0, nil
@@ -3472,7 +3537,7 @@ func (f *fakeBridge) appendCall(call string) {
 
 func eventsContain(events []vscode.RunEvent, event, testID, message string) bool {
 	for _, got := range events {
-		if got.Event == event && got.TestID == testID && strings.Contains(got.Message, message) {
+		if string(got.Event) == event && got.TestID == testID && strings.Contains(got.Message, message) {
 			return true
 		}
 	}
@@ -3482,7 +3547,7 @@ func eventsContain(events []vscode.RunEvent, event, testID, message string) bool
 func terminalEventCount(events []vscode.RunEvent, testID string) int {
 	count := 0
 	for _, event := range events {
-		if event.TestID == testID && event.Event != "test_started" && isTerminalTestEvent(event.Event) {
+		if event.TestID == testID && event.Event != "test_started" && isTerminalTestEvent(string(event.Event)) {
 			count++
 		}
 	}
@@ -3492,7 +3557,7 @@ func terminalEventCount(events []vscode.RunEvent, testID string) int {
 func terminalEventIDs(events []vscode.RunEvent) []string {
 	var ids []string
 	for _, event := range events {
-		if event.TestID != "" && isTerminalTestEvent(event.Event) {
+		if event.TestID != "" && isTerminalTestEvent(string(event.Event)) {
 			ids = append(ids, event.TestID)
 		}
 	}
@@ -3502,8 +3567,8 @@ func terminalEventIDs(events []vscode.RunEvent) []string {
 func terminalEventFor(events []vscode.RunEvent, testID string) string {
 	var terminal string
 	for _, event := range events {
-		if event.TestID == testID && isTerminalTestEvent(event.Event) {
-			terminal = event.Event
+		if event.TestID == testID && isTerminalTestEvent(string(event.Event)) {
+			terminal = string(event.Event)
 		}
 	}
 	return terminal
@@ -3520,7 +3585,7 @@ func isTerminalTestEvent(event string) bool {
 
 func eventMessageContainsAll(events []vscode.RunEvent, event, testID string, substrings ...string) bool {
 	for _, got := range events {
-		if got.Event != event || got.TestID != testID {
+		if string(got.Event) != event || got.TestID != testID {
 			continue
 		}
 		for _, substring := range substrings {
@@ -3618,7 +3683,7 @@ func TestEncodeDocumentOwnsCanonicalProtocolJSON(t *testing.T) {
 
 type resetterBridge struct {
 	*fakeBridge
-	resetRequests []testbridge.ExclusiveResetRequest
+	resetRequests []testbridge.ExclusiveGroupResetRequest
 	resetExit     int
 	resetErr      error
 }
@@ -3628,11 +3693,11 @@ type reconcileErrorBridge struct {
 	reconcileErr error
 }
 
-func (r *reconcileErrorBridge) ReconcileDesiredStateRow(context.Context, testbridge.DesiredStateRowRunRequest, vscode.RunEventWriter) (bool, int, error) {
+func (r *reconcileErrorBridge) ReconcileDesiredStateRow(context.Context, testbridge.DesiredStateReconcileRequest, vscode.RunEventSink) (bool, int, error) {
 	return true, 1, r.reconcileErr
 }
 
-func (r *resetterBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveResetRequest, emit vscode.RunEventWriter) (int, error) {
+func (r *resetterBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveGroupResetRequest, emit vscode.RunEventSink) (int, error) {
 	r.resetRequests = append(r.resetRequests, req)
 	emit(vscode.RunEvent{Event: "output", TestID: req.RunID, Message: "resetting " + req.GroupLabel})
 	return r.resetExit, r.resetErr
@@ -3662,7 +3727,7 @@ func TestUnknownRunDispatchesConsumerResetHook(t *testing.T) {
 	bridge := newResetFixture(root)
 	var protocol bytes.Buffer
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return "run-reset-ok" }})
-	if err := testbridge.CommandSpec(bridge).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
+	if err := testbridge.NewCommandSpec(bridge).Dispatch(ctx, []string{"test-bridge", "run", "--id", unknownID}); err != nil {
 		t.Fatalf("run Unknown dispatch with reset hook: %v\n%s", err, protocol.String())
 	}
 	if len(bridge.resetRequests) != 1 {
@@ -3683,7 +3748,7 @@ func TestUnknownRunDispatchesConsumerResetHook(t *testing.T) {
 	failing.resetExit = 1
 	protocol.Reset()
 	failCtx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: failRoot, Protocol: &protocol, RunID: func() string { return "run-reset-fail" }})
-	if err := testbridge.CommandSpec(failing).Dispatch(failCtx, []string{"test-bridge", "run", "--id", unknownID}); err == nil {
+	if err := testbridge.NewCommandSpec(failing).Dispatch(failCtx, []string{"test-bridge", "run", "--id", unknownID}); err == nil {
 		t.Fatalf("run Unknown dispatch with failing reset hook: err = nil, want non-nil\n%s", protocol.String())
 	}
 	events = decodeEvents(t, protocol.String())
@@ -3751,7 +3816,7 @@ func (l *lifecycleBridge) DesiredState(_ context.Context, ids []string) (testbri
 	return testbridge.DesiredStateDeclaration{Groups: []testbridge.DesiredStateGroup{l.group()}}, nil
 }
 
-func (l *lifecycleBridge) Run(_ context.Context, req testbridge.RunRequest, emit vscode.RunEventWriter) (int, error) {
+func (l *lifecycleBridge) Run(_ context.Context, req testbridge.RunRequest, emit vscode.RunEventSink) (int, error) {
 	for _, id := range req.IDs {
 		switch id {
 		case lifecycleSmallID:
@@ -3765,7 +3830,7 @@ func (l *lifecycleBridge) Run(_ context.Context, req testbridge.RunRequest, emit
 	return 0, nil
 }
 
-func (l *lifecycleBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveResetRequest, emit vscode.RunEventWriter) (int, error) {
+func (l *lifecycleBridge) ResetExclusiveGroup(_ context.Context, req testbridge.ExclusiveGroupResetRequest, emit vscode.RunEventSink) (int, error) {
 	l.resetCalls++
 	l.state = ""
 	emit(vscode.RunEvent{Event: "output", TestID: req.RunID, Message: "cleared " + req.GroupLabel})
@@ -3791,7 +3856,7 @@ func TestMutexLifecycleGuard(t *testing.T) {
 		var protocol bytes.Buffer
 		runID := fmt.Sprintf("run-lifecycle-%d", step)
 		ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: &protocol, RunID: func() string { return runID }})
-		if err := testbridge.CommandSpec(bridge).Dispatch(ctx, append([]string{"test-bridge"}, args...)); err != nil {
+		if err := testbridge.NewCommandSpec(bridge).Dispatch(ctx, append([]string{"test-bridge"}, args...)); err != nil {
 			t.Fatalf("step %d dispatch %v: %v\n%s", step, args, err, protocol.String())
 		}
 		return protocol.String()
@@ -3803,7 +3868,7 @@ func TestMutexLifecycleGuard(t *testing.T) {
 		decodeJSON(t, dispatchRaw(t, bridge, root, "discover"), &discovery)
 		gotStamps := map[string]string{}
 		for _, entry := range discovery.Capabilities.ReconcileResults {
-			gotStamps[entry.TestID] = entry.State
+			gotStamps[entry.TestID] = string(entry.State)
 		}
 		if len(gotStamps) != len(wantStamps) {
 			t.Fatalf("%s: reconcile_results = %v, want %v", label, gotStamps, wantStamps)
@@ -3938,7 +4003,7 @@ func TestDescriptionCarriesNoDesiredStateFactEncoding(t *testing.T) {
 	})
 	fullID := "demo::desired-state::dataset::full"
 	smallID := "demo::desired-state::dataset::small"
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", fullID}); err != nil {
 		t.Fatalf("run concrete dispatch: %v\n%s", err, protocol.String())
 	}
 	events := decodeEvents(t, protocol.String())
@@ -3995,13 +4060,13 @@ func TestRunSourceFlagStampsInitiatingSurfaceOnEveryRunEvent(t *testing.T) {
 			ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 				Root:     root,
 				Protocol: protocol,
-				Log:      logging.Discard(),
+				Logger:   logging.Discard(),
 				RunID:    func() string { return "run-source" },
 			})
 
 			args := append([]string{"test-bridge", "run"}, tc.extraArgs...)
 			args = append(args, "--id", "demo::lane::fast")
-			if err := testbridge.CommandSpec(fake).Dispatch(ctx, args); err != nil {
+			if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, args); err != nil {
 				t.Fatalf("run dispatch: %v", err)
 			}
 
@@ -4010,7 +4075,7 @@ func TestRunSourceFlagStampsInitiatingSurfaceOnEveryRunEvent(t *testing.T) {
 				t.Fatal("run produced no events")
 			}
 			for _, event := range events {
-				if event.Source != tc.wantSource {
+				if string(event.Source) != tc.wantSource {
 					t.Fatalf("event %q source = %q, want %q", event.Event, event.Source, tc.wantSource)
 				}
 			}
@@ -4020,7 +4085,7 @@ func TestRunSourceFlagStampsInitiatingSurfaceOnEveryRunEvent(t *testing.T) {
 				t.Fatalf("read spool stream: %v", err)
 			}
 			for _, event := range decodeEvents(t, string(stored)) {
-				if event.Source != tc.wantSource {
+				if string(event.Source) != tc.wantSource {
 					t.Fatalf("spooled event %q source = %q, want %q", event.Event, event.Source, tc.wantSource)
 				}
 			}
@@ -4038,10 +4103,10 @@ func TestRunSourceFlagRefusesUnknownSurface(t *testing.T) {
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &bytes.Buffer{},
-		Log:      logging.Discard(),
+		Logger:   logging.Discard(),
 	})
 
-	err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--source", "bogus", "--id", "demo::lane::fast"})
+	err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--source", "bogus", "--id", "demo::lane::fast"})
 	if err == nil || !strings.Contains(err.Error(), `invalid --source "bogus"`) {
 		t.Fatalf("unknown source err = %v, want usage refusal naming the rejected --source value", err)
 	}
@@ -4051,7 +4116,7 @@ func dispatchRaw(t *testing.T, bridge testbridge.Bridge, root, verb string) *byt
 	t.Helper()
 	protocol := &bytes.Buffer{}
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: protocol})
-	if err := testbridge.CommandSpec(bridge).Dispatch(ctx, []string{"test-bridge", verb, "--format", "json"}); err != nil {
+	if err := testbridge.NewCommandSpec(bridge).Dispatch(ctx, []string{"test-bridge", verb, "--format", "json"}); err != nil {
 		t.Fatalf("%s dispatch: %v", verb, err)
 	}
 	return protocol

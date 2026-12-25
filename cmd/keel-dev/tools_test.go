@@ -247,7 +247,7 @@ func TestRunStepChildStderrFilterMapsAcceptedAndUnacceptedLevels(t *testing.T) {
 			}); err != nil {
 				t.Fatalf("stderr probe should pass, got %v", err)
 			}
-			rec := childStderrRecord(t, cap.AllJSON(), tc.line)
+			rec := childStderrRecord(t, cap.Records(), tc.line)
 			if rec["level"] != tc.want {
 				t.Fatalf("stderr record level = %#v, want %s; record=%#v", rec["level"], tc.want, rec)
 			}
@@ -272,11 +272,11 @@ func TestRunStepCarriesTheToolsDeclaredLevelBesideThePolicyLevel(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("probe should pass, got %v", err)
 	}
-	labelled := childStderrRecord(t, cap.AllJSON(), "3:33AM WRN config not found")
+	labelled := childStderrRecord(t, cap.Records(), "3:33AM WRN config not found")
 	if labelled["level"] != "WARN" || labelled["declared_level"] != "WARN" {
 		t.Fatalf("labelled record = %#v, want level WARN and declared_level WARN", labelled)
 	}
-	unlabelled := childStderrRecord(t, cap.AllJSON(), "unlabelled")
+	unlabelled := childStderrRecord(t, cap.Records(), "unlabelled")
 	if _, present := unlabelled["declared_level"]; present || unlabelled["level"] != "ERROR" {
 		t.Fatalf("unlabelled record = %#v, want level ERROR and no declared_level", unlabelled)
 	}
@@ -292,7 +292,7 @@ func TestRunStepWithoutStderrPolicyKeepsChildStderrAtDebug(t *testing.T) {
 	if err := runStep(context.Background(), logger, ".", step{name: "plain", program: tool}); err != nil {
 		t.Fatalf("plain step should pass, got %v", err)
 	}
-	if rec := childStderrRecord(t, cap.AllJSON(), "compiler chatter"); rec["level"] != "DEBUG" {
+	if rec := childStderrRecord(t, cap.Records(), "compiler chatter"); rec["level"] != "DEBUG" {
 		t.Fatalf("stderr record = %#v, want DEBUG", rec)
 	}
 }
@@ -775,8 +775,8 @@ func TestCiStepsFileSelectingGatesUseTrackedFiles(t *testing.T) {
 	for _, s := range ciSteps(context.Background(), logger, dir) {
 		byName[s.name] = s
 	}
-	if !processLifecycleRecorded(cap.AllJSON(), "git", []string{"ls-files", "-z"}) {
-		t.Fatalf("ciSteps must list tracked files through keel/exec lifecycle logging; records=%#v", cap.AllJSON())
+	if !processLifecycleRecorded(cap.Records(), "git", []string{"ls-files", "-z"}) {
+		t.Fatalf("ciSteps must list tracked files through keel/exec lifecycle logging; records=%#v", cap.Records())
 	}
 
 	gofmtStep, ok := byName["gofmt"]
@@ -1013,7 +1013,7 @@ func TestNonZeroExitsThatAreAnswersRecordNoError(t *testing.T) {
 			if err := run(logger); err != nil {
 				t.Fatalf("%s returned error: %v", name, err)
 			}
-			for _, rec := range cap.AllJSON() {
+			for _, rec := range cap.Records() {
 				if rec["level"] == "ERROR" {
 					t.Fatalf("%s produced an ERROR record: %#v", name, rec)
 				}

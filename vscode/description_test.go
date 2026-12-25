@@ -54,12 +54,12 @@ func TestRenderDescriptionToggleSuppressesExactlyItsClass(t *testing.T) {
 	}{
 		{
 			name:    "description off",
-			display: DisplayConfig{LastRun: true, DesiredState: true, Findings: true},
+			display: DisplayConfig{LastRun: true, DesiredStateRow: true, Findings: true},
 			want:    "· last 9.8s; current=empty; action=reconcile; active=true; lane-order warning: order drifted",
 		},
 		{
 			name:    "last run off",
-			display: DisplayConfig{Description: true, DesiredState: true, Findings: true},
+			display: DisplayConfig{Description: true, DesiredStateRow: true, Findings: true},
 			want:    "the lane prose; current=empty; action=reconcile; active=true; lane-order warning: order drifted",
 		},
 		{
@@ -69,7 +69,7 @@ func TestRenderDescriptionToggleSuppressesExactlyItsClass(t *testing.T) {
 		},
 		{
 			name:    "findings off",
-			display: DisplayConfig{Description: true, LastRun: true, DesiredState: true},
+			display: DisplayConfig{Description: true, LastRun: true, DesiredStateRow: true},
 			want:    "the lane prose; · last 9.8s; current=empty; action=reconcile; active=true",
 		},
 		{
@@ -104,9 +104,9 @@ func TestRenderDescriptionIsProducerIndependent(t *testing.T) {
 	}
 
 	fromKeelDev := RenderDescription(facts("keel::lane::a"), DefaultDisplayConfig())
-	fromOpenbrainDev := RenderDescription(facts("openbrain::lane::a"), DefaultDisplayConfig())
-	if fromKeelDev != fromOpenbrainDev {
-		t.Fatalf("producers rendered differently\n keel-dev: %q\n openbrain-dev: %q", fromKeelDev, fromOpenbrainDev)
+	fromOtherDev := RenderDescription(facts("example::lane::a"), DefaultDisplayConfig())
+	if fromKeelDev != fromOtherDev {
+		t.Fatalf("producers rendered differently\n keel-dev: %q\n example: %q", fromKeelDev, fromOtherDev)
 	}
 	if fromKeelDev == "" {
 		t.Fatal("RenderDescription() rendered nothing for an item carrying every fact class")
@@ -147,7 +147,7 @@ func TestFormatLastRunOmitsAnAbsentMeasurement(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-139
 func TestRenderDescriptionOfAnItemWithoutFactsIsEmpty(t *testing.T) {
-	item := TestItem{ID: "openbrain::lane::a"}
+	item := TestItem{ID: "keel::lane::a"}
 	if got := RenderDescription(item, DefaultDisplayConfig()); got != "" {
 		t.Fatalf("RenderDescription() of an item carrying no facts = %q, want empty", got)
 	}

@@ -38,8 +38,8 @@ func TestRun_NonZeroExitFailsTheRunDespiteASuccessfulStream(t *testing.T) {
 	if res == nil {
 		t.Fatal("Run returned nil Result alongside the error; want the decoded Result for a decodable failed run")
 	}
-	if res.ExitCode != 2 {
-		t.Errorf("ExitCode = %d, want 2", res.ExitCode)
+	if res.Process.ExitCode != 2 {
+		t.Errorf("ExitCode = %d, want 2", res.Process.ExitCode)
 	}
 	if len(res.Events) != len(successStream) {
 		t.Errorf("len(Events) = %d, want %d", len(res.Events), len(successStream))
@@ -68,15 +68,15 @@ func TestRun_FailingTerminalEventFailsTheRunOnAZeroExit(t *testing.T) {
 			if res == nil {
 				t.Fatal("Run returned nil Result alongside the error; want the decoded Result (keel/ac-534)")
 			}
-			if res.ExitCode != 0 {
-				t.Errorf("ExitCode = %d, want 0 — the child itself succeeded", res.ExitCode)
+			if res.Process.ExitCode != 0 {
+				t.Errorf("ExitCode = %d, want 0 — the child itself succeeded", res.Process.ExitCode)
 			}
 		})
 	}
 }
 
 // TestRun_ResultCarriesExitCodeEventsAndTerminalEventPointer proves the shared
-// Result shape: the child's exit code, every decoded event, and a Final that
+// Result shape: the child's exit code, every decoded event, and a LastEvent that
 // points at the terminal event held in Events rather than at a copy.
 //
 // DHF-TEST: keel/requirement-134
@@ -88,17 +88,17 @@ func TestRun_ResultCarriesExitCodeEventsAndTerminalEventPointer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.ExitCode != 0 {
-		t.Errorf("ExitCode = %d, want 0", res.ExitCode)
+	if res.Process.ExitCode != 0 {
+		t.Errorf("ExitCode = %d, want 0", res.Process.ExitCode)
 	}
 	if len(res.Events) != len(successStream) {
 		t.Fatalf("len(Events) = %d, want %d", len(res.Events), len(successStream))
 	}
-	if res.Final == nil {
-		t.Fatal("Final is nil; want a pointer to the terminal event")
+	if res.LastEvent == nil {
+		t.Fatal("LastEvent is nil; want a pointer to the terminal event")
 	}
-	if res.Final != &res.Events[len(res.Events)-1] {
-		t.Error("Final does not point at the terminal event inside Events; want a pointer into the decoded stream")
+	if res.LastEvent != &res.Events[len(res.Events)-1] {
+		t.Error("LastEvent does not point at the terminal event inside Events; want a pointer into the decoded stream")
 	}
 }
 
@@ -116,7 +116,7 @@ func TestRun_OutputCeilingStillReturnsNoResult(t *testing.T) {
 	}
 	stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), lines, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub, MaxOutputBytes: 4096})
+	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub, OutputBudgetBytes: 4096})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)
 	}

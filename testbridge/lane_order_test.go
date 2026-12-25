@@ -43,7 +43,7 @@ func TestDetectLanesPreservesEmissionOrderWithoutAnOrdinal(t *testing.T) {
 		Protocol: &protocol,
 		RunID:    func() string { return "run-lane-order" },
 	})
-	if err := testbridge.CommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceDetectLanesID}); err != nil {
+	if err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", testbridge.MaintenanceDetectLanesID}); err != nil {
 		t.Fatalf("detect-lanes dispatch: %v\n%s", err, protocol.String())
 	}
 

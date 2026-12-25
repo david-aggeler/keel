@@ -171,8 +171,8 @@ func TestHandlerExportsResourceAndActiveSpanCorrelation(t *testing.T) {
 	ctx := context.Background()
 	exporter := &captureExporter{}
 	handler, shutdown, err := logotel.NewHandler(ctx, logotel.Config{
-		ServiceName: "svc",
-		Exporter:    exporter,
+		Service:  "svc",
+		Exporter: exporter,
 		Resource: resource.NewWithAttributes(
 			"",
 			attribute.String("deployment.environment", "test"),

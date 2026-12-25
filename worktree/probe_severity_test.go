@@ -34,7 +34,7 @@ func TestProbeMissIsNotRecordedAsAnError(t *testing.T) {
 	root := newRepo(t)
 	rec := &errorRecorder{}
 	m := newManager(t, worktree.Config{RepoRoot: root, Logger: rec})
-	if _, err := m.Up(context.Background(), "unit-1"); err != nil {
+	if _, err := m.Up(context.Background(), "unit-1", worktree.UpOptions{}); err != nil {
 		t.Fatalf("up: %v", err)
 	}
 	if len(rec.errors) != 0 {

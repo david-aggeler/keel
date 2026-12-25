@@ -23,6 +23,7 @@ func (s *captureState) Write(p []byte) (int, error) {
 }
 
 // Capture is an slog.Handler that records JSON log records for tests.
+// DHF-REQ: keel/requirement-56
 type Capture struct {
 	state   *captureState
 	handler slog.Handler
@@ -42,28 +43,33 @@ func NewCapture() *Capture {
 }
 
 // Enabled reports whether the capture records a log event at level.
+// DHF-REQ: keel/requirement-56
 func (c *Capture) Enabled(ctx context.Context, level slog.Level) bool {
 	return c.handler.Enabled(ctx, level)
 }
 
 // Handle records one log event.
+// DHF-REQ: keel/requirement-56
 func (c *Capture) Handle(ctx context.Context, record slog.Record) error {
 	return c.handler.Handle(ctx, record)
 }
 
 // WithAttrs returns a capture handler that attaches attrs to future records.
+// DHF-REQ: keel/requirement-56
 func (c *Capture) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &Capture{state: c.state, handler: c.handler.WithAttrs(attrs)}
 }
 
 // WithGroup returns a capture handler that nests future attrs under name.
+// DHF-REQ: keel/requirement-56
 func (c *Capture) WithGroup(name string) slog.Handler {
 	return &Capture{state: c.state, handler: c.handler.WithGroup(name)}
 }
 
-// LastJSON returns the most recent captured record as a decoded map. It returns
+// LastRecord returns the most recent captured record as a decoded map. It returns
 // nil when no record has been captured.
-func (c *Capture) LastJSON() map[string]any {
+// DHF-REQ: keel/requirement-56
+func (c *Capture) LastRecord() map[string]any {
 	lines := c.lines()
 	if len(lines) == 0 {
 		return nil
@@ -71,8 +77,9 @@ func (c *Capture) LastJSON() map[string]any {
 	return decodeLine(lines[len(lines)-1])
 }
 
-// AllJSON returns every captured record in emission order.
-func (c *Capture) AllJSON() []map[string]any {
+// Records returns every captured record in emission order.
+// DHF-REQ: keel/requirement-56
+func (c *Capture) Records() []map[string]any {
 	lines := c.lines()
 	records := make([]map[string]any, 0, len(lines))
 	for _, line := range lines {
@@ -82,6 +89,7 @@ func (c *Capture) AllJSON() []map[string]any {
 }
 
 // Reset clears all captured records.
+// DHF-REQ: keel/requirement-56
 func (c *Capture) Reset() {
 	c.state.mu.Lock()
 	defer c.state.mu.Unlock()

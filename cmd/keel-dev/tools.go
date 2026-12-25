@@ -72,7 +72,7 @@ func (t toolPin) wantDesc() string {
 func probeVersion(ctx context.Context, logger *slog.Logger, t toolPin, path string) (string, error) {
 	stdout := procexec.NewCapture(1024 * 1024)
 	stderr := procexec.NewCapture(1024 * 1024)
-	proc, err := procexec.ProcessStart(ctx, procexec.Request{
+	proc, err := procexec.Start(ctx, procexec.Request{
 		Stdout:  stdout,
 		Stderr:  stderr,
 		Program: path,

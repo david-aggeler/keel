@@ -93,12 +93,12 @@ func dispatchConfigVerb(t *testing.T, root, verb string) ([]map[string]any, stri
 	ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{
 		Root:     root,
 		Protocol: &protocol,
-		Log:      logger.Slog(),
+		Logger:   logger.Slog(),
 	})
-	if err := testbridge.CommandSpec(newFakeBridge(root)).Dispatch(ctx, []string{"test-bridge", verb}); err != nil {
+	if err := testbridge.NewCommandSpec(newFakeBridge(root)).Dispatch(ctx, []string{"test-bridge", verb}); err != nil {
 		t.Fatalf("%s dispatch: %v", verb, err)
 	}
-	return capture.AllJSON(), protocol.String()
+	return capture.Records(), protocol.String()
 }
 
 // assertOneConfigOutcome requires exactly one record at Info or above that

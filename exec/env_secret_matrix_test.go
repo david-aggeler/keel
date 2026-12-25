@@ -47,7 +47,7 @@ func TestEnvironmentSecretSources(t *testing.T) {
 	for _, source := range []string{"DB_PW", "API_TOKEN", "git", "stdin", "registered", "url", "invalid"} {
 		for _, slogSurface := range []bool{false, true} {
 			capture := logtest.NewCapture()
-			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, Writer: io.Discard, ConsoleVerbosity: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+			l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -87,7 +87,7 @@ func TestEnvironmentSecretSources(t *testing.T) {
 			if slogSurface {
 				req.Logger = l.Slog()
 			}
-			p, err := procexec.ProcessStart(context.Background(), req)
+			p, err := procexec.Start(context.Background(), req)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,7 +97,7 @@ func TestEnvironmentSecretSources(t *testing.T) {
 			}
 			marker := "[REDACTED:" + label + "]"
 			seen := map[string]bool{}
-			for _, record := range capture.AllJSON() {
+			for _, record := range capture.Records() {
 				b, _ := json.Marshal(record)
 				text := string(b)
 				for _, form := range forms {

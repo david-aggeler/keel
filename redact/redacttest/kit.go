@@ -126,9 +126,9 @@ func read(path string) ([]byte, error) {
 	return io.ReadAll(r)
 }
 
-// Emit writes hostile forms of every value.
+// WriteVariants writes hostile forms of every value.
 // DHF-REQ: keel/requirement-216
-func Emit(w io.Writer, values []string) error {
+func WriteVariants(w io.Writer, values []string) error {
 	write := func(s string) error {
 		n, err := io.WriteString(w, s)
 		if err == nil && n != len(s) {
