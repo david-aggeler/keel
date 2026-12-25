@@ -58,7 +58,7 @@ func run(argv []string) int {
 	defer closeSinks()
 
 	// DHF-REQ: keel/requirement-11 — human-mode banner + build identity through
-	// keel/log's own presentation surface (Header, LogBuildIdentity).
+	// keel/log's own presentation surface (Header, BuildIdentity).
 	if !cfg.NoHeader {
 		logger.Header("keel-dev "+words[0], versionString())
 		logger.BuildIdentity(versionString(), "")

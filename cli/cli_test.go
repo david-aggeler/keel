@@ -259,7 +259,7 @@ func TestRenderAllHelpEmitsRootAndEveryCommandOnceInTreeOrder(t *testing.T) {
 	// line of its own (keel/ac-723), so the headings are matched line-anchored.
 	got := first.String()
 	for _, want := range []string{
-		"ErrorUsage:\n  tool [--mode human|ai|json]",
+		"Usage:\n  tool [--mode human|ai|json]",
 		"\ntool parent\n",
 		"\ntool parent beta\n",
 		"\ntool parent alpha\n",
@@ -269,7 +269,7 @@ func TestRenderAllHelpEmitsRootAndEveryCommandOnceInTreeOrder(t *testing.T) {
 			t.Fatalf("RenderAllHelp count(%q) = %d, want 1\n%s", want, strings.Count(got, want), got)
 		}
 	}
-	assertBefore(t, got, "ErrorUsage:\n  tool [--mode human|ai|json]", "\ntool parent\n")
+	assertBefore(t, got, "Usage:\n  tool [--mode human|ai|json]", "\ntool parent\n")
 	assertBefore(t, got, "\ntool parent\n", "\ntool parent beta\n")
 	assertBefore(t, got, "\ntool parent beta\n", "\ntool parent alpha\n")
 	assertBefore(t, got, "\ntool parent alpha\n", "\ntool status\n")

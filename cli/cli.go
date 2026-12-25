@@ -1808,7 +1808,7 @@ type helpSection struct {
 // renderHelpHeader writes the header every help page shares: the
 // "<program> v<version>" identity line from Config.Version, then what was asked
 // for — a title line with its indented summary on a command topic, or the root
-// summary paragraph at root — then the ErrorUsage: block. Both renderers call it, so
+// summary paragraph at root — then the Usage: block. Both renderers call it, so
 // the identity line and the header ordering have one source and root help reads
 // the same way as every topic below it. The identity line is omitted whenever
 // Config.Version is empty. Inside the composite dump (section.composite) the
@@ -1854,7 +1854,7 @@ func (c *CommandSpec) renderHelpHeader(w io.Writer, section helpSection, title, 
 	if wrote {
 		fmt.Fprintln(w)
 	}
-	fmt.Fprintln(w, "ErrorUsage:")
+	fmt.Fprintln(w, "Usage:")
 	for _, line := range usage {
 		if line != "" {
 			fmt.Fprintf(w, "  %s\n", line)

@@ -6,7 +6,7 @@ import (
 )
 
 // DHF-TEST: openbrain/requirement-108
-func TestLogBuildIdentityEmitsVersionAndGitCommit(t *testing.T) {
+func TestBuildIdentityEmitsVersionAndGitCommit(t *testing.T) {
 	logger, capture := newForTesting("build-test")
 
 	logBuildIdentity(logger, "1.2.3", "abc1234")

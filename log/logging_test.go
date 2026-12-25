@@ -1787,7 +1787,7 @@ func TestConsoleOutput_LevelThresholdAndColorGating(t *testing.T) {
 	})
 	noColorLogger.Error("forced error")
 	if got := noColor.String(); !strings.Contains(got, "\x1b[") {
-		t.Fatalf("ForceColor is the explicit policy and must beat NO_COLOR: %q", got)
+		t.Fatalf("ColorAlways is the explicit policy and must beat NO_COLOR: %q", got)
 	}
 
 	var autoNoColor bytes.Buffer

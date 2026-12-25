@@ -114,9 +114,9 @@ func TestLeafUsageLineOpensWithTheRootProgram(t *testing.T) {
 	}
 	got := help.String()
 
-	_, after, found := strings.Cut(got, "ErrorUsage:\n")
+	_, after, found := strings.Cut(got, "Usage:\n")
 	if !found {
-		t.Fatalf("leaf help page has no ErrorUsage: block\n%s", got)
+		t.Fatalf("leaf help page has no Usage: block\n%s", got)
 	}
 	usage := strings.TrimSpace(strings.SplitN(after, "\n", 2)[0])
 	if !strings.HasPrefix(usage, "tool ") {

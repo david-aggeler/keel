@@ -99,7 +99,7 @@ func TestStartWritesUsageErrorHelpToStderrWithUsageExitCode(t *testing.T) {
 		{argv: []string{"--nope", "run"}, want: `tool: unknown flag "--nope"`},
 		{argv: []string{"--color", "red"}, want: `tool: unknown --color "red"`},
 		{argv: []string{"-q", "-v"}, want: "tool: --quiet and --verbose are mutually exclusive"},
-		{argv: nil, want: "ErrorUsage:"},
+		{argv: nil, want: "Usage:"},
 	} {
 		t.Run(strings.Join(tc.argv, " "), func(t *testing.T) {
 			var human string
@@ -111,7 +111,7 @@ func TestStartWritesUsageErrorHelpToStderrWithUsageExitCode(t *testing.T) {
 				if len(invoked) > 0 {
 					t.Fatalf("--mode %s %q invoked handler %q", mode, tc.argv, invoked)
 				}
-				if !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "ErrorUsage:") {
+				if !strings.Contains(stderr, tc.want) || !strings.Contains(stderr, "Usage:") {
 					t.Fatalf("--mode %s %q stderr lacks %q or help text:\n%s", mode, tc.argv, tc.want, stderr)
 				}
 				if mode == "human" {

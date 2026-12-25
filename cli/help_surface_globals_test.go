@@ -66,13 +66,13 @@ func TestGlobalFlagSpecsNameEverySpellingParseGlobalConfigAccepts(t *testing.T) 
 	}
 }
 
-// usageBlock returns the rendered lines of the first "ErrorUsage:" block, with the
+// usageBlock returns the rendered lines of the first "Usage:" block, with the
 // two-space block indent removed.
 func usageBlock(help string) []string {
 	var lines []string
 	in := false
 	for _, line := range strings.Split(help, "\n") {
-		if line == "ErrorUsage:" {
+		if line == "Usage:" {
 			in = true
 			continue
 		}
@@ -93,7 +93,7 @@ func rootSynopsis(t *testing.T, help string) string {
 	t.Helper()
 	block := usageBlock(help)
 	if len(block) == 0 {
-		t.Fatalf("root help has no ErrorUsage: block:\n%s", help)
+		t.Fatalf("root help has no Usage: block:\n%s", help)
 	}
 	parts := []string{block[0]}
 	for _, line := range block[1:] {
@@ -201,7 +201,7 @@ func TestRootHelpSynopsisWrapsToHelpWidthWithoutSplittingFlagSegments(t *testing
 	var synopsis []string
 	in := false
 	for _, line := range strings.Split(help.String(), "\n") {
-		if line == "ErrorUsage:" {
+		if line == "Usage:" {
 			in = true
 			continue
 		}
