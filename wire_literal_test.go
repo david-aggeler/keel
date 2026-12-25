@@ -39,6 +39,37 @@ func TestNoWireFieldAssignedFromStringLiteral(t *testing.T) {
 	}
 }
 
+// TestWireVocabularyListMatchesVocabularyFile pins the vscode entry of
+// wireVocabularyTypes to the named string types declared in
+// vscode/vocabulary.go, so a vocabulary added there is linted too.
+//
+// DHF-TEST: keel/requirement-33, keel/ac-1079
+func TestWireVocabularyListMatchesVocabularyFile(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("vscode", "vocabulary.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var declared []string
+	for _, decl := range f.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || gen.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			ts := spec.(*ast.TypeSpec)
+			if id, ok := ts.Type.(*ast.Ident); ok && id.Name == "string" {
+				declared = append(declared, ts.Name.Name)
+			}
+		}
+	}
+	listed := append([]string{}, wireVocabularyTypes["github.com/david-aggeler/keel/vscode"]...)
+	sort.Strings(declared)
+	sort.Strings(listed)
+	if strings.Join(declared, " ") != strings.Join(listed, " ") {
+		t.Fatalf("vscode/vocabulary.go declares %v, wireVocabularyTypes lists %v", declared, listed)
+	}
+}
+
 // TestWireLiteralCheckerReportsPlantedForms is the positive control of
 // TestNoWireFieldAssignedFromStringLiteral: every line of the planted fixture
 // that ends in a want marker is reported, and no other line is.
