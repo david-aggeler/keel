@@ -56,7 +56,7 @@ func TestBuildLocalRecipe(t *testing.T) {
 	}
 	run("git", "init", "-q")
 	run("git", "add", ".")
-	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "fixture")
 	home := filepath.Join(dir, "home")
 	target := filepath.Join(home, ".local", "bin", "keel-dev")
 	recipe := func() ([]byte, error) {
