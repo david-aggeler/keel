@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -286,4 +287,64 @@ func (w factsReadyWriter) Write(p []byte) (int, error) {
 	default:
 	}
 	return len(p), nil
+}
+
+// argsLogger records the args of every process end call it receives.
+type argsLogger struct {
+	mu   sync.Mutex
+	ends [][]any
+}
+
+func (l *argsLogger) record(msg string, args []any) {
+	if msg != "process end" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.ends = append(l.ends, args)
+}
+
+func (l *argsLogger) Debug(msg string, args ...any) { l.record(msg, args) }
+func (l *argsLogger) Error(msg string, args ...any) { l.record(msg, args) }
+func (l *argsLogger) Info(msg string, args ...any)  { l.record(msg, args) }
+func (l *argsLogger) InfoContext(_ context.Context, msg string, args ...any) {
+	l.record(msg, args)
+}
+
+// TestEndRecordKillReasonIsPlainString proves the process end record carries
+// kill_reason as a plain string value, not as the exec.KillReason type, so a
+// handler that inspects attribute kinds sees slog.KindString.
+//
+// DHF-TEST: keel/requirement-218, keel/ac-1017
+func TestEndRecordKillReasonIsPlainString(t *testing.T) {
+	logger := &argsLogger{}
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "sh", Args: []string{"-c", "printf x; sleep 5"}, Stdout: factsFailWriter{}, Logger: logger, Configure: procexec.KillProcessGroupOnCancel(time.Millisecond)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, _ := p.Wait()
+	if r.KillReason != procexec.KillReasonWriterError {
+		t.Fatalf("KillReason = %q, want %q", r.KillReason, procexec.KillReasonWriterError)
+	}
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	if len(logger.ends) != 1 {
+		t.Fatalf("process end calls = %d, want 1", len(logger.ends))
+	}
+	rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "process end", 0)
+	rec.Add(logger.ends[0]...)
+	found := false
+	rec.Attrs(func(a slog.Attr) bool {
+		if a.Key != "kill_reason" {
+			return true
+		}
+		found = true
+		if a.Value.Kind() != slog.KindString || a.Value.String() != "writer_error" {
+			t.Errorf("kill_reason = %v (kind %v), want string writer_error", a.Value.Any(), a.Value.Kind())
+		}
+		return false
+	})
+	if !found {
+		t.Fatalf("process end args %v carry no kill_reason", logger.ends[0])
+	}
 }
