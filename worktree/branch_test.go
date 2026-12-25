@@ -82,11 +82,11 @@ func TestDeleteBranchAcceptsMergedWork(t *testing.T) {
 	}
 }
 
-// TestResetFreshReturnsTheCheckoutToBase covers the fresh-pickup path and its
+// TestResetToBaseReturnsTheCheckoutToBase covers the fresh-pickup path and its
 // refusal to discard commits the branch already carries.
 //
 // DHF-TEST: keel/requirement-113 (keel/ac-400)
-func TestResetFreshReturnsTheCheckoutToBase(t *testing.T) {
+func TestResetToBaseReturnsTheCheckoutToBase(t *testing.T) {
 	root := newRepo(t)
 	m := newManager(t, worktree.Config{RepoRoot: root, Base: "main"})
 	ctx := context.Background()

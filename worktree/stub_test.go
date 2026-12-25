@@ -161,11 +161,11 @@ func TestCompareFailsClosed(t *testing.T) {
 	})
 }
 
-// TestResetFreshSurfacesGitFailures keeps a half-run reset from reading as a
+// TestResetToBaseSurfacesGitFailures keeps a half-run reset from reading as a
 // clean one.
 //
 // DHF-TEST: keel/requirement-113 (keel/ac-400)
-func TestResetFreshSurfacesGitFailures(t *testing.T) {
+func TestResetToBaseSurfacesGitFailures(t *testing.T) {
 	root := newRepo(t)
 	path := filepath.Join(root, "worktrees", "unit-1")
 	writeFile(t, filepath.Join(path, "keep.txt"), "keep\n")
