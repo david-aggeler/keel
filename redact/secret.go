@@ -115,6 +115,7 @@ func decodeSecretJSON(data []byte) (string, error) {
 
 // HeaderSetter is a trusted destination for an Authorization header. The Set
 // method receives the raw value; the caller controls the destination.
+// DHF-REQ: keel/requirement-211
 type HeaderSetter interface{ Set(key, value string) }
 
 func nilHeader(h HeaderSetter) bool {
@@ -185,6 +186,7 @@ func validToken68(value string) bool {
 
 // ParseBearer accepts a case-insensitive Bearer scheme, one or more ASCII
 // spaces and exactly one token68. Invalid input returns an unset secret.
+// DHF-REQ: keel/requirement-195
 func ParseBearer(header string) (Secret, bool) {
 	scheme, value, found := strings.Cut(header, " ")
 	if !found || !strings.EqualFold(scheme, "Bearer") {

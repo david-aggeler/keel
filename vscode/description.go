@@ -20,6 +20,7 @@ const DescriptionSeparator = "; "
 // DHF-REQ: keel/requirement-139
 type DisplayClass string
 
+// DHF-REQ: keel/requirement-139
 const (
 	DisplayClassDescription  DisplayClass = "description"
 	DisplayClassLastRun      DisplayClass = "lastRun"

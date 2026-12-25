@@ -13,6 +13,7 @@ var versionFile string
 // repository's first commit — stamped at build time with
 // -ldflags "-X github.com/david-aggeler/keel.BuildNumber=<n>".
 // Package keel never executes git; an unstamped build leaves it empty.
+// DHF-REQ: keel/requirement-110
 var BuildNumber string
 
 // DHF-REQ: keel/requirement-110

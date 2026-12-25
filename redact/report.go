@@ -84,6 +84,7 @@ func (e *Engine) Check(b []byte) error {
 }
 
 // SecretFoundError reports secret locations safely, retaining no input text.
+// DHF-REQ: keel/requirement-215
 type SecretFoundError struct{ held func() []Finding }
 
 // Findings returns an independent copy of secret locations.

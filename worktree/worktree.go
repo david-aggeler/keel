@@ -9,6 +9,7 @@ import (
 )
 
 // UpOutcome names which of bring-up's idempotent paths [Manager.Up] took.
+// DHF-REQ: keel/requirement-113
 type UpOutcome string
 
 const (
@@ -32,6 +33,7 @@ var baseFallbacks = []string{"main", "master", "trunk"}
 // Config configures a [Manager]. The zero value is usable: an empty RepoRoot
 // resolves the repository from the current directory and every other field
 // takes its documented default.
+// DHF-REQ: keel/requirement-113
 type Config struct {
 	// RepoRoot is the repository the worktrees are anchored to. Empty resolves
 	// `git rev-parse --show-toplevel` from the current working directory.
@@ -88,8 +90,10 @@ const (
 )
 
 // ReplicateOutcome reports how one declared item was handled.
+// DHF-REQ: keel/requirement-160
 type ReplicateOutcome string
 
+// DHF-REQ: keel/requirement-160
 const (
 	// ReplicateOutcomeCopied means the declared item was copied into the worktree.
 	ReplicateOutcomeCopied ReplicateOutcome = "copied"
@@ -122,6 +126,7 @@ type ReplicateItem struct {
 }
 
 // ReplicateResult reports the outcome for one declared replication item.
+// DHF-REQ: keel/requirement-160
 type ReplicateResult struct {
 	// Pattern is the declaration that produced this result.
 	Pattern string
@@ -155,6 +160,7 @@ type UpOptions struct {
 // [New]. It holds no state across calls and starts no goroutines, so a single
 // Manager may drive many concurrent worktrees; two calls for the SAME work item
 // must not overlap, because each is a check-then-act sequence git does not lock.
+// DHF-REQ: keel/requirement-113
 type Manager struct {
 	repoRoot     string
 	worktreesDir string
@@ -167,6 +173,7 @@ type Manager struct {
 }
 
 // Worktree is the rooting metadata bring-up returns.
+// DHF-REQ: keel/requirement-113, keel/requirement-157
 type Worktree struct {
 	// Name is the work-item name as supplied to [Manager.Up].
 	Name string

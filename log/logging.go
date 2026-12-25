@@ -27,6 +27,7 @@ import (
 // Console selects the process console rendering for [New].
 type Console string
 
+// DHF-REQ: keel/requirement-16
 const (
 	// ConsoleAI emits sparse JSON events used by agent-oriented runs.
 	ConsoleAI Console = "ai"
@@ -1797,6 +1798,7 @@ func safeLogService(service string) string {
 // Header and Section banners and their plain-text help editions
 // ([WriteHeaderBanner], [WriteSectionBanner]). It is the one width source, so
 // the log and help surfaces cannot drift apart.
+// DHF-REQ: keel/requirement-24
 const BannerWidth = 70
 
 // headerRule and sectionRule are the banner rule lines shared by the console

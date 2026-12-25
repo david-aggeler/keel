@@ -18,6 +18,7 @@ const CurrentConfigVersion = 5
 // DHF-REQ: keel/requirement-59
 const launcherOnlyArgsSinceVersion = 3
 
+// DHF-REQ: keel/requirement-40
 type TestBridgeConfig struct {
 	Version     int               `json:"version"`
 	Command     string            `json:"command"`

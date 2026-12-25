@@ -15,12 +15,14 @@ import (
 )
 
 // Variant is one distinct encoding of a test value.
+// DHF-REQ: keel/requirement-216
 type Variant struct {
 	Encoding string
 	Bytes    []byte
 }
 
 // Hit locates a value in a file, counting decompressed bytes for gzip files.
+// DHF-REQ: keel/requirement-216
 type Hit struct {
 	Path       string
 	Offset     int64

@@ -201,6 +201,7 @@ type BlockedPrereq struct {
 
 // LaneReadiness is the outcome of preparing a lane's desired state. A non-empty
 // Blocked slice means the run must not proceed.
+// DHF-REQ: keel/requirement-37
 type LaneReadiness struct {
 	Blocked []BlockedPrereq
 }

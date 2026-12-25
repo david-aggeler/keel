@@ -65,6 +65,7 @@ type Request struct {
 
 // Usage mirrors the usage block of the claude -p result event. See
 // [Usage.TotalInput] for the combined prompt volume across the token classes.
+// DHF-REQ: keel/requirement-135
 type Usage struct {
 	// InputTokens is the count of fresh (uncached) prompt input tokens.
 	InputTokens int `json:"input_tokens"`

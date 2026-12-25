@@ -10,8 +10,10 @@ import (
 )
 
 // DownOutcome names which of tear-down's determinate ends was reached.
+// DHF-REQ: keel/requirement-113
 type DownOutcome string
 
+// DHF-REQ: keel/requirement-113
 const (
 	// DownRemoved: the checkout was inspected, found reclaimable, and removed.
 	DownRemoved DownOutcome = "removed"
@@ -31,6 +33,7 @@ const (
 // DHF-REQ: keel/requirement-114 (keel/ac-439)
 type DownPolicy string
 
+// DHF-REQ: keel/requirement-113
 const (
 	// DownPolicyDefault is the package default: any uncommitted change,
 	// untracked file, or commit absent from both every remote and the local
@@ -58,6 +61,7 @@ type DownOptions struct {
 }
 
 // DownResult reports what tear-down did.
+// DHF-REQ: keel/requirement-113
 type DownResult struct {
 	// Name is the work-item name as supplied.
 	Name string

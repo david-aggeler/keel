@@ -10,6 +10,7 @@ import (
 // and is registered, what it is on, how it stands against the base ref, and
 // every item that would block a tear-down. Producing it runs no mutating git
 // command, so a role forbidden from remediation can call it freely.
+// DHF-REQ: keel/requirement-113
 type State struct {
 	// Name is the work-item name as supplied.
 	Name string
@@ -44,8 +45,10 @@ type State struct {
 }
 
 // ReasonKind classifies one finding of the branch comparison.
+// DHF-REQ: keel/requirement-113
 type ReasonKind string
 
+// DHF-REQ: keel/requirement-113
 const (
 	// ReasonOnBaseBranch: the checkout is on the base ref itself, or on no
 	// branch at all, so there is nothing to compare.
@@ -66,6 +69,7 @@ const (
 )
 
 // Reason is one finding of the branch comparison.
+// DHF-REQ: keel/requirement-113
 type Reason struct {
 	// Kind classifies the finding.
 	Kind ReasonKind
@@ -82,6 +86,7 @@ type Reason struct {
 // Reasons accumulate rather than short-circuit, so fixing one condition does not
 // require another round trip to discover the next, and they fail closed: a check
 // that could not be evaluated yields [ReasonInspectionFailed], never silence.
+// DHF-REQ: keel/requirement-113
 type Comparison struct {
 	// Name is the work-item name as supplied.
 	Name string

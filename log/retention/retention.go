@@ -15,6 +15,7 @@ import (
 )
 
 // Codec creates compressed files with a stable name suffix.
+// DHF-REQ: keel/requirement-198
 type Codec interface {
 	Suffix() string
 	NewWriter(io.Writer) (io.WriteCloser, error)
@@ -32,6 +33,7 @@ type FileSet struct {
 }
 
 // Policy controls one retention pass. Zero values disable their bound.
+// DHF-REQ: keel/requirement-197
 type Policy struct {
 	// MaxAge deletes files older than this duration. Zero disables the bound.
 	MaxAge time.Duration
@@ -52,6 +54,7 @@ type Policy struct {
 }
 
 // Totals describes matched files after a pass.
+// DHF-REQ: keel/requirement-197
 type Totals struct {
 	// PlainCount is the number of matched plain files after the pass.
 	PlainCount int
@@ -68,6 +71,7 @@ type Totals struct {
 }
 
 // SetReport describes one file set's pass and resulting state.
+// DHF-REQ: keel/requirement-197, keel/requirement-201
 type SetReport struct {
 	// Name identifies the source file set.
 	Name string
@@ -100,6 +104,7 @@ type SetReport struct {
 
 // Report describes a complete retention pass. Plan predicts actions and counts;
 // Apply reports completed actions and counts.
+// DHF-REQ: keel/requirement-197, keel/requirement-201
 type Report struct {
 	// Sets contains one report for each input FileSet, in input order.
 	Sets []SetReport

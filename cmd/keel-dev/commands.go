@@ -139,6 +139,7 @@ func gateCommandSpec() *cli.CommandSpec {
 			Name:        name,
 			UsageSuffix: "gate " + name,
 			Short:       "Run the " + name + " gate stage on its own.",
+			Long:        gateStageLong[name],
 			Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}},
 			Handler:     handleGateStage(name),
 		})

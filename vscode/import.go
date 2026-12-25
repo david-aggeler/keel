@@ -9,9 +9,11 @@ import (
 	"io"
 )
 
+// DHF-REQ: keel/requirement-36
 const ImportMaxLineBytes = 4 * 1024 * 1024
 
 // ImportReport summarizes an imported external run stream.
+// DHF-REQ: keel/requirement-36
 type ImportReport struct {
 	ExitCode       int
 	Events         int

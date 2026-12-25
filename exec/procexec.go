@@ -149,6 +149,7 @@ const defaultChildOutputLevel = slog.LevelDebug
 
 // Result reports the observed outcome of a launched process, filled in by
 // [Process.Wait] once the child has exited.
+// DHF-REQ: keel/requirement-218
 type Result struct {
 	// ExitCode is the child's exit status (-1 if it never produced one).
 	ExitCode int
@@ -1169,6 +1170,7 @@ func (e *maskedStartError) Unwrap() error { return e.cause }
 // DHF-REQ: keel/requirement-33
 type KillReason string
 
+// DHF-REQ: keel/requirement-203, keel/requirement-218
 const (
 	// KillReasonWriterError means the caller's output writer failed.
 	KillReasonWriterError KillReason = "writer_error"

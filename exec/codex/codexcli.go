@@ -19,6 +19,7 @@ import (
 )
 
 // Event is one decoded JSONL line from the codex event stream.
+// DHF-REQ: keel/requirement-7
 type Event struct {
 	// Type is the "type" field of the JSONL event line ("" if absent).
 	Type string
@@ -582,6 +583,7 @@ func decodeThreadID(line []byte) string {
 // empty bin resolves "codex" on PATH. Output is trimmed; a spawn failure or
 // non-zero exit returns the error. A caller logs this at startup so the codex
 // build driving a run is recorded — no feedback loop without logs.
+// DHF-REQ: keel/requirement-7
 func Version(ctx context.Context, bin string) (string, error) {
 	if bin == "" {
 		bin = "codex"

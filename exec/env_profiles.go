@@ -7,8 +7,10 @@ import (
 )
 
 // EnvProfile names a documented group of safe inherited variables.
+// DHF-REQ: keel/requirement-211
 type EnvProfile string
 
+// DHF-REQ: keel/requirement-211
 const (
 	// EnvProfileBase inherits common process settings.
 	EnvProfileBase EnvProfile = "base"

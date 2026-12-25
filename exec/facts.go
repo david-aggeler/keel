@@ -9,6 +9,7 @@ func (r Result) Facts() map[string]any {
 }
 
 // ResultOf finds the child run attached to err.
+// DHF-REQ: keel/requirement-218
 func ResultOf(err error) (Result, bool) {
 	var carried *resultError
 	if errors.As(err, &carried) {

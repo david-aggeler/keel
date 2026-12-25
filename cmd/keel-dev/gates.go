@@ -170,8 +170,8 @@ func ciStepsFrom(in gateInputs) []step {
 	} else if len(cspellFiles) == 0 {
 		cspellStep = step{name: "cspell", fn: func(context.Context, *slog.Logger, string) error { return nil }}
 	}
-	lintStep := step{name: "lint", fn: func(_ context.Context, _ *slog.Logger, dir string) error {
-		return runLint(dir, lintFiles)
+	lintStep := step{name: "lint", fn: func(ctx context.Context, logger *slog.Logger, dir string) error {
+		return runLintStage(ctx, logger, dir, lintFiles)
 	}}
 	if lintListErr != nil {
 		lintStep = step{name: "lint", fn: func(context.Context, *slog.Logger, string) error { return lintListErr }}
