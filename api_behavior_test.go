@@ -298,12 +298,23 @@ func TestEmptyServiceNamesLogFilesAfterKeel(t *testing.T) {
 		names = append(names, e.Name())
 	}
 	sort.Strings(names)
-	for _, day := range []string{before, after} {
-		if reflect.DeepEqual(names, []string{"keel-" + day + ".jsonl", "keel-" + day + ".log"}) {
-			return
+	// Each sink stamps its own date, so across midnight the pair may split
+	// between the two days; accept each file against either date.
+	accepted := func(name, ext string) bool {
+		return name == "keel-"+before+ext || name == "keel-"+after+ext
+	}
+	var jsonl, text int
+	for _, name := range names {
+		switch {
+		case accepted(name, ".jsonl"):
+			jsonl++
+		case accepted(name, ".log"):
+			text++
 		}
 	}
-	t.Fatalf("log files for empty Service = %v, want keel-%s.jsonl and keel-%s.log", names, before, before)
+	if len(names) != 2 || jsonl != 1 || text != 1 {
+		t.Fatalf("log files for empty Service = %v, want keel-<date>.jsonl and keel-<date>.log with date %s or %s", names, before, after)
+	}
 }
 
 func policyName(p term.ColorPolicy) string {
