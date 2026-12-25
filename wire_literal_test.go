@@ -8,9 +8,11 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io/fs"
+	"os"
+	osexec "os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -24,7 +26,7 @@ var wireVocabularyTypes = map[string][]string{
 
 // DHF-TEST: keel/requirement-33, keel/ac-1079
 func TestNoWireFieldAssignedFromStringLiteral(t *testing.T) {
-	dirs := nonTestPackageDirs(t)
+	dirs := trackedNonTestPackageDirs(t)
 	fset := token.NewFileSet()
 	imp := importer.ForCompiler(fset, "source", nil)
 	var findings []string
@@ -37,27 +39,71 @@ func TestNoWireFieldAssignedFromStringLiteral(t *testing.T) {
 	}
 }
 
-func nonTestPackageDirs(t *testing.T) []string {
-	t.Helper()
-	seen := map[string]bool{}
-	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
+// TestWireLiteralCheckerReportsPlantedForms is the positive control of
+// TestNoWireFieldAssignedFromStringLiteral: every line of the planted fixture
+// that ends in a want marker is reported, and no other line is.
+//
+// DHF-TEST: keel/requirement-33, keel/ac-1079
+func TestWireLiteralCheckerReportsPlantedForms(t *testing.T) {
+	dir := filepath.Join("testdata", "wirelit")
+	fset := token.NewFileSet()
+	imp := importer.ForCompiler(fset, "source", nil)
+	got := map[int]bool{}
+	for _, f := range wireLiteralFindings(t, fset, imp, dir) {
+		pos := strings.Split(f, ":")
+		if len(pos) != 3 || pos[0] != filepath.Join(dir, "planted.go") {
+			t.Fatalf("finding %q is outside the planted fixture", f)
+		}
+		line, err := strconv.Atoi(pos[1])
 		if err != nil {
-			return err
+			t.Fatal(err)
 		}
-		if d.IsDir() {
-			name := d.Name()
-			if path != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vsix" || name == "node_modules" || name == "scratchpad") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
-			seen[filepath.Dir(path)] = true
-		}
-		return nil
-	})
+		got[line] = true
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "planted.go"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	want := map[int]bool{}
+	for i, line := range strings.Split(string(data), "\n") {
+		if strings.HasSuffix(line, "// want") {
+			want[i+1] = true
+		}
+	}
+	if len(want) != 7 {
+		t.Fatalf("fixture plants %d forms, want 7", len(want))
+	}
+	for line := range want {
+		if !got[line] {
+			t.Errorf("planted.go:%d not reported", line)
+		}
+	}
+	for line := range got {
+		if !want[line] {
+			t.Errorf("planted.go:%d reported but not planted", line)
+		}
+	}
+}
+
+// trackedNonTestPackageDirs returns the directories holding a git-tracked
+// non-test .go file. The set comes from git ls-files, so gitignored
+// worktrees/ and scratchpad/ content is never evaluated (keel/requirement-85,
+// keel/ac-501). testdata and directories the go tool ignores are skipped.
+func trackedNonTestPackageDirs(t *testing.T) []string {
+	t.Helper()
+	out, err := osexec.Command("git", "ls-files", "-z", "--", "*.go").Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	seen := map[string]bool{}
+	for _, path := range strings.Split(string(out), "\x00") {
+		if path == "" || strings.HasSuffix(path, "_test.go") || ignoredByGoTool(path) {
+			continue
+		}
+		seen[filepath.Dir(filepath.FromSlash(path))] = true
+	}
+	if len(seen) == 0 {
+		t.Fatal("git ls-files listed no non-test .go file")
 	}
 	var dirs []string
 	for dir := range seen {
@@ -65,6 +111,16 @@ func nonTestPackageDirs(t *testing.T) []string {
 	}
 	sort.Strings(dirs)
 	return dirs
+}
+
+func ignoredByGoTool(path string) bool {
+	segments := strings.Split(path, "/")
+	for _, seg := range segments[:len(segments)-1] {
+		if seg == "testdata" || strings.HasPrefix(seg, ".") || strings.HasPrefix(seg, "_") {
+			return true
+		}
+	}
+	return false
 }
 
 func wireLiteralFindings(t *testing.T, fset *token.FileSet, imp types.Importer, dir string) []string {
@@ -106,7 +162,13 @@ func wireLiteralFindings(t *testing.T, fset *token.FileSet, imp types.Importer, 
 			ast.Inspect(f, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.CompositeLit:
-					st, ok := info.Types[n].Type.Underlying().(*types.Struct)
+					typ := info.Types[n].Type
+					if p, ok := typ.(*types.Pointer); ok {
+						// An elided element literal of []*T or map[K]*T
+						// records its type as *T.
+						typ = p.Elem()
+					}
+					st, ok := typ.Underlying().(*types.Struct)
 					if !ok {
 						return true
 					}
