@@ -11,9 +11,6 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 )
 
-// Logger receives the START/END lifecycle records keel/exec emits for every git
-// invocation this package makes. It is satisfied by *slog.Logger.
-
 // gitWaitDelay bounds how long a canceled git call waits for its output pipes
 // to close after the process group is killed.
 const gitWaitDelay = 5 * time.Second

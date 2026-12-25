@@ -400,10 +400,10 @@ func NewUsageError(format string, args ...any) *UsageError {
 	return &UsageError{Err: fmt.Errorf(format, args...)}
 }
 
-// Error returns the usage diagnostic text, or an empty string for a zero-value
-// UsageError.
+// Error returns the usage diagnostic text, or an empty string for a nil or
+// zero-value UsageError.
 func (e *UsageError) Error() string {
-	if e.Err == nil {
+	if e == nil || e.Err == nil {
 		return ""
 	}
 	return e.Err.Error()

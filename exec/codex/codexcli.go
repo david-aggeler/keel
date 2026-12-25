@@ -580,8 +580,8 @@ func decodeThreadID(line []byte) string {
 
 // Version returns codex's reported version by running `<bin> --version`. An
 // empty bin resolves "codex" on PATH. Output is trimmed; a spawn failure or
-// non-zero exit returns the error. keel-client logs this at startup so the
-// codex build driving a tail is recorded — no feedback loop without logs.
+// non-zero exit returns the error. A caller logs this at startup so the codex
+// build driving a run is recorded — no feedback loop without logs.
 func Version(ctx context.Context, bin string) (string, error) {
 	if bin == "" {
 		bin = "codex"

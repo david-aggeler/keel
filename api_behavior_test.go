@@ -34,15 +34,13 @@ func TestPublicDefaultsAreIndependent(t *testing.T) {
 			}
 			first := f.Call(nil)[0]
 			before := f.Call(nil)[0].Interface()
+			// A non-slice result is returned by value, so a caller cannot
+			// mutate the default through it; only a shared slice can leak.
 			if first.Kind() == reflect.Slice {
 				if first.Len() == 0 {
 					t.Fatal("default list is empty")
 				}
 				first.Index(0).Set(reflect.Zero(first.Type().Elem()))
-			} else {
-				copy := reflect.New(first.Type()).Elem()
-				copy.Set(first)
-				copy.FieldByName("Rows").SetInt(999)
 			}
 			if got := f.Call(nil)[0].Interface(); !reflect.DeepEqual(got, before) {
 				t.Fatalf("default changed: %v -> %v", before, got)

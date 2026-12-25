@@ -14,22 +14,30 @@ func TestWaitProcessNotStarted(t *testing.T) {
 		process *procexec.Process
 	}{{"nil", nil}, {"zero", &procexec.Process{}}} {
 		t.Run(tc.name, func(t *testing.T) {
-			done := make(chan struct{}, 1)
+			type waitOutcome struct {
+				result procexec.Result
+				err    error
+			}
+			// The goroutine only sends; every assertion runs on the test
+			// goroutine, so a Wait that outlives the timeout cannot report
+			// on a finished subtest.
+			done := make(chan waitOutcome, 1)
 			go func() {
-				defer func() { done <- struct{}{} }()
 				result, err := tc.process.Wait()
-				want := procexec.Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}
-				if result != want || err == nil || err.Error() != "keel/exec: process not started" {
-					t.Errorf("Wait() = %+v, %v; want %+v and process not started", result, err, want)
-				}
-				if facts, ok := procexec.ResultOf(err); ok || facts != (procexec.Result{}) {
-					t.Errorf("error before start carries a run: %v, %v", facts, ok)
-				}
+				done <- waitOutcome{result, err}
 			}()
+			var got waitOutcome
 			select {
-			case <-done:
+			case got = <-done:
 			case <-time.After(time.Second):
 				t.Fatal("Wait did not return within one second")
+			}
+			want := procexec.Result{ExitCode: -1, StdoutBytes: -1, StderrBytes: -1}
+			if got.result != want || got.err == nil || got.err.Error() != "keel/exec: process not started" {
+				t.Errorf("Wait() = %+v, %v; want %+v and process not started", got.result, got.err, want)
+			}
+			if facts, ok := procexec.ResultOf(got.err); ok || facts != (procexec.Result{}) {
+				t.Errorf("error before start carries a run: %v, %v", facts, ok)
 			}
 		})
 	}

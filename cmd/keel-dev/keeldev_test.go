@@ -367,7 +367,7 @@ func TestConsoleSuppressesServiceAttr(t *testing.T) {
 	}
 }
 
-// DHF-TEST: keel/requirement-25
+// DHF-TEST: keel/requirement-25, keel/requirement-33, keel/ac-102
 func TestConsoleModeSelectsRendering(t *testing.T) {
 	cases := []struct {
 		mode string

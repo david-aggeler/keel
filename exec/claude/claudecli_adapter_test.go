@@ -171,9 +171,6 @@ func TestRun_ResultSurfacesTerminalEventFieldsAndVerbatimEvent(t *testing.T) {
 	}
 	// session_id is not modelled on Result; the verbatim event is how a caller
 	// reaches it, so Raw must be the event as emitted.
-	if string(res.Final.Raw) != terminal {
-		t.Errorf("Raw = %s\nwant the verbatim terminal event:\n%s", res.Final.Raw, terminal)
-	}
 	if res.Final == nil || string(res.Final.Raw) != terminal {
 		t.Errorf("Final = %+v, want the verbatim terminal event inside Events", res.Final)
 	}

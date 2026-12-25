@@ -26,7 +26,7 @@ func bareForwarderFixture(t *testing.T, src string) string {
 // unexported function whose entire body forwards to a same-package exported
 // function with no non-test caller, and names it with its file:line.
 //
-// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/requirement-33, keel/ac-497
 func TestLintRejectsBareForwarder(t *testing.T) {
 	dir := bareForwarderFixture(t, `package sample
 

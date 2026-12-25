@@ -1827,7 +1827,7 @@ func WriteSectionBanner(w io.Writer, name string) error {
 	return err
 }
 
-// FieldRow is one aligned label/value row rendered by [Fields].
+// FieldRow is one aligned label/value row rendered by [Logger.Fields].
 type FieldRow struct {
 	// Label is the left-hand column text; the widest Label in a batch sets the
 	// alignment width for all rows.

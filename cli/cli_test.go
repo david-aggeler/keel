@@ -832,3 +832,12 @@ func TestRenderAllHelpIncludesModeTopicAfterCommands(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-33, keel/ac-1081
+func TestNilUsageErrorRendersEmpty(t *testing.T) {
+	var typed *UsageError
+	var err error = typed
+	if got := err.Error(); got != "" {
+		t.Fatalf("nil *UsageError text = %q, want empty", got)
+	}
+}

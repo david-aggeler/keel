@@ -98,6 +98,6 @@
 // rule, [Logger.StartupBanner] emits a startup banner plus the structured build
 // identity event, and [Logger.Section] emits section banners. [Logger.Field] and
 // [Logger.Fields] emit aligned label/value rows ([FieldRow]) — these render in
-// every console mode, not just plain text. [Logger.Emit] logs a metrics event,
+// every console mode, not just plain text. [Logger.Metric] logs a metrics event,
 // and [Logger.BuildIdentity] logs only the one-line build-identity record.
 package log

@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/requirement-33, keel/ac-100, keel/ac-101
 func TestPublicAPISurfaceMatchesMinimalLoggerContract(t *testing.T) {
 	pkg := parseLogPackage(t)
 

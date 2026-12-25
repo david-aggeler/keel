@@ -337,12 +337,13 @@ func (m *Manager) Up(ctx context.Context, name string, opts UpOptions) (*Worktre
 	return wt, m.replicate(ctx, op, wt, upOpts)
 }
 
-// DHF-REQ: keel/requirement-113
 // ResetToBase returns an already-registered worktree to its base ref for a fresh
 // pickup: it refuses while the branch carries commits the base does not have,
 // then resets the checkout hard and removes untracked files. It stays separate
 // from [Manager.Up] because only the caller knows whether a pickup is fresh work
 // or a resume that must preserve what the branch already holds.
+//
+// DHF-REQ: keel/requirement-113
 func (m *Manager) ResetToBase(ctx context.Context, name string) (*Worktree, error) {
 	const op = "reset"
 	path, branch, err := m.Resolve(name)
