@@ -2340,6 +2340,11 @@ func TestRunErrorTextCarriesOnePackagePrefix(t *testing.T) {
 			setup: func(f *fakeBridge) { f.runErr = errors.New("keel/testbridge: runner failed") },
 			want:  "keel/testbridge: runner failed",
 		},
+		{
+			name:  "runner error with empty text",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("") },
+			want:  "keel/testbridge: run exited 1",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -2356,6 +2361,21 @@ func TestRunErrorTextCarriesOnePackagePrefix(t *testing.T) {
 				t.Fatalf("RunError text = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// DHF-TEST: keel/requirement-33, keel/ac-1081
+func TestNilRunErrorRendersEmpty(t *testing.T) {
+	var typed *testbridge.RunError
+	var err error = typed
+	if got := err.Error(); got != "" {
+		t.Fatalf("nil *RunError text = %q, want empty", got)
+	}
+	if got := typed.ExitCode(); got != 0 {
+		t.Fatalf("nil *RunError ExitCode = %d, want 0", got)
+	}
+	if got := typed.Unwrap(); got != nil {
+		t.Fatalf("nil *RunError Unwrap = %v, want nil", got)
 	}
 }
 

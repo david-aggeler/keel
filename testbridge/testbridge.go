@@ -2505,22 +2505,41 @@ type RunError struct {
 }
 
 // Error renders the run failure with exactly one keel/testbridge: prefix:
-// a wrapped error that already carries the prefix is not prefixed again.
+// a wrapped error that already carries the prefix is not prefixed again. A
+// missing or empty wrapped error renders the exit status instead. A nil
+// *RunError renders empty.
 //
 // DHF-REQ: keel/requirement-33
 func (e *RunError) Error() string {
+	if e == nil {
+		return ""
+	}
 	const prefix = "keel/testbridge: "
-	if e.Err == nil {
+	msg := ""
+	if e.Err != nil {
+		msg = e.Err.Error()
+	}
+	if msg == "" {
 		return fmt.Sprintf(prefix+"run exited %d", e.code)
 	}
-	msg := e.Err.Error()
 	if strings.HasPrefix(msg, prefix) {
 		return msg
 	}
 	return prefix + msg
 }
 
-func (e *RunError) Unwrap() error { return e.Err }
+// Unwrap returns the wrapped runner error; nil for a nil *RunError.
+func (e *RunError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
 
-// ExitCode returns the failed run status.
-func (e *RunError) ExitCode() int { return e.code }
+// ExitCode returns the failed run status; 0 for a nil *RunError.
+func (e *RunError) ExitCode() int {
+	if e == nil {
+		return 0
+	}
+	return e.code
+}
