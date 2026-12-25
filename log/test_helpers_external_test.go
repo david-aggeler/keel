@@ -67,27 +67,14 @@ func (rc *recordCapture) Reset() {
 	rc.buf.Reset()
 }
 
+// textLogPath and jsonLogPath name the daily file sinks for a service name
+// that is already file-name safe. They do not re-implement the production
+// sanitizer: TestEmptyServiceNamesLogFilesAfterKeel pins the production
+// file names through the public API.
 func textLogPath(dir string, service string) string {
-	return filepath.Join(dir, safeLogService(service)+"-"+time.Now().Format("2006-01-02")+".log")
+	return filepath.Join(dir, service+"-"+time.Now().Format("2006-01-02")+".log")
 }
 
 func jsonLogPath(dir string, service string) string {
-	return filepath.Join(dir, safeLogService(service)+"-"+time.Now().Format("2006-01-02")+".jsonl")
-}
-
-func safeLogService(service string) string {
-	service = strings.TrimSpace(service)
-	if service == "" {
-		return "keel"
-	}
-	var b strings.Builder
-	for _, r := range service {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
+	return filepath.Join(dir, service+"-"+time.Now().Format("2006-01-02")+".jsonl")
 }

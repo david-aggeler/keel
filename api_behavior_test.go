@@ -10,8 +10,10 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/david-aggeler/keel/cli"
 	procexec "github.com/david-aggeler/keel/exec"
@@ -256,6 +258,54 @@ func TestLoggerRedactionAndColorContract(t *testing.T) {
 			t.Errorf("mode %q lost record", mode)
 		}
 	}
+}
+
+// DHF-TEST: keel/requirement-33, keel/ac-1087
+func TestConsoleOfEveryCLIModeIsAConsoleConstant(t *testing.T) {
+	// The expected constant per mode comes from ac-1087: each cli.Mode value
+	// converts to the log.Console constant of the same name. A conversion
+	// that yields any other value would fall through to the human sink, so
+	// the mapping is asserted by identity, not by rendered output.
+	want := map[cli.Mode]logging.Console{
+		cli.ModeHuman: logging.ConsoleHuman,
+		cli.ModeAI:    logging.ConsoleAI,
+		cli.ModeJSON:  logging.ConsoleJSON,
+	}
+	for mode, console := range want {
+		if got := logging.Console(mode); got != console {
+			t.Errorf("logging.Console(%q) = %q, want constant %q", mode, got, console)
+		}
+	}
+}
+
+// DHF-TEST: keel/requirement-33, keel/ac-1085
+func TestEmptyServiceNamesLogFilesAfterKeel(t *testing.T) {
+	dir := t.TempDir()
+	before := time.Now().Format("2006-01-02")
+	logger, err := logging.New(logging.Config{TextDir: dir, JSONLDir: dir, Console: logging.ConsoleNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger.Info("empty service record")
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+	after := time.Now().Format("2006-01-02")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	for _, day := range []string{before, after} {
+		if reflect.DeepEqual(names, []string{"keel-" + day + ".jsonl", "keel-" + day + ".log"}) {
+			return
+		}
+	}
+	t.Fatalf("log files for empty Service = %v, want keel-%s.jsonl and keel-%s.log", names, before, before)
 }
 
 func policyName(p term.ColorPolicy) string {
