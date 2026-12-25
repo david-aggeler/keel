@@ -294,7 +294,7 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	var cancelErr error
 	terminate := func() error {
 		cancelOnce.Do(func() {
-			failureState.setReason("context_cancel")
+			failureState.setReason(KillReasonContextCancel)
 			if cancel != nil {
 				cancelErr = cancel()
 			} else if cmd.Process != nil {
@@ -447,7 +447,7 @@ func (p *Process) Wait() (Result, error) {
 		p.result = Result{
 			ExitCode:    exitCode,
 			Duration:    time.Since(p.started),
-			KillReason:  KillReason(p.outputFailure.Reason()),
+			KillReason:  p.outputFailure.Reason(),
 			StdoutBytes: p.stdout.byteCount(),
 			StderrBytes: p.stderr.byteCount(),
 		}
@@ -498,7 +498,7 @@ func (p *Process) Wait() (Result, error) {
 // DHF-REQ: keel/requirement-183
 func (p *Process) endArgs(extra ...any) []any {
 	if reason := p.result.KillReason; reason != "" {
-		extra = append(extra, "kill_reason", reason)
+		extra = append(extra, "kill_reason", string(reason))
 	}
 	return endArgs(p.startAttrs, p.started, extra...)
 }
