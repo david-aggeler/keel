@@ -96,7 +96,7 @@ var exportAnchorPattern = regexp.MustCompile(`DHF-REQ:[^\n]*\bkeel/requirement-[
 //     reached through that interface (error.Error, fmt.Stringer.String,
 //     io.Writer.Write, a keel interface, …). The interfaces considered are
 //     those declared by the module's packages and every package they import,
-//     plus the predeclared error;
+//     plus the built-in error;
 //   - an interface method, when a named type declared in another package of
 //     the module implements the interface;
 //   - a struct field with a json or yaml struct tag other than "-", when its
@@ -268,8 +268,8 @@ type exportCandidate struct {
 
 func (w *exportWorld) findings() []string {
 	used := w.outsideUses()
-	ifaces := w.interfaces()
-	implementedOutside := w.interfacesImplementedOutside(ifaces)
+	interfaceTypes := w.interfaces()
+	implementedOutside := w.interfacesImplementedOutside(interfaceTypes)
 
 	var violations []string
 	for _, path := range w.sortedPaths() {
@@ -284,7 +284,7 @@ func (w *exportWorld) findings() []string {
 			if c.tagged && c.owner != nil && used[c.owner] {
 				continue
 			}
-			if fn, ok := c.obj.(*types.Func); ok && w.reachedThroughInterface(fn, c.owner, ifaces, implementedOutside) {
+			if fn, ok := c.obj.(*types.Func); ok && w.reachedThroughInterface(fn, c.owner, interfaceTypes, implementedOutside) {
 				continue
 			}
 			if tn, ok := c.obj.(*types.TypeName); ok && c.owner == nil {
@@ -335,7 +335,7 @@ func exportOrigin(obj types.Object) types.Object {
 }
 
 // interfaces collects the named interface types declared by the module's
-// packages and every package they import, plus the predeclared error.
+// packages and every package they import, plus the built-in error.
 func (w *exportWorld) interfaces() []*types.Named {
 	seen := map[*types.Package]bool{}
 	var out []*types.Named
@@ -370,7 +370,7 @@ func (w *exportWorld) interfaces() []*types.Named {
 
 // interfacesImplementedOutside maps each module interface to whether a named
 // type declared in another package of the module implements it.
-func (w *exportWorld) interfacesImplementedOutside(ifaces []*types.Named) map[*types.Named]bool {
+func (w *exportWorld) interfacesImplementedOutside(interfaceTypes []*types.Named) map[*types.Named]bool {
 	var named []*types.Named
 	for _, ep := range w.packages {
 		if ep.pkg == nil {
@@ -388,7 +388,7 @@ func (w *exportWorld) interfacesImplementedOutside(ifaces []*types.Named) map[*t
 		}
 	}
 	out := map[*types.Named]bool{}
-	for _, iface := range ifaces {
+	for _, iface := range interfaceTypes {
 		pkg := iface.Obj().Pkg()
 		if pkg == nil || w.packages[pkg.Path()] == nil {
 			continue
@@ -413,7 +413,7 @@ func (w *exportWorld) interfacesImplementedOutside(ifaces []*types.Named) map[*t
 // reachedThroughInterface reports whether method fn counts as used through an
 // interface: a concrete method that implements a method of an interface its
 // type satisfies, or an interface method that another package implements.
-func (w *exportWorld) reachedThroughInterface(fn *types.Func, owner *types.TypeName, ifaces []*types.Named, implementedOutside map[*types.Named]bool) bool {
+func (w *exportWorld) reachedThroughInterface(fn *types.Func, owner *types.TypeName, interfaceTypes []*types.Named, implementedOutside map[*types.Named]bool) bool {
 	if owner == nil {
 		return false
 	}
@@ -427,7 +427,7 @@ func (w *exportWorld) reachedThroughInterface(fn *types.Func, owner *types.TypeN
 	if errorChainMethod(fn, named) {
 		return true
 	}
-	for _, iface := range ifaces {
+	for _, iface := range interfaceTypes {
 		underlying, ok := iface.Underlying().(*types.Interface)
 		if !ok {
 			continue
