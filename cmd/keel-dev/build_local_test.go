@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // DHF-TEST: keel/requirement-231 (keel/ac-1113, keel/ac-1114)
@@ -57,6 +60,21 @@ func TestBuildLocalRecipe(t *testing.T) {
 	run("git", "init", "-q")
 	run("git", "add", ".")
 	run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--no-gpg-sign", "-qm", "fixture")
+	// Exercise Go's default module-cache resolution with a warmed cache and
+	// neither GOPATH nor GOMODCACHE configured, independently of the host setup.
+	cache := strings.TrimSpace(string(run("go", "env", "GOMODCACHE")))
+	developerHome := filepath.Join(dir, "developer-home")
+	cacheParent := filepath.Join(developerHome, "go", "pkg")
+	if err := os.MkdirAll(cacheParent, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(cache, filepath.Join(cacheParent, "mod")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", developerHome)
+	t.Setenv("GOPATH", "")
+	t.Setenv("GOMODCACHE", "")
+	moduleCache := strings.TrimSpace(string(run("go", "env", "GOMODCACHE")))
 	home := filepath.Join(dir, "home")
 	target := filepath.Join(home, ".local", "bin", "keel-dev")
 	recipe := func() ([]byte, error) {
@@ -64,7 +82,7 @@ func TestBuildLocalRecipe(t *testing.T) {
 		c.Dir = dir
 		c.Env = append(os.Environ(), "HOME="+home)
 		// Keep Go caches outside the temporary HOME, without network downloads.
-		c.Env = append(c.Env, "GOCACHE="+filepath.Join(os.TempDir(), "keel-build-local-cache"), "GOPROXY=off")
+		c.Env = append(c.Env, "GOMODCACHE="+moduleCache, "GOCACHE="+filepath.Join(os.TempDir(), "keel-build-local-cache"), "GOPROXY=off")
 		return c.CombinedOutput()
 	}
 	install := func() {
@@ -106,24 +124,62 @@ func TestBuildLocalRecipe(t *testing.T) {
 		t.Fatalf("version %q, want %q", out, want)
 	}
 
-	// Hold help output in an unread pipe so the real installed executable
-	// remains running throughout replacement.
+	// Fill stdout before starting the executable: even a host with a large
+	// pipe capacity must block its first output until we drain the pipe.
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reader.Close()
+	defer writer.Close()
+	fd := int(writer.Fd())
+	if err := syscall.SetNonblock(fd, true); err != nil {
+		t.Fatal(err)
+	}
+	padding := make([]byte, 4096)
+	for {
+		_, err := syscall.Write(fd, padding)
+		if errors.Is(err, syscall.EAGAIN) {
+			if len(padding) > 1 {
+				padding = padding[:1]
+				continue
+			}
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := syscall.SetNonblock(fd, false); err != nil {
+		t.Fatal(err)
+	}
 	process := exec.Command(target, "--help-json")
 	process.Stdout = writer
 	if err := process.Start(); err != nil {
 		t.Fatal(err)
 	}
 	writer.Close()
-	defer func() { _ = process.Process.Kill(); _ = process.Wait() }()
-	install()
-	if err := process.Process.Signal(syscall.Signal(0)); err != nil {
-		t.Fatalf("running executable lost: %v", err)
+	done := make(chan error, 1)
+	go func() {
+		done <- process.Wait()
+		close(done)
+	}()
+	defer func() {
+		_ = process.Process.Kill()
+		for range done {
+		}
+	}()
+	assertRunning := func() {
+		t.Helper()
+		select {
+		case err := <-done:
+			t.Fatalf("executable completed before stdout was drained: %v", err)
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
+	assertRunning()
+	install()
+	assertRunning()
 	after, err := os.Stat(target)
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +193,12 @@ func TestBuildLocalRecipe(t *testing.T) {
 	}
 	if len(entries) != 1 || entries[0].Name() != "keel-dev" {
 		t.Fatalf("install leftovers: %v", entries)
+	}
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("original executable failed after replacement: %v", err)
 	}
 
 	for _, symlink := range []bool{false, true} {
