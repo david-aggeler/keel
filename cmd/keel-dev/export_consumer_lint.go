@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -8,6 +10,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -18,6 +21,8 @@ import (
 	"strings"
 
 	"golang.org/x/mod/modfile"
+
+	procexec "github.com/david-aggeler/keel/exec"
 )
 
 // gateStageLong carries the long help of a gate stage command, where a stage
@@ -37,11 +42,13 @@ Scope: the keel module only; a go.mod naming another module path yields no findi
 
 Public package: not under cmd/, no internal or testdata path element, not package main.
 
+Loaded: the non-test files of the module's packages that the host build context selects (go list). Imports outside the module, standard library and dependencies alike, resolve from go list export data, so their interfaces count. A type or import error fails the stage.
+
 Exported symbol: a package-level exported type, function, constant or variable; an exported method of an exported type, including the methods of an exported interface; an exported field declared directly in an exported struct type. Embedded fields are not checked.
 
 Counted as used:
 - an identifier in a non-test file of another keel package resolves to it;
-- a method that implements a method of an interface its type satisfies (error, fmt.Stringer, io.Writer, a keel interface, ...);
+- a method that implements a method of an interface its type satisfies (error, fmt.Stringer, io.Writer, yaml.Marshaler, a keel interface, ...);
 - Unwrap, Is or As with the errors-package signature on an error type;
 - an interface, or its method, when a type in another keel package implements the interface;
 - a field with a json or yaml tag other than "-", when its type is used.
@@ -55,9 +62,9 @@ Remedy: use the symbol, anchor it to the requirement that covers it, or unexport
 //
 // DHF-REQ: keel/requirement-33
 // DHF-REQ: keel/ac-1106
-func runLintStage(logger *slog.Logger, dir string, files []string) error {
+func runLintStage(ctx context.Context, logger *slog.Logger, dir string, files []string) error {
 	lintErr := runLint(dir, files)
-	violations, err := scanNoUnconsumedExports(logger, dir, files)
+	violations, err := scanNoUnconsumedExports(ctx, logger, dir, files)
 	if err != nil {
 		return errors.Join(lintErr, err)
 	}
@@ -73,7 +80,7 @@ const exportConsumerPolicy = "no-unconsumed-export"
 // exportAnchorPattern matches a DHF-REQ trace line that names a keel
 // requirement. A line that names only an ac, an issue or another product's
 // requirement is not an anchor.
-var exportAnchorPattern = regexp.MustCompile(`DHF-REQ:[^\n]*\bkeel/requirement-[0-9]+\b`)
+var exportAnchorPattern = regexp.MustCompile(`DHF-REQ:(?:[^\n]*[\s,(])?keel/requirement-[0-9]+\b`)
 
 // scanNoUnconsumedExports reports every exported symbol of a public package of
 // the module rooted at root that has neither a non-test reference from another
@@ -116,12 +123,15 @@ var exportAnchorPattern = regexp.MustCompile(`DHF-REQ:[^\n]*\bkeel/requirement-[
 // group's doc comment.
 //
 // Test files never count as callers, and _test.go and testdata files are never
-// loaded. The packages are type-checked from source; imports outside the module
-// resolve through the standard compiler importer.
+// loaded; nor is a file the build constraints of the host build context
+// exclude. The packages are type-checked from source; imports outside the
+// module, standard library and module dependencies alike, resolve from the
+// export data of `go list -deps -export`, run through keel/exec. A type or
+// import error fails the policy.
 //
 // DHF-REQ: keel/requirement-33
 // DHF-REQ: keel/ac-1106
-func scanNoUnconsumedExports(logger *slog.Logger, root string, files []string) ([]string, error) {
+func scanNoUnconsumedExports(ctx context.Context, logger *slog.Logger, root string, files []string) ([]string, error) {
 	manifest, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		return nil, fmt.Errorf("lint: %s: read go.mod: %w", exportConsumerPolicy, err)
@@ -136,7 +146,7 @@ func scanNoUnconsumedExports(logger *slog.Logger, root string, files []string) (
 		logger.Info("lint policy skipped", "policy", exportConsumerPolicy, "go_module", module, "reason", "not the keel module")
 		return nil, nil
 	}
-	world, err := loadExportWorld(root, module, files)
+	world, err := loadExportWorld(ctx, logger, root, module, files)
 	if err != nil {
 		return nil, err
 	}
@@ -160,28 +170,108 @@ type exportWorld struct {
 	packages map[string]*exportPackage // by import path
 }
 
-// loadExportWorld type-checks every non-test package of the module from the
-// listed files. Type errors are ignored: the build stage reports them, and
-// this policy needs only the identifier resolution.
-func loadExportWorld(root, module string, files []string) (*exportWorld, error) {
+// exportListedPackage is the part of one `go list -json` record the loader reads.
+type exportListedPackage struct {
+	ImportPath string
+	Dir        string
+	Export     string
+	GoFiles    []string
+	Module     *struct{ Path string }
+	Error      *struct{ Err string }
+}
+
+// listExportPackages runs `go list -deps -export -json` over the module through
+// keel/exec. It returns every package of the build graph: the module's own
+// packages with the files the build context selects, and export data for every
+// package, the standard library and module dependencies included.
+func listExportPackages(ctx context.Context, logger *slog.Logger, root string) ([]exportListedPackage, error) {
+	// -e keeps the listing going past a package that fails to compile: a module
+	// package's error is reported by the type check with positions, an error in
+	// any other package fails here.
+	args := []string{"list", "-e", "-deps", "-export", "-json=ImportPath,Dir,Export,GoFiles,Module,Error", "./..."}
+	stdout := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	stderr := procexec.NewCapture(procexec.DefaultCaptureBytes)
+	proc, err := procexec.Start(ctx, procexec.Request{
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Program: "go",
+		Args:    args,
+		Dir:     root,
+		Logger:  logger,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("lint: %s: go %s: %w", exportConsumerPolicy, strings.Join(args, " "), err)
+	}
+	res, err := proc.Wait()
+	if err != nil {
+		return nil, fmt.Errorf("lint: %s: go %s: %w", exportConsumerPolicy, strings.Join(args, " "), err)
+	}
+	if res.ExitCode != 0 {
+		return nil, fmt.Errorf("lint: %s: go %s exited %d:\n%s", exportConsumerPolicy, strings.Join(args, " "), res.ExitCode, strings.TrimSpace(stderr.String()))
+	}
+	var listed []exportListedPackage
+	decoder := json.NewDecoder(strings.NewReader(stdout.String()))
+	for decoder.More() {
+		var p exportListedPackage
+		if err := decoder.Decode(&p); err != nil {
+			return nil, fmt.Errorf("lint: %s: decode go list output: %w", exportConsumerPolicy, err)
+		}
+		listed = append(listed, p)
+	}
+	return listed, nil
+}
+
+// loadExportWorld type-checks every non-test package of the module from
+// source. The module's packages and their files come from go list, so build
+// constraints apply and nested modules are not module packages; a file must
+// also be in files (the tracked set). Every other import resolves from the
+// export data go list produced, through one shared importer, so the interfaces
+// of the standard library and of module dependencies are both visible.
+//
+// A type or import error fails the policy: a package that does not type-check
+// cannot be measured. The errors are logged per package before the failure.
+func loadExportWorld(ctx context.Context, logger *slog.Logger, root, module string, files []string) (*exportWorld, error) {
 	world := &exportWorld{module: module, fset: token.NewFileSet(), packages: map[string]*exportPackage{}}
-	byDir := map[string][]string{}
+	listed, err := listExportPackages(ctx, logger, root)
+	if err != nil {
+		return nil, err
+	}
+	tracked := map[string]bool{}
 	for _, file := range files {
-		file = filepath.ToSlash(file)
-		if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") || hasPathElement(file, "testdata") {
+		tracked[filepath.ToSlash(file)] = true
+	}
+	exportFiles := map[string]string{}
+	parsed := map[string]*exportPackage{}
+	for _, p := range listed {
+		if p.Module == nil || p.Module.Path != module {
+			if p.Error != nil {
+				return nil, fmt.Errorf("lint: %s: go list: %s: %s", exportConsumerPolicy, p.ImportPath, strings.TrimSpace(p.Error.Err))
+			}
+			if p.Export != "" {
+				exportFiles[p.ImportPath] = p.Export
+			}
 			continue
 		}
-		dir := filepath.ToSlash(filepath.Dir(file))
-		byDir[dir] = append(byDir[dir], file)
-	}
-	parsed := map[string]*exportPackage{}
-	for dir, inputs := range byDir {
-		ep := &exportPackage{dir: dir, path: module}
-		if dir != "." {
-			ep.path = module + "/" + dir
+		rel, err := filepath.Rel(root, p.Dir)
+		if err != nil {
+			return nil, fmt.Errorf("lint: %s: package %s: %w", exportConsumerPolicy, p.ImportPath, err)
+		}
+		ep := &exportPackage{dir: filepath.ToSlash(rel), path: p.ImportPath}
+		var inputs []string
+		for _, name := range p.GoFiles {
+			file := name
+			if ep.dir != "." {
+				file = ep.dir + "/" + name
+			}
+			if tracked[file] && !hasPathElement(file, "testdata") {
+				inputs = append(inputs, file)
+			}
+		}
+		if len(inputs) == 0 {
+			continue
 		}
 		sort.Strings(inputs)
-		err := visitGoFilesIn(world.fset, root, inputs, func(path string, file *ast.File) {
+		err = visitGoFilesIn(world.fset, root, inputs, func(path string, file *ast.File) {
 			ep.files = append(ep.files, file)
 			ep.paths = append(ep.paths, path)
 		})
@@ -191,7 +281,14 @@ func loadExportWorld(root, module string, files []string) (*exportWorld, error) 
 		parsed[ep.path] = ep
 	}
 
-	fallback := importer.Default()
+	fallback := importer.ForCompiler(world.fset, "gc", func(path string) (io.ReadCloser, error) {
+		file, ok := exportFiles[path]
+		if !ok {
+			return nil, fmt.Errorf("lint: %s: no export data for %s", exportConsumerPolicy, path)
+		}
+		return os.Open(file)
+	})
+	var typeErrs []error
 	loading := map[string]bool{}
 	var load func(path string) (*types.Package, error)
 	load = func(path string) (*types.Package, error) {
@@ -211,10 +308,25 @@ func loadExportWorld(root, module string, files []string) (*exportWorld, error) 
 			Defs: map[*ast.Ident]types.Object{},
 			Uses: map[*ast.Ident]types.Object{},
 		}
-		config := types.Config{Importer: exportImporterFunc(load), Error: func(error) {}}
+		var errs []string
+		config := types.Config{Importer: exportImporterFunc(load), Error: func(err error) {
+			msg := err.Error()
+			if te, ok := err.(types.Error); ok {
+				pos := te.Fset.Position(te.Pos)
+				if rel, ok := world.relative(ep, pos.Filename); ok {
+					pos.Filename = rel
+				}
+				msg = fmt.Sprintf("%s: %s", pos, te.Msg)
+			}
+			errs = append(errs, msg)
+		}}
 		pkg, _ := config.Check(path, world.fset, ep.files, ep.info)
 		ep.pkg = pkg
 		world.packages[path] = ep
+		if len(errs) > 0 {
+			logger.Warn("lint policy type errors", "policy", exportConsumerPolicy, "package", path, "count", len(errs), "first", errs[0])
+			typeErrs = append(typeErrs, fmt.Errorf("%s", strings.Join(errs, "\n")))
+		}
 		return pkg, nil
 	}
 	paths := make([]string, 0, len(parsed))
@@ -227,6 +339,10 @@ func loadExportWorld(root, module string, files []string) (*exportWorld, error) 
 			return nil, err
 		}
 	}
+	if len(typeErrs) > 0 {
+		return nil, fmt.Errorf("lint: %s: the module does not type-check, so it cannot be measured:\n%w", exportConsumerPolicy, errors.Join(typeErrs...))
+	}
+	logger.Debug("lint policy loaded", "policy", exportConsumerPolicy, "packages", len(world.packages), "export_data", len(exportFiles))
 	return world, nil
 }
 

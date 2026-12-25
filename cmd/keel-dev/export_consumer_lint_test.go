@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"sort"
@@ -34,6 +35,11 @@ func Anchored() {}
 // AcOnly names only an ac, which is not a requirement anchor: a finding.
 // DHF-REQ: keel/ac-1
 func AcOnly() {}
+
+// Foreign names another product's requirement, which is not a keel anchor: a
+// finding.
+// DHF-REQ: openbrain/keel/requirement-3
+func Foreign() {}
 
 // Limit is an unused constant: a finding.
 const Limit = 3
@@ -159,7 +165,7 @@ func writeExportFixture(t *testing.T, files []exportFixtureFile) string {
 // DHF-TEST: keel/ac-1106
 func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 	dir := writeExportFixture(t, exportFixture(exportFixturePub))
-	violations, err := scanNoUnconsumedExports(discardLogger(), dir, lintFixtureFiles(t, dir))
+	violations, err := scanNoUnconsumedExports(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +183,7 @@ func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 		"field pub.Wire.Hidden",
 		"field pub.Wire.Plain",
 		"func pub.AcOnly",
+		"func pub.Foreign",
 		"func pub.TestOnly",
 		"func pub.Unused",
 		"method pub.Sink.Extra",
@@ -188,8 +195,8 @@ func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 		t.Fatalf("finding does not name the declaring file: %q", violations[0])
 	}
 
-	err = runLintStage(discardLogger(), dir, lintFixtureFiles(t, dir))
-	if err == nil || !strings.Contains(err.Error(), "7 "+exportConsumerPolicy+" violation(s)") {
+	err = runLintStage(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir))
+	if err == nil || !strings.Contains(err.Error(), "8 "+exportConsumerPolicy+" violation(s)") {
 		t.Fatalf("lint stage must fail with every finding in one report, got %v", err)
 	}
 }
@@ -206,6 +213,7 @@ func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing
 		{"func Unused() {}", "func unused() {}\n\nvar _ = unused"},
 		{"// TestOnly is called only from a _test.go file: a finding.\n", "// TestOnly is called only from a _test.go file.\n// DHF-REQ: keel/requirement-4\n"},
 		{"// DHF-REQ: keel/ac-1\n", "// DHF-REQ: keel/requirement-5 (keel/ac-1)\n"},
+		{"// DHF-REQ: openbrain/keel/requirement-3\n", "// DHF-REQ: keel/requirement-8\n"},
 		{"const Limit = 3", "const Limit = 3 // DHF-REQ: keel/requirement-6"},
 		{"\tPlain string\n", "\tPlain string // DHF-REQ: keel/requirement-7\n"},
 		{"\tHidden string `json:\"-\"`\n", ""},
@@ -217,7 +225,7 @@ func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing
 		pub = strings.Replace(pub, fix.old, fix.new, 1)
 	}
 	dir := writeExportFixture(t, exportFixture(pub))
-	if err := runLintStage(discardLogger(), dir, lintFixtureFiles(t, dir)); err != nil {
+	if err := runLintStage(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir)); err != nil {
 		t.Fatalf("every symbol consumed or anchored must pass the lint stage, got %v", err)
 	}
 }
@@ -233,7 +241,7 @@ func TestNoUnconsumedExportsSkipsAForeignModuleWithALog(t *testing.T) {
 	files[0].body = "module example.com/foreign\n\ngo 1.25\n"
 	dir := writeExportFixture(t, files)
 	logger, capture := testLogger("keel-dev")
-	violations, err := scanNoUnconsumedExports(logger, dir, lintFixtureFiles(t, dir))
+	violations, err := scanNoUnconsumedExports(context.Background(), logger, dir, lintFixtureFiles(t, dir))
 	if err != nil || len(violations) != 0 {
 		t.Fatalf("foreign module must yield no findings, got %v, %v", violations, err)
 	}
@@ -251,11 +259,92 @@ func TestNoUnconsumedExportsSkipsAForeignModuleWithALog(t *testing.T) {
 func TestNoUnconsumedExportsHelpStatesTheSymbolDefinition(t *testing.T) {
 	for _, phrase := range []string{
 		"no-unconsumed-export", "keel/ac-1106", "Scope: the keel module only", "Public package:", "Exported symbol:",
-		"Embedded fields are not checked", "Counted as used:", "json or yaml tag",
+		"Embedded fields are not checked", "Loaded:", "A type or import error fails the stage", "Counted as used:", "json or yaml tag",
 		"Anchored:", "DHF-REQ: keel/requirement-N",
 	} {
 		if !strings.Contains(gateStageLong["lint"], phrase) {
 			t.Fatalf("lint stage help lacks %q", phrase)
 		}
+	}
+}
+
+// TestNoUnconsumedExportsCountsAMethodReachedThroughADependencyInterface pins
+// that interfaces of imports outside the module count (keel/ac-1106,
+// keel/formal_review-731 B1): a method that implements an interface declared
+// by a module dependency is reached through it, while a method no interface
+// declares is still a finding.
+//
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
+func TestNoUnconsumedExportsCountsAMethodReachedThroughADependencyInterface(t *testing.T) {
+	dir := writeExportFixture(t, []exportFixtureFile{
+		{"go.mod", "module " + modulePath + "\n\ngo 1.25\n\nrequire example.com/dep v0.0.0\n\nreplace example.com/dep => ./dep\n"},
+		{"dep/go.mod", "module example.com/dep\n\ngo 1.25\n"},
+		{"dep/dep.go", "package dep\n\n// Marshaler is a dependency interface.\ntype Marshaler interface{ MarshalDep() (any, error) }\n\n// Unrelated is a dependency symbol no keel package uses.\nfunc Unrelated() {}\n"},
+		{"pub/pub.go", `package pub
+
+// Probe is used by the binary through dep.Marshaler only.
+type Probe struct{}
+
+// MarshalDep implements dep.Marshaler: passes.
+func (Probe) MarshalDep() (any, error) { return nil, nil }
+
+// Stray is a method no interface declares: a finding.
+func (Probe) Stray() {}
+`},
+		{"cmd/app/main.go", "package main\n\nimport (\n\t\"example.com/dep\"\n\n\t\"" + modulePath + "/pub\"\n)\n\nvar _ dep.Marshaler = pub.Probe{}\n\nfunc main() {}\n"},
+	})
+	violations, err := scanNoUnconsumedExports(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(violations) != 1 || !strings.Contains(violations[0], "method "+modulePath+"/pub.Probe.Stray ") {
+		t.Fatalf("want exactly the Stray finding, got:\n%s", strings.Join(violations, "\n"))
+	}
+}
+
+// TestNoUnconsumedExportsLoadsOnlyTheBuildContextFiles pins that a file the
+// build constraints exclude is not loaded: its declarations are neither
+// candidates nor redeclarations (keel/formal_review-731).
+//
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
+func TestNoUnconsumedExportsLoadsOnlyTheBuildContextFiles(t *testing.T) {
+	dir := writeExportFixture(t, []exportFixtureFile{
+		{"go.mod", "module " + modulePath + "\n\ngo 1.25\n"},
+		{"pub/pub.go", "package pub\n\n// Used is called by the binary.\nfunc Used() {}\n"},
+		{"pub/pub_never.go", "//go:build keelneverbuilt\n\npackage pub\n\n// Used is a second declaration outside the build context.\nfunc Used() {}\n\n// Excluded is outside the build context: not checked.\nfunc Excluded() {}\n"},
+		{"cmd/app/main.go", "package main\n\nimport \"" + modulePath + "/pub\"\n\nfunc main() { pub.Used() }\n"},
+	})
+	violations, err := scanNoUnconsumedExports(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir))
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("build-excluded file must not be loaded, got %v, %v", violations, err)
+	}
+}
+
+// TestNoUnconsumedExportsFailsLoudlyOnATypeError pins that the policy never
+// measures a package it could not type-check: a type error fails the stage,
+// names the file, and is logged.
+//
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
+func TestNoUnconsumedExportsFailsLoudlyOnATypeError(t *testing.T) {
+	dir := writeExportFixture(t, []exportFixtureFile{
+		{"go.mod", "module " + modulePath + "\n\ngo 1.25\n"},
+		{"pub/pub.go", "package pub\n\n// Broken returns a value of the wrong type.\nfunc Broken() int { return \"x\" }\n"},
+	})
+	logger, capture := testLogger("keel-dev")
+	violations, err := scanNoUnconsumedExports(context.Background(), logger, dir, lintFixtureFiles(t, dir))
+	if err == nil || !strings.Contains(err.Error(), filepath.FromSlash("pub/pub.go")) || len(violations) != 0 {
+		t.Fatalf("type error must fail the policy naming the file, got %v, %v", violations, err)
+	}
+	logged := false
+	for _, record := range capture.Records() {
+		if record["msg"] == "lint policy type errors" && record["policy"] == exportConsumerPolicy {
+			logged = true
+		}
+	}
+	if !logged {
+		t.Fatalf("type errors must be logged, got %v", capture.Records())
 	}
 }
