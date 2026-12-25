@@ -2,6 +2,8 @@
 # Commands live HERE. Skills call `just <recipe>`; they never embed raw
 # go/pnpm/keel-dev/git commands.
 
+build-ldflags := "-X github.com/david-aggeler/keel.BuildNumber=" + `git rev-list --count HEAD`
+
 # List available recipes.
 default:
     @just --list
@@ -26,11 +28,27 @@ exec-memtest:
 build:
     mkdir -p bin
     # DHF-REQ: keel/requirement-27
-    go build -ldflags "-X github.com/david-aggeler/keel.BuildNumber=$(git rev-list --count HEAD)" -o bin/keel-dev ./cmd/keel-dev
-    go build -ldflags "-X github.com/david-aggeler/keel.BuildNumber=$(git rev-list --count HEAD)" -o bin/keel-demo ./cmd/keel-demo
-    go build -ldflags "-X github.com/david-aggeler/keel.BuildNumber=$(git rev-list --count HEAD)" -o bin/keel-demo-dev ./cmd/keel-demo-dev
+    go build -ldflags "{{build-ldflags}}" -o bin/keel-dev ./cmd/keel-dev
+    go build -ldflags "{{build-ldflags}}" -o bin/keel-demo ./cmd/keel-demo
+    go build -ldflags "{{build-ldflags}}" -o bin/keel-demo-dev ./cmd/keel-demo-dev
     # DHF-REQ: keel/requirement-45
     pnpm --dir vsix run package:vsix
+
+# Build and atomically install the stamped keel-dev into the local executable directory.
+# DHF-REQ: keel/requirement-231 (keel/ac-1113, keel/ac-1114)
+build-local:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mkdir -p bin
+    go build -ldflags "{{build-ldflags}}" -o bin/keel-dev ./cmd/keel-dev
+    mkdir -p "$HOME/.local/bin"
+    target="$HOME/.local/bin/keel-dev"
+    temporary=$(mktemp "$HOME/.local/bin/.keel-dev.XXXXXX")
+    trap 'rm -f "$temporary"' EXIT
+    cp bin/keel-dev "$temporary"
+    chmod 0755 "$temporary"
+    mv -f "$temporary" "$target"
+    printf 'Installed %s\n' "$target"
 
 # Run the verification gate (canonical: keel-dev ci — gofmt, build, vet, lint, test, coverage).
 ci:
