@@ -158,7 +158,7 @@ func writeExportFixture(t *testing.T, files []exportFixtureFile) string {
 // DHF-TEST: keel/requirement-33 (keel/ac-1106)
 func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 	dir := writeExportFixture(t, exportFixture(exportFixturePub))
-	violations, err := scanNoUnconsumedExports(dir, lintFixtureFiles(t, dir))
+	violations, err := scanNoUnconsumedExports(discardLogger(), dir, lintFixtureFiles(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 		t.Fatalf("finding does not name the declaring file: %q", violations[0])
 	}
 
-	err = runLintStage(dir, lintFixtureFiles(t, dir))
+	err = runLintStage(discardLogger(), dir, lintFixtureFiles(t, dir))
 	if err == nil || !strings.Contains(err.Error(), "7 "+exportConsumerPolicy+" violation(s)") {
 		t.Fatalf("lint stage must fail with every finding in one report, got %v", err)
 	}
@@ -215,8 +215,28 @@ func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing
 		pub = strings.Replace(pub, fix.old, fix.new, 1)
 	}
 	dir := writeExportFixture(t, exportFixture(pub))
-	if err := runLintStage(dir, lintFixtureFiles(t, dir)); err != nil {
+	if err := runLintStage(discardLogger(), dir, lintFixtureFiles(t, dir)); err != nil {
 		t.Fatalf("every symbol consumed or anchored must pass the lint stage, got %v", err)
+	}
+}
+
+// TestNoUnconsumedExportsSkipsAForeignModuleWithALog pins the scope of
+// keel/ac-1106: the criterion measures the keel module, so a module with
+// another path yields no finding, and the skip is logged rather than silent.
+//
+// DHF-TEST: keel/requirement-33 (keel/ac-1106)
+func TestNoUnconsumedExportsSkipsAForeignModuleWithALog(t *testing.T) {
+	files := exportFixture(exportFixturePub)
+	files[0].body = "module example.com/foreign\n\ngo 1.25\n"
+	dir := writeExportFixture(t, files)
+	logger, capture := testLogger("keel-dev")
+	violations, err := scanNoUnconsumedExports(logger, dir, lintFixtureFiles(t, dir))
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("foreign module must yield no findings, got %v, %v", violations, err)
+	}
+	record := capture.LastRecord()
+	if record["msg"] != "lint policy skipped" || record["go_module"] != "example.com/foreign" || record["policy"] != exportConsumerPolicy {
+		t.Fatalf("skip must be logged naming the policy and the module, got %v", record)
 	}
 }
 
@@ -226,7 +246,7 @@ func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing
 // DHF-TEST: keel/requirement-33 (keel/ac-1106)
 func TestNoUnconsumedExportsHelpStatesTheSymbolDefinition(t *testing.T) {
 	for _, phrase := range []string{
-		"no-unconsumed-export", "keel/ac-1106", "Public package:", "Exported symbol:",
+		"no-unconsumed-export", "keel/ac-1106", "Scope: the keel module only", "Public package:", "Exported symbol:",
 		"Embedded fields are not checked", "Counted as used:", "json or yaml tag",
 		"Anchored:", "DHF-REQ: keel/requirement-N",
 	} {

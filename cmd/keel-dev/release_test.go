@@ -159,7 +159,8 @@ func moduleFixture(t *testing.T) string {
 	dir := t.TempDir()
 	writeFile(t, dir, "go.mod", "module "+modulePath+"\n\ngo 1.25\n")
 	writeFile(t, dir, "VERSION", "9.9.9\n")
-	writeFile(t, dir, "p.go", "package p\n\nfunc One() int {\n\treturn 1\n}\n")
+	// One is anchored so the fixture passes no-unconsumed-export (keel/ac-1106).
+	writeFile(t, dir, "p.go", "package p\n\n// One returns 1.\n// DHF-REQ: keel/requirement-1\nfunc One() int {\n\treturn 1\n}\n")
 	writeFile(t, dir, ".stub-git-ls-files", "go.mod\x00VERSION\x00p.go\x00vsix/package.json\x00vsix/SUPPORTED_VSCODE.md\x00")
 	if err := os.MkdirAll(filepath.Join(dir, "vsix", "src"), 0o755); err != nil {
 		t.Fatal(err)
