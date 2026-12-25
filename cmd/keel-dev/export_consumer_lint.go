@@ -29,7 +29,8 @@ var gateStageLong = map[string]string{
 // exportConsumerHelp is the operator-facing definition of the
 // no-unconsumed-export policy; scanNoUnconsumedExports implements exactly it.
 //
-// DHF-REQ: keel/requirement-33 (keel/ac-1106)
+// DHF-REQ: keel/requirement-33
+// DHF-REQ: keel/ac-1106
 const exportConsumerHelp = `The lint stage runs keel's in-process lint policies. One of them, no-unconsumed-export, fails on every exported symbol of a public package that has no non-test caller outside its own package in the keel module and no DHF-REQ line naming a keel requirement (keel/ac-1106). All findings are reported together.
 
 Scope: the keel module only; a go.mod naming another module path yields no findings.
@@ -52,7 +53,8 @@ Remedy: use the symbol, anchor it to the requirement that covers it, or unexport
 // runLintStage runs the lint stage: the per-file lint policies of runLint and
 // the module-wide no-unconsumed-export policy. Both reports are returned.
 //
-// DHF-REQ: keel/requirement-33 (keel/ac-1106)
+// DHF-REQ: keel/requirement-33
+// DHF-REQ: keel/ac-1106
 func runLintStage(logger *slog.Logger, dir string, files []string) error {
 	lintErr := runLint(dir, files)
 	violations, err := scanNoUnconsumedExports(logger, dir, files)
@@ -117,7 +119,8 @@ var exportAnchorPattern = regexp.MustCompile(`DHF-REQ:[^\n]*\bkeel/requirement-[
 // loaded. The packages are type-checked from source; imports outside the module
 // resolve through the standard compiler importer.
 //
-// DHF-REQ: keel/requirement-33 (keel/ac-1106)
+// DHF-REQ: keel/requirement-33
+// DHF-REQ: keel/ac-1106
 func scanNoUnconsumedExports(logger *slog.Logger, root string, files []string) ([]string, error) {
 	manifest, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {

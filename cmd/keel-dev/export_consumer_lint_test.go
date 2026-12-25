@@ -155,7 +155,8 @@ func writeExportFixture(t *testing.T, files []exportFixtureFile) string {
 // outside non-test caller nor a keel requirement anchor is named, all in one
 // report, and nothing else is.
 //
-// DHF-TEST: keel/requirement-33 (keel/ac-1106)
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
 func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 	dir := writeExportFixture(t, exportFixture(exportFixturePub))
 	violations, err := scanNoUnconsumedExports(discardLogger(), dir, lintFixtureFiles(t, dir))
@@ -197,7 +198,8 @@ func TestNoUnconsumedExportsNamesEachUnconsumedSymbol(t *testing.T) {
 // negative case of keel/ac-1106: once each finding is anchored, unexported or
 // removed, the lint stage passes.
 //
-// DHF-TEST: keel/requirement-33 (keel/ac-1106)
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
 func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing.T) {
 	pub := exportFixturePub
 	for _, fix := range []struct{ old, new string }{
@@ -224,7 +226,8 @@ func TestNoUnconsumedExportsPassesWhenEverySymbolIsConsumedOrAnchored(t *testing
 // keel/ac-1106: the criterion measures the keel module, so a module with
 // another path yields no finding, and the skip is logged rather than silent.
 //
-// DHF-TEST: keel/requirement-33 (keel/ac-1106)
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
 func TestNoUnconsumedExportsSkipsAForeignModuleWithALog(t *testing.T) {
 	files := exportFixture(exportFixturePub)
 	files[0].body = "module example.com/foreign\n\ngo 1.25\n"
@@ -243,7 +246,8 @@ func TestNoUnconsumedExportsSkipsAForeignModuleWithALog(t *testing.T) {
 // TestNoUnconsumedExportsHelpStatesTheSymbolDefinition pins that the lint
 // stage's help carries the definition the policy implements.
 //
-// DHF-TEST: keel/requirement-33 (keel/ac-1106)
+// DHF-TEST: keel/requirement-33
+// DHF-TEST: keel/ac-1106
 func TestNoUnconsumedExportsHelpStatesTheSymbolDefinition(t *testing.T) {
 	for _, phrase := range []string{
 		"no-unconsumed-export", "keel/ac-1106", "Scope: the keel module only", "Public package:", "Exported symbol:",
