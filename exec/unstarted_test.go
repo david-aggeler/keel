@@ -20,7 +20,7 @@ func TestWaitProcessNotStarted(t *testing.T) {
 			}
 			// The goroutine only sends; every assertion runs on the test
 			// goroutine, so a Wait that outlives the timeout cannot report
-			// on a finished subtest.
+			// on a test that already finished.
 			done := make(chan waitOutcome, 1)
 			go func() {
 				result, err := tc.process.Wait()
