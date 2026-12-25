@@ -136,6 +136,10 @@ func TestBridgeDispatchAndTerminalEventsReachLogSinksWithoutChangingProtocol(t *
 	if !errors.As(err, &runErr) || runErr.ExitCode() != 1 {
 		t.Fatalf("run dispatch err = %#v, want non-zero RunError", err)
 	}
+	// DHF-TEST: keel/requirement-33
+	if got, want := runErr.Error(), "keel/testbridge: desired-state row failed"; got != want {
+		t.Fatalf("desired-state RunError text = %q, want %q (one package prefix)", got, want)
+	}
 	runProtocol := protocol.String()
 	records := capture.Records()
 
@@ -2311,6 +2315,47 @@ func TestRunNonDesiredStateGroupSelectionDoesNotDuplicateExplicitLeaves(t *testi
 	}
 	if len(events) == 0 || !reflect.DeepEqual(events[0].Requested, wantRequested) {
 		t.Fatalf("run_started requested = %+v, want deduplicated leaf requests %+v", events[0].Requested, wantRequested)
+	}
+}
+
+// DHF-TEST: keel/requirement-33
+func TestRunErrorTextCarriesOnePackagePrefix(t *testing.T) {
+	cases := []struct {
+		name  string
+		setup func(*fakeBridge)
+		want  string
+	}{
+		{
+			name:  "non-zero exit without runner error",
+			setup: func(f *fakeBridge) { f.runExitCodes = map[string]int{"demo::lane::fast": 1} },
+			want:  "keel/testbridge: run exited 1",
+		},
+		{
+			name:  "runner error without package prefix",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("runner failed") },
+			want:  "keel/testbridge: runner failed",
+		},
+		{
+			name:  "runner error already carrying the package prefix",
+			setup: func(f *fakeBridge) { f.runErr = errors.New("keel/testbridge: runner failed") },
+			want:  "keel/testbridge: runner failed",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			fake := newFakeBridge(root)
+			tc.setup(fake)
+			ctx := testbridge.WithRuntime(context.Background(), testbridge.Runtime{Root: root, Protocol: io.Discard, RunID: func() string { return "run-error-text" }})
+			err := testbridge.NewCommandSpec(fake).Dispatch(ctx, []string{"test-bridge", "run", "--id", "demo::lane::fast"})
+			var runErr *testbridge.RunError
+			if !errors.As(err, &runErr) {
+				t.Fatalf("run err = %#v, want RunError", err)
+			}
+			if got := runErr.Error(); got != tc.want {
+				t.Fatalf("RunError text = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

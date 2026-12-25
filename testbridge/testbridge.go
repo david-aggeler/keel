@@ -2504,11 +2504,20 @@ type RunError struct {
 	Err  error
 }
 
+// Error renders the run failure with exactly one keel/testbridge: prefix:
+// a wrapped error that already carries the prefix is not prefixed again.
+//
+// DHF-REQ: keel/requirement-33
 func (e *RunError) Error() string {
+	const prefix = "keel/testbridge: "
 	if e.Err == nil {
-		return fmt.Sprintf("keel/testbridge: run exited %d", e.code)
+		return fmt.Sprintf(prefix+"run exited %d", e.code)
 	}
-	return "keel/testbridge: " + e.Err.Error()
+	msg := e.Err.Error()
+	if strings.HasPrefix(msg, prefix) {
+		return msg
+	}
+	return prefix + msg
 }
 
 func (e *RunError) Unwrap() error { return e.Err }
