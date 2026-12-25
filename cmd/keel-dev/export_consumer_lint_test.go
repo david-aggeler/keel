@@ -313,7 +313,7 @@ func TestNoUnconsumedExportsLoadsOnlyTheBuildContextFiles(t *testing.T) {
 	dir := writeExportFixture(t, []exportFixtureFile{
 		{"go.mod", "module " + modulePath + "\n\ngo 1.25\n"},
 		{"pub/pub.go", "package pub\n\n// Used is called by the binary.\nfunc Used() {}\n"},
-		{"pub/pub_never.go", "//go:build keelneverbuilt\n\npackage pub\n\n// Used is a second declaration outside the build context.\nfunc Used() {}\n\n// Excluded is outside the build context: not checked.\nfunc Excluded() {}\n"},
+		{"pub/pub_never.go", "//go:build never_built\n\npackage pub\n\n// Used is a second declaration outside the build context.\nfunc Used() {}\n\n// Excluded is outside the build context: not checked.\nfunc Excluded() {}\n"},
 		{"cmd/app/main.go", "package main\n\nimport \"" + modulePath + "/pub\"\n\nfunc main() { pub.Used() }\n"},
 	})
 	violations, err := scanNoUnconsumedExports(context.Background(), discardLogger(), dir, lintFixtureFiles(t, dir))
