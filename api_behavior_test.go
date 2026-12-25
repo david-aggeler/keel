@@ -124,14 +124,30 @@ func TestWireVocabularyConstants(t *testing.T) {
 			t.Errorf("%T: wire=%s want %q, err=%v", tc.value, encoded, tc.wire, err)
 		}
 	}
-	var _ func(vscode.RunEventKind) bool = vscode.IsRunEvent
-	var _ func(vscode.RunEventKind) bool = vscode.IsTerminalRunEvent
-	var _ func(vscode.RunEventSource) bool = vscode.IsRunEventSource
-	var _ func(vscode.FindingSeverity) bool = vscode.IsFindingSeverity
-	var _ func(vscode.ConditionKind) bool = vscode.IsConditionKind
-	var _ func(vscode.DesiredStateAction) bool = vscode.IsDesiredStateAction
-	var _ func(string) vscode.RunEventKind = vscode.StatusEventName
-	var _ func(vscode.RunEventKind, vscode.RunEventKind) vscode.RunEventKind = vscode.MergeStatusEvent
+	if reflect.TypeOf(vscode.IsRunEvent) != reflect.TypeFor[func(vscode.RunEventKind) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsRunEvent)
+	}
+	if reflect.TypeOf(vscode.IsTerminalRunEvent) != reflect.TypeFor[func(vscode.RunEventKind) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsTerminalRunEvent)
+	}
+	if reflect.TypeOf(vscode.IsRunEventSource) != reflect.TypeFor[func(vscode.RunEventSource) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsRunEventSource)
+	}
+	if reflect.TypeOf(vscode.IsFindingSeverity) != reflect.TypeFor[func(vscode.FindingSeverity) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsFindingSeverity)
+	}
+	if reflect.TypeOf(vscode.IsConditionKind) != reflect.TypeFor[func(vscode.ConditionKind) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsConditionKind)
+	}
+	if reflect.TypeOf(vscode.IsDesiredStateAction) != reflect.TypeFor[func(vscode.DesiredStateAction) bool]() {
+		t.Errorf("wrong signature: %T", vscode.IsDesiredStateAction)
+	}
+	if reflect.TypeOf(vscode.StatusEventName) != reflect.TypeFor[func(string) vscode.RunEventKind]() {
+		t.Errorf("wrong signature: %T", vscode.StatusEventName)
+	}
+	if reflect.TypeOf(vscode.MergeStatusEvent) != reflect.TypeFor[func(vscode.RunEventKind, vscode.RunEventKind) vscode.RunEventKind]() {
+		t.Errorf("wrong signature: %T", vscode.MergeStatusEvent)
+	}
 }
 
 // DHF-TEST: keel/requirement-33, keel/ac-1080, keel/ac-1081, keel/ac-1085
