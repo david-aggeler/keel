@@ -294,7 +294,9 @@ func TestUseLendsAndClears(t *testing.T) {
 		_ = v.Use(func(b []byte) error { panicked = b; panic("boom") })
 	}()
 
-	for name, c := range map[string]interface{ Use(func([]byte) error) error }{"zero Value": secret.Value{}, "New(\"\")": secret.New(""), "zero URL": secret.URL{}} {
+	for name, c := range map[string]interface {
+		Use(func([]byte) error) error
+	}{"zero Value": secret.Value{}, "New(\"\")": secret.New(""), "zero URL": secret.URL{}} {
 		called := false
 		if err := c.Use(func([]byte) error { called = true; return nil }); !errors.Is(err, secret.ErrUnset) || called {
 			t.Errorf("%s: err %v, called %v", name, err, called)

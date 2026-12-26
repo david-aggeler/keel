@@ -253,7 +253,7 @@ func assertFlagged(t *testing.T, name string, u secret.URL, err error, want stri
 
 // DHF-TEST: keel/requirement-230, keel/ac-954
 func TestURLBuilderRendersNoContent(t *testing.T) {
-	b := secret.NewURLBuilder("https://app:" + canary + "@api.example.com/v1").AddQuery("note", canary)
+	b := secret.NewURLBuilder("https://app:"+canary+"@api.example.com/v1").AddQuery("note", canary)
 	out, _ := json.Marshal(b)
 	for _, s := range []string{fmt.Sprint(b), fmt.Sprintf("%#v", b), string(out), slog.Any("b", b).Value.Resolve().String()} {
 		if strings.Contains(s, canary) || strings.Contains(s, "api.example.com") || strings.Contains(s, "note") {
