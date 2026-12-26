@@ -99,10 +99,9 @@ func TestNoRenderingPathShowsTheSecret(t *testing.T) {
 			for _, verb := range verbs {
 				out := fmt.Sprintf(verb, x)
 				assertNoCanary(t, label+" "+verb, out)
-				if s.mask != "" && verb != "%T" && verb != "%p" && (form == "direct" || form == "pointer") {
-					if want := s.mask; verb != "%q" && out != want {
-						t.Errorf("%s %s = %q, want %q", label, verb, out, want)
-					}
+				// fmt handles %T and %p itself; every other verb reaches Format.
+				if want, ok := exactForm(form, s.mask, verb); ok && verb != "%T" && verb != "%p" && out != want {
+					t.Errorf("%s %s = %q, want %q", label, verb, out, want)
 				}
 			}
 			isStructField := form != "direct" && form != "pointer"
@@ -111,6 +110,9 @@ func TestNoRenderingPathShowsTheSecret(t *testing.T) {
 					continue // MarshalJSON of a field writes the cleartext by intent.
 				}
 				assertNoCanary(t, label+" "+enc, out)
+				if want, ok := exactSlog(form, s.mask, enc); ok && !strings.HasSuffix(out, want) {
+					t.Errorf("%s %s = %q, want suffix %q", label, enc, out, want)
+				}
 			}
 			if s.jsonOK {
 				out, err := json.Marshal(x)
@@ -118,6 +120,9 @@ func TestNoRenderingPathShowsTheSecret(t *testing.T) {
 					t.Fatalf("%s json: %v", label, err)
 				}
 				assertNoCanary(t, label+" json", string(out))
+				if want, ok := exactJSON(form, s.mask); ok && string(out) != want {
+					t.Errorf("%s json = %s, want %s", label, out, want)
+				}
 			}
 		}
 		if s.textOK {
@@ -125,16 +130,6 @@ func TestNoRenderingPathShowsTheSecret(t *testing.T) {
 			assertNoCanary(t, name+" MarshalText", string(out))
 			if string(out) != s.mask {
 				t.Errorf("%s MarshalText = %q", name, out)
-			}
-		}
-		if s.mask != "" {
-			if got := fmt.Sprint(exported{s.direct}); got != "{"+s.mask+"}" {
-				t.Errorf("%s exported field = %q", name, got)
-			}
-			for enc, out := range slogOutputs(s.direct) {
-				if !strings.Contains(out, s.mask) {
-					t.Errorf("%s %s = %q, want %q", name, enc, out, s.mask)
-				}
 			}
 		}
 	}
@@ -154,6 +149,57 @@ func TestNoRenderingPathShowsTheSecret(t *testing.T) {
 }
 
 type holder struct{ v any }
+
+// exactForm is the fmt rendering of mask in the direct, pointer, exported
+// and exported-pointer forms (the exported struct type is exported{F any}).
+// ok is false where the AC asserts no exact text.
+func exactForm(form, mask, verb string) (string, bool) {
+	if mask == "" {
+		return "", false
+	}
+	switch form {
+	case "direct", "pointer":
+		return mask, true
+	case "exported", "exported-pointer":
+		switch verb {
+		case "%+v":
+			return "{F:" + mask + "}", true
+		case "%#v":
+			return "secret_test.exported{F:" + mask + "}", true
+		}
+		return "{" + mask + "}", true
+	}
+	return "", false
+}
+
+// exactJSON is the encoding/json output for mask in the direct, pointer,
+// exported and exported-pointer forms.
+func exactJSON(form, mask string) (string, bool) {
+	if mask == "" {
+		return "", false
+	}
+	q, _ := json.Marshal(mask)
+	switch form {
+	case "direct", "pointer":
+		return string(q), true
+	case "exported", "exported-pointer":
+		return `{"F":` + string(q) + `}`, true
+	}
+	return "", false
+}
+
+// exactSlog is the tail of the slog record line for the attribute k.
+func exactSlog(form, mask, enc string) (string, bool) {
+	text, ok := exactForm(form, mask, "%+v")
+	if !ok {
+		return "", false
+	}
+	if enc == "slog-text" {
+		return " k=" + text + "\n", true
+	}
+	js, _ := exactJSON(form, mask)
+	return `"k":` + js + "}\n", true
+}
 
 func unexportedField(v any) holder { return holder{v} }
 
