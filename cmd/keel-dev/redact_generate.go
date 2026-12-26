@@ -42,6 +42,9 @@ func handleRedactGenerate(ctx context.Context, _ []string) error {
 	if err := os.WriteFile(filepath.Join(dir, "templates.txt"), data, 0o600); err != nil {
 		return fmt.Errorf("keel-dev: write templates: %w", err)
 	}
+	if len(report.URLs) == 0 {
+		state.logger.Info("no URLs found")
+	}
 	s := report.Lengths
 	state.logger.Info("redaction templates generated", "files", report.Files, "records", report.Records,
 		"foreign", report.Foreign, "malformed", report.Malformed, "count", s.Count, "median", s.Median, "p95", s.P95, "p99", s.P99,

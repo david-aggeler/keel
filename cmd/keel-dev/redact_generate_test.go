@@ -101,3 +101,85 @@ func TestRedactGenerateSkipsMalformedLines(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1107
+func TestRedactGenerateURLShapes(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprint(empty), func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".logs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			input := `{"service":"keel-dev","msg":"no URLs"}`
+			if !empty {
+				input = `{"service":"keel-dev","msg":"connect HTTPS://planteduser:plantedpass@plantedhost.invalid:8443/plantedpath/second?token=plantedvalue&page=2#plantedfragment","nested":{"urls":["https://another:pw@other.invalid:443/a/b?page=3&token=x#f","custom://only@h/x?privatekey=v","https://h","https://name@h","https://:value@h","https://name:@h"]}}` + "\n" + `{"service":"foreign","msg":"foreign://h/a/b/c"}`
+			}
+			if err := os.WriteFile(filepath.Join(root, ".logs", "runs.jsonl"), []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&log, nil)), nil, root)
+			run := func() []byte {
+				t.Helper()
+				if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+					t.Fatal(err)
+				}
+				b, err := os.ReadFile(filepath.Join(root, "internal", "redactdata", "testdata", "templates.txt"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			first := run()
+			if !bytes.Equal(first, run()) {
+				t.Fatal("rerun changed bytes")
+			}
+			var report struct {
+				URLs []struct {
+					Scheme, Userinfo string
+					Port             bool
+					Depth            int
+					Keys             []string
+					Fragment         bool
+				} `json:"url_shapes"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(first, []byte{'\n'}, 4)[3], &report); err != nil {
+				t.Fatal(err)
+			}
+			if empty {
+				if len(report.URLs) != 0 || !strings.Contains(log.String(), "no URLs found") {
+					t.Fatalf("missing empty result/log: %s", log.String())
+				}
+				return
+			}
+			if len(report.URLs) != 6 {
+				t.Fatalf("want six distinct URL shapes, got %s", first)
+			}
+			seen := map[string]bool{}
+			for _, u := range report.URLs {
+				seen[u.Userinfo] = true
+				if u.Userinfo == "user-password" {
+					if u.Scheme != "https" || !u.Port || u.Depth != 2 || !u.Fragment || strings.Join(u.Keys, ",") != "page,token" {
+						t.Fatalf("incorrect shape: %+v", u)
+					}
+				}
+				if u.Scheme == "<scheme>" && (u.Userinfo != "user" || strings.Join(u.Keys, ",") != "<key>") {
+					t.Fatalf("incorrect placeholders: %+v", u)
+				}
+			}
+			for _, form := range []string{"none", "user", "user-password", "token-only", "user-empty-password"} {
+				if !seen[form] {
+					t.Errorf("missing %s", form)
+				}
+			}
+			for _, value := range []string{"plantedhost", "plantedpath", "planteduser", "plantedpass", "plantedvalue", "plantedfragment", "privatekey", "foreign://"} {
+				if !strings.Contains(input, value) {
+					t.Fatal("invalid positive control")
+				}
+				if bytes.Contains(first, []byte(value)) {
+					t.Errorf("retained source value %s", value)
+				}
+			}
+		})
+	}
+}

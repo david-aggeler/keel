@@ -9,3 +9,9 @@ INFO DEBUG WARN ERROR trace debug info warn error
 Reviewed-by agent codex human claude keel change_request-346
 
 change_request-356
+url_shapes scheme userinfo port depth keys fragment
+none user user-password token-only user-empty-password
+http https postgres postgresql mysql redis mongodb ssh ftp
+page token Token password api_key sig Sig sslmode host a b q
+change_request-384
+API_KEY apikey api-key sslpassword access_token PASSWORD x
