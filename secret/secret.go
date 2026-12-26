@@ -169,7 +169,7 @@ func (v Value) Cleartext() Cleartext {
 	if !v.IsSet() {
 		return Cleartext{}
 	}
-	return Cleartext{held: v.held}
+	return Cleartext(v)
 }
 
 // String returns [REDACTED], or the empty string when unset.
