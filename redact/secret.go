@@ -12,7 +12,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/david-aggeler/keel/internal/maskgrammar"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 var (
@@ -309,7 +309,7 @@ func parseURLCredentials(raw string) (urlCredentials, error) {
 			// A non-empty user with an empty password is a token
 			// (https://<token>:@host, owner decision 2026-12-23).
 			emptyPassword := colon > 0 && colon+1 == len(userinfo)
-			if maskgrammar.HasTokenUserPrefix(user) || oauth || emptyPassword {
+			if redaction.HasTokenUserPrefix(user) || oauth || emptyPassword {
 				c.masks = append(c.masks, [2]int{start, start + colon})
 				c.values = append(c.values, urlValue{user, userinfo[:colon]})
 			}
@@ -342,7 +342,7 @@ func parseURLCredentials(raw string) (urlCredentials, error) {
 			if err != nil {
 				decodedKey = key
 			}
-			if maskgrammar.CredentialQueryKey(decodedKey) {
+			if redaction.CredentialQueryKey(decodedKey) {
 				valueStart := at + len(key) + 1
 				c.masks = append(c.masks, [2]int{valueStart, partEnd})
 				decoded, err := url.QueryUnescape(value)

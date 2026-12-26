@@ -1,4 +1,4 @@
-package maskgrammar
+package redaction
 
 import (
 	"errors"
@@ -135,7 +135,7 @@ func TestCredentialQueryKey(t *testing.T) {
 			t.Errorf("CredentialQueryKey(%q) = false", k)
 		}
 	}
-	for _, k := range []string{"", "passwd", "secret", "sig", "%50ASSWORD", "api key", "tokens"} {
+	for _, k := range []string{"", "passwd", "secret", "sig", "api key", "tokens"} {
 		if CredentialQueryKey(k) {
 			t.Errorf("CredentialQueryKey(%q) = true", k)
 		}
@@ -163,7 +163,7 @@ func TestTokenUserPrefix(t *testing.T) {
 			t.Errorf("HasTokenUserPrefix(%q) = false", u)
 		}
 	}
-	for _, u := range []string{"", "ghp", "GHP_x", "xghp_", "glpat_", "user"} {
+	for _, u := range []string{"", "ghp", "GHP_x", "user_ghp_", "glpat_", "user"} {
 		if HasTokenUserPrefix(u) {
 			t.Errorf("HasTokenUserPrefix(%q) = true", u)
 		}

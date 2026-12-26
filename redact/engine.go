@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/david-aggeler/keel/internal/maskgrammar"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 // Rule adds a consumer-specific mask. ID is a 1–64 byte ASCII label containing
@@ -67,7 +67,7 @@ func (b *Builder) Build() (*Engine, error) {
 		ids[r.id] = true
 	}
 	for _, r := range b.state().rules {
-		if !maskgrammar.ValidLabel(r.ID) {
+		if !redaction.ValidLabel(r.ID) {
 			return nil, fmt.Errorf("keel/redact: invalid rule ID %q", r.ID)
 		}
 		if ids[r.ID] {

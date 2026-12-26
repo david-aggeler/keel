@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/david-aggeler/keel/internal/maskgrammar"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 // SkippedSecret describes a rejected registration without retaining its value.
@@ -136,7 +136,7 @@ func (b *Builder) buildRegistry() (*registryEngine, error) {
 	}
 	seen := map[registration]bool{}
 	for _, a := range r.added {
-		if !maskgrammar.ValidLabel(a.label) {
+		if !redaction.ValidLabel(a.label) {
 			return nil, fmt.Errorf("keel/redact: invalid secret label")
 		}
 		if seen[a] {
@@ -474,7 +474,7 @@ func (m *markerIndex) inside(start, end int) markerKind {
 		marker := m.s[left : right+1]
 		if marker == "[REDACTED]" {
 			v = markerOwn
-		} else if label, ok := maskgrammar.MarkerLabel(marker); ok {
+		} else if label, ok := redaction.MarkerLabel(marker); ok {
 			v = markerForeign
 			if m.own[label] {
 				v = markerOwn

@@ -1,11 +1,11 @@
-// Package maskgrammar is the one statement in code of the redaction marker
+// Package redaction is the one statement in code of the redaction marker
 // grammar, the masked form of a masked-authority URL as text, the built-in
 // credential query keys, the token prefixes of a URL user and the query pair
 // grammar. keel/redact and keel/secret both read it, so a rule and a loader
 // never disagree on what a marker is (keel/issue-322).
 //
 // The package imports only the standard library and no regexp.
-package maskgrammar
+package redaction
 
 import (
 	"net/url"

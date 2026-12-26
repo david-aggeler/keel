@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/david-aggeler/keel/internal/maskgrammar"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 var secretType = reflect.TypeFor[Secret]()
@@ -145,7 +145,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 			return
 		}
 		if !exists {
-			if !maskgrammar.ValidLabel(path) {
+			if !redaction.ValidLabel(path) {
 				w.fail("invalid secret label under", parent)
 				return
 			}
@@ -181,7 +181,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 	}
 	// Keep diagnostic parent paths valid even when several ancestors exceed the limit.
 	safe := parent
-	if maskgrammar.ValidLabel(path) {
+	if redaction.ValidLabel(path) {
 		safe = path
 	}
 	switch v.Kind() {
@@ -218,7 +218,7 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 		sort.Slice(keys, func(i, j int) bool { return keys[i].String() < keys[j].String() })
 		positional := false
 		for _, k := range keys {
-			if !maskgrammar.ValidLabel(k.String()) {
+			if !redaction.ValidLabel(k.String()) {
 				positional = true
 			}
 		}

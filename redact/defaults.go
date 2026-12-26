@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/david-aggeler/keel/internal/maskgrammar"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 // The first six rules preserve the v0.19.0 markers. Each rule's literal
@@ -23,9 +23,9 @@ const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+):?@`)
-	credParamRegex     = regexp.MustCompile(`(?i)((?:` + keyAlternation(maskgrammar.PasswordKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
-	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:` + keyAlternation(maskgrammar.APIKeyKeys()) + `)[ \t]*=[ \t]*(` + parameterValue + `)`)
-	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:` + keyAlternation(maskgrammar.TokenKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
+	credParamRegex     = regexp.MustCompile(`(?i)((?:` + keyAlternation(redaction.PasswordKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
+	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:` + keyAlternation(redaction.APIKeyKeys()) + `)[ \t]*=[ \t]*(` + parameterValue + `)`)
+	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:` + keyAlternation(redaction.TokenKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 	bearerAnchored     = regexp.MustCompile(`^(?:` + bearerRegex.String() + `)`)
 )
@@ -38,7 +38,7 @@ var defaultRules = []compiledRule{
 	}},
 	{id: "url_token_user", trigger: "://", re: dsnRegex, replacement: func(match string) string {
 		parts := dsnRegex.FindStringSubmatch(match)
-		if maskgrammar.HasTokenUserPrefix(parts[1]) || strings.EqualFold(parts[2], oauthBasicPassword) {
+		if redaction.HasTokenUserPrefix(parts[1]) || strings.EqualFold(parts[2], oauthBasicPassword) {
 			return "://***:" + parts[2] + "@"
 		}
 		return match
