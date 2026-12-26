@@ -44,7 +44,7 @@ func fixtureURL(t *testing.T, index int, parts urlParts) string {
 
 // fillFixtureURL assembles the parts, then requires the run-log collector to
 // record exactly the selected shape for the result: scheme, userinfo form,
-// port, depth, the decoded query-key multiset and fragment.
+// port, depth, the decoded query keys with their counts and fragment.
 func fillFixtureURL(shape redactdata.URLShape, parts urlParts) (string, error) {
 	scheme := shape.Scheme
 	if parts.upperScheme {
@@ -135,13 +135,13 @@ func TestFixtureURLRejectsShapeMismatch(t *testing.T) {
 		{"empty password for user-password", 2, urlParts{user: "app:", host: "h.example", path: "/r"}},
 		{"userinfo on none", 3, urlParts{user: "app", host: "h.example", path: "/p"}},
 		{"depth", 3, urlParts{host: "h.example", path: "/a/b"}},
-		{"fragment on unfragmented", 3, urlParts{host: "h.example", path: "/p", fragment: "f"}},
+		{"fragment on shape without one", 3, urlParts{host: "h.example", path: "/p", fragment: "f"}},
 	} {
 		if raw, err := fillFixtureURL(shapes[c.index].Shape, c.parts); err == nil {
 			t.Errorf("%s: accepted %q for shape %d", c.name, raw, c.index)
 		}
 	}
-	// Positive control: the exact multiset in any order and spelling fits.
+	// Positive control: the same keys and counts in any order and spelling fits.
 	if _, err := fillFixtureURL(shapes[24].Shape, urlParts{host: "h.example", path: "/p", query: "sig=1&%53ig=2&sig=3"}); err != nil {
 		t.Errorf("positive control: %v", err)
 	}
