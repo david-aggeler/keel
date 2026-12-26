@@ -8,6 +8,8 @@ gate:
   excludes:
     # Separate consumer modules exercised by the redactcheck integration tests.
     - redact/redactcheck/testdata/**
+    # Separate consumer modules exercised by the secretcheck integration tests.
+    - secret/secretcheck/testdata/**
     # The .claude tree is generated from the catalog and can carry process prose
     # that should be reviewed in gold rather than spell-checked as product text.
     - .claude/**

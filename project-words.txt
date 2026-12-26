@@ -282,6 +282,8 @@ redactcheck
 
 redacttest
 
+secretcheck
+
 Elts
 
 modfile
