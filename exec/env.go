@@ -11,6 +11,7 @@ import (
 	"unicode"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // Env describes a child's complete environment. Its zero value is empty.
@@ -25,11 +26,42 @@ type envState struct {
 	set      map[string]envValue
 	err      error
 }
+
+// envValue is one set or inherited variable. A typed secret keeps its
+// carrier; the run reads it through Use at each start.
 type envValue struct {
 	value  string
-	secret bool
-	url    *redact.SecretURL
-	unset  bool
+	secret *secret.Value
+	url    *secret.URL
+}
+
+// carrier reports whether v holds a typed secret.
+func (v envValue) carrier() bool { return v.secret != nil || v.url != nil }
+
+// unsetError carries a fixed text and wraps secret.ErrUnset, so errors.Is
+// reaches it while the text names only the variable or host.
+type unsetError struct{ msg string }
+
+func (e *unsetError) Error() string { return e.msg }
+func (e *unsetError) Unwrap() error { return secret.ErrUnset }
+
+// cleartext reads the variable value, through Use for a typed secret.
+func (v envValue) cleartext(name string) (string, error) {
+	if !v.carrier() {
+		return v.value, nil
+	}
+	var value string
+	read := func(c []byte) error { value = string(c); return nil }
+	var err error
+	if v.url != nil {
+		err = v.url.Use(read)
+	} else {
+		err = v.secret.Use(read)
+	}
+	if err != nil {
+		return "", &unsetError{msg: fmt.Sprintf("keel/exec: secret for environment variable %s is not set", name)}
+	}
+	return value, nil
 }
 
 // NewEnv returns an empty environment.
@@ -86,18 +118,24 @@ func (e *Env) SetEntries(entries ...string) *Env {
 	return e
 }
 
-// SetSecret gives a child a typed secret.
-func (e *Env) SetSecret(name string, s redact.Secret) *Env {
+// SetSecret gives a child a typed secret. The run reads it through Use at
+// each start and masks it in the run's records. An unset s fails the start
+// with an error that errors.Is matches to secret.ErrUnset.
+// DHF-REQ: keel/requirement-211
+func (e *Env) SetSecret(name string, s secret.Value) *Env {
 	if e.check(name) {
-		e.data().set[name] = envValue{value: s.Expose(), secret: true, unset: !s.IsSet()}
+		e.data().set[name] = envValue{secret: &s}
 	}
 	return e
 }
 
-// SetSecretURL gives a child a URL with registered credentials.
-func (e *Env) SetSecretURL(name string, u redact.SecretURL) *Env {
+// SetSecretURL gives a child the raw URL. The run masks what
+// redact.Builder.AddSecretURL registers for u. An unset u fails the start as
+// for SetSecret.
+// DHF-REQ: keel/requirement-211
+func (e *Env) SetSecretURL(name string, u secret.URL) *Env {
 	if e.check(name) {
-		e.data().set[name] = envValue{value: u.Expose(), url: &u, unset: !u.IsSet()}
+		e.data().set[name] = envValue{url: &u}
 	}
 	return e
 }
@@ -153,14 +191,14 @@ func (e *Env) resolve(gitFD int) ([]string, error) {
 	sort.Strings(names)
 	result := make([]string, 0, len(names))
 	for _, n := range names {
-		v := values[n]
-		if v.unset {
-			return nil, fmt.Errorf("keel/exec: secret for environment variable %s is not set", n)
+		v, err := values[n].cleartext(n)
+		if err != nil {
+			return nil, err
 		}
-		if strings.ContainsRune(v.value, 0) {
+		if strings.ContainsRune(v, 0) {
 			return nil, fmt.Errorf("keel/exec: invalid value for environment variable %s", n)
 		}
-		result = append(result, n+"="+v.value)
+		result = append(result, n+"="+v)
 	}
 	return result, nil
 }

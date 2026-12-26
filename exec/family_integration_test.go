@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	procexec "github.com/david-aggeler/keel/exec"
-	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/redact"
 	"io"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
+
+	procexec "github.com/david-aggeler/keel/exec"
+	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-210, keel/ac-965
@@ -20,7 +22,7 @@ func TestFamilyChildEngine(t *testing.T) {
 		t.Run(form, func(t *testing.T) {
 			for _, level := range []slog.Level{slog.LevelDebug, slog.LevelInfo} {
 				var out bytes.Buffer
-				e, err := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).Build()
+				e, err := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c")).Build()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -120,7 +122,7 @@ func TestFamilyRunningChild(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("child did not reach barrier")
 	}
-	if err = l.RegisterSecret("late", redact.NewSecret("canary-7f3a9c")); err != nil {
+	if err = l.RegisterSecret("late", secret.New("canary-7f3a9c")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = io.WriteString(send, "go\n"); err != nil {
@@ -257,7 +259,7 @@ func TestFamilyLateRegistrationAcrossTailCut(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("child did not reach barrier")
 	}
-	if err = l.RegisterSecret("late", redact.NewSecret("canary-7f3a9c")); err != nil {
+	if err = l.RegisterSecret("late", secret.New("canary-7f3a9c")); err != nil {
 		t.Fatal(err)
 	}
 	send.Close()

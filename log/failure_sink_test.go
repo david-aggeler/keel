@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/redact"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -15,6 +13,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-217
@@ -33,7 +34,7 @@ func TestFailureHostSinks(t *testing.T) {
 					t.Fatal(err)
 				}
 				defer l.Close()
-				if err := l.RegisterSecret("c", redact.NewSecret("canary-7f3a9c")); err != nil {
+				if err := l.RegisterSecret("c", secret.New("canary-7f3a9c")); err != nil {
 					t.Fatal(err)
 				}
 				e := logging.NewOperationalError("db.down", errors.New("pw canary-7f3a9c refused"))

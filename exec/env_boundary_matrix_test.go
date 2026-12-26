@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-967
@@ -30,7 +30,7 @@ func TestEnvironmentBoundaryMatrix(t *testing.T) {
 		env  *procexec.Env
 		want string
 	}{
-		{procexec.NewEnv().Inherit("PATH", "HOME", "MISSING").Set("HOME", "/x").SetSecret("TOKEN", redact.NewSecret("canary-7f3a9c")), "HOME=/x\nPATH=/usr/bin:/bin\nTOKEN=canary-7f3a9c\n"},
+		{procexec.NewEnv().Inherit("PATH", "HOME", "MISSING").Set("HOME", "/x").SetSecret("TOKEN", secret.New("canary-7f3a9c")), "HOME=/x\nPATH=/usr/bin:/bin\nTOKEN=canary-7f3a9c\n"},
 		{procexec.NewEnv(), ""}, {&procexec.Env{}, ""},
 		{procexec.NewEnv().InheritAll(), strings.Join(parent, "\n") + "\n"}, {nil, strings.Join(parent, "\n") + "\n"},
 		{procexec.NewEnv().SetEntries("A=1", "B=x=y", "A=2"), "A=2\nB=x=y\n"},

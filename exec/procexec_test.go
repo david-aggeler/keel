@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/david-aggeler/keel/redact"
-	"github.com/david-aggeler/keel/term"
 	"log/slog"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/david-aggeler/keel/secret"
+	"github.com/david-aggeler/keel/term"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
@@ -137,7 +138,7 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 		ConsoleWriter: &logBuf,
 	})
 	longArg := strings.Repeat("long-visible-argument-", 12)
-	secret := "super-secret-token"
+	raw := "super-secret-token"
 
 	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
@@ -146,9 +147,9 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 			"-c",
 			"printf 'during stdout\n'; printf 'during stderr\n' >&2",
 			longArg,
-			secret,
+			raw,
 		},
-		Env: procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
+		Env: procexec.NewEnv().SetSecret("test_secret", secret.New(raw)),
 	})
 	if err != nil {
 		t.Fatalf("Start returned error: %v", err)
@@ -183,7 +184,7 @@ func TestProcessStartLogsStructuredLifecycleAndRedactsSensitiveArgs(t *testing.T
 	if strings.Contains(commandLine, "...") {
 		t.Fatalf("process_start command_line = %q, must not be abbreviated", commandLine)
 	}
-	if strings.Contains(commandLine, secret) {
+	if strings.Contains(commandLine, raw) {
 		t.Fatalf("process_start command_line leaked sensitive arg: %q", commandLine)
 	}
 	if got, ok := start["working_dir"].(string); !ok || got == "" {

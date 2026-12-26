@@ -20,6 +20,19 @@ var keelCleartextAccessAllowed = []string{
 	"github.com/david-aggeler/keel/secret.assemble",
 	// The key's cleartext derives the masked authority alias.
 	"github.com/david-aggeler/keel/secret.URL.WithMaskedAuthority",
+	// keel/redact registers values and derives pseudonyms (keel/requirement-208,
+	// keel/requirement-209, keel/requirement-214).
+	"github.com/david-aggeler/keel/redact.cleartextOf",
+	"github.com/david-aggeler/keel/redact.Builder.AddSecretURL",
+	"github.com/david-aggeler/keel/redact.configWalk.leaf",
+	"github.com/david-aggeler/keel/redact.Pseudonym",
+	// keel/exec hands secrets to a child and masks them in the run
+	// (keel/requirement-211).
+	"github.com/david-aggeler/keel/exec.envValue.cleartext",
+	"github.com/david-aggeler/keel/exec.Env.SetGitCredential",
+	"github.com/david-aggeler/keel/exec.Env.gitPipes",
+	"github.com/david-aggeler/keel/exec.environmentLogger",
+	"github.com/david-aggeler/keel/exec.newSecretStdin",
 }
 
 // cleartextAccessOnTrackedPackages runs secretcheck over the gate's tracked

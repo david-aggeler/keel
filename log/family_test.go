@@ -6,19 +6,21 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-210, keel/ac-964, keel/ac-989, keel/ac-990, keel/ac-991, keel/ac-1024
 func TestLoggerFamily(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).Build()
+	e, err := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +47,7 @@ func TestLoggerFamily(t *testing.T) {
 	if !strings.Contains(b.String(), `"k":"v"`) {
 		t.Fatal("FromSlog lost bound attribute")
 	}
-	if err := bound.RegisterSecret("late", redact.NewSecret("second-1b2c3d")); err != nil {
+	if err := bound.RegisterSecret("late", secret.New("second-1b2c3d")); err != nil {
 		t.Fatal(err)
 	}
 	b.Reset()
@@ -61,7 +63,7 @@ func TestLoggerFamily(t *testing.T) {
 	if !strings.Contains(b.String(), `"bound":"[REDACTED:late]"`) {
 		t.Fatal("lost masked bound attribute")
 	}
-	if err := logging.FromSlog(l.Slog()).RegisterSecret("converted", redact.NewSecret("converted-canary")); err != nil {
+	if err := logging.FromSlog(l.Slog()).RegisterSecret("converted", secret.New("converted-canary")); err != nil {
 		t.Fatal(err)
 	}
 	b.Reset()
@@ -74,7 +76,7 @@ func TestLoggerFamily(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if err := l.RegisterSecret(fmt.Sprintf("v%d", i), redact.NewSecret(fmt.Sprintf("unique-canary-%03d", i))); err != nil {
+			if err := l.RegisterSecret(fmt.Sprintf("v%d", i), secret.New(fmt.Sprintf("unique-canary-%03d", i))); err != nil {
 				t.Error(err)
 			}
 			l.Info("concurrent")
@@ -90,7 +92,7 @@ func TestLoggerFamily(t *testing.T) {
 	}
 	for _, tc := range []struct{ label, value, reason string }{{"a b", "valid-canary", "invalid secret label"}, {"x", "", "too_short"}, {"x", "1234567", "too_short"}, {"x", "long\ncanary", "multiline"}, {"x", strings.Repeat("x", 4097), "too_long"}} {
 		old := l.Redactor()
-		err := l.RegisterSecret(tc.label, redact.NewSecret(tc.value))
+		err := l.RegisterSecret(tc.label, secret.New(tc.value))
 		if err == nil || !strings.HasPrefix(err.Error(), "keel/log: ") || !strings.Contains(err.Error(), tc.reason) || l.Redactor() != old {
 			t.Fatalf("atomic rejection: %v", err)
 		}
@@ -112,7 +114,7 @@ func TestLoggerFamily(t *testing.T) {
 	if plain.Redactor() != redact.Default() {
 		t.Fatal("New default engine")
 	}
-	u, err := redact.ParseSecretURL("postgres://app:valid-canary@h/x")
+	u, err := secret.ParseURL("postgres://app:valid-canary@h/x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +122,7 @@ func TestLoggerFamily(t *testing.T) {
 		if x.Redactor() != redact.Default() {
 			t.Fatal("default engine")
 		}
-		if err := x.RegisterSecret("x", redact.NewSecret("valid-canary")); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
+		if err := x.RegisterSecret("x", secret.New("valid-canary")); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
 			t.Fatal(err)
 		}
 		if err := x.RegisterSecretURL("db", u); err == nil || err.Error() != "keel/log: logger is not a keel logger" {
@@ -134,7 +136,7 @@ func TestLoggerFamily(t *testing.T) {
 
 // DHF-TEST: keel/requirement-210, keel/ac-989, keel/ac-990, keel/ac-991
 func TestFamilyWarningsAndURL(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("a", redact.NewSecret("tiny")).AddSecret("b", redact.NewSecret("long\nvalue")).AddSecret("c", redact.NewSecret("public-canary")).ExcludePublicDefaults("public-canary").Build()
+	e, err := redact.NewBuilder().AddSecret("a", secret.New("tiny")).AddSecret("b", secret.New("long\nvalue")).AddSecret("c", secret.New("public-canary")).ExcludePublicDefaults("public-canary").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,11 +172,11 @@ func TestFamilyWarningsAndURL(t *testing.T) {
 		}
 	}
 	old := l.Redactor()
-	err = l.RegisterSecret("x", redact.NewSecret("public-canary"))
+	err = l.RegisterSecret("x", secret.New("public-canary"))
 	if err == nil || !strings.Contains(err.Error(), "public_default") || !strings.Contains(err.Error(), "x") || strings.Contains(err.Error(), "public-canary") || l.Redactor() != old {
 		t.Fatal("exclusion lost in family registration")
 	}
-	u, err := redact.ParseSecretURL("postgres://app:pw-canary-7f3a9c@h/x")
+	u, err := secret.ParseURL("postgres://app:pw-canary-7f3a9c@h/x")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +219,7 @@ func TestFamilyBoundValueSnapshot(t *testing.T) {
 		return slog.StringValue(value)
 	}))))
 	value = "changed-value"
-	if err := l.RegisterSecret("late", redact.NewSecret("snapshot-canary")); err != nil {
+	if err := l.RegisterSecret("late", secret.New("snapshot-canary")); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -259,7 +261,7 @@ func TestFamilyBoundAnySnapshot(t *testing.T) {
 	}))
 	boundCalls := calls
 	value = "changed-value"
-	if err := l.RegisterSecret("late", redact.NewSecret("snapshot-canary")); err != nil {
+	if err := l.RegisterSecret("late", secret.New("snapshot-canary")); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

@@ -2,15 +2,16 @@ package claude
 
 import (
 	"context"
-	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/exec/codex"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	procexec "github.com/david-aggeler/keel/exec"
+	"github.com/david-aggeler/keel/exec/codex"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-156, keel/ac-643, keel/ac-969, keel/ac-1015
@@ -75,7 +76,7 @@ func TestAdapterSecretErrors(t *testing.T) {
 		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		env := procexec.NewEnv().SetSecret("DB_PW", redact.NewSecret(canary))
+		env := procexec.NewEnv().SetSecret("DB_PW", secret.New(canary))
 		var err error
 		if adapter == "claude" {
 			_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env})
@@ -112,7 +113,7 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' '"+event+"'\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
-		env := procexec.NewEnv().SetSecret("DB_PW", redact.NewSecret(canary))
+		env := procexec.NewEnv().SetSecret("DB_PW", secret.New(canary))
 		var err error
 		var exit int
 		if adapter == "claude" {

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 const pipeSecret = "pipe-canary-quokka"
@@ -19,7 +19,7 @@ const pipeSecret = "pipe-canary-quokka"
 func gitPipeEnv(t *testing.T) *procexec.Env {
 	t.Helper()
 	home := t.TempDir()
-	return procexec.NewEnv().Inherit("PATH").Set("HOME", home).Set("GIT_CONFIG_NOSYSTEM", "1").SetGitCredential("https://a.example", "ua", redact.NewSecret(pipeSecret))
+	return procexec.NewEnv().Inherit("PATH").Set("HOME", home).Set("GIT_CONFIG_NOSYSTEM", "1").SetGitCredential("https://a.example", "ua", secret.New(pipeSecret))
 }
 
 func runPipe(t *testing.T, req procexec.Request) string {
@@ -122,7 +122,7 @@ func TestGitCredentialSecondReadFailsClosed(t *testing.T) {
 
 // DHF-TEST: keel/requirement-211, keel/ac-998, keel/ac-1072
 func TestGitCredentialPipeLimits(t *testing.T) {
-	long := redact.NewSecret(strings.Repeat("s", 4096))
+	long := secret.New(strings.Repeat("s", 4096))
 	_, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().SetGitCredential("https://h", "u", long)})
 	if err == nil || err.Error() != "keel/exec: invalid git credential for https://h" {
 		t.Fatalf("over-long credential: %v", err)

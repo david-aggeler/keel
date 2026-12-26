@@ -128,7 +128,7 @@ func GenerateFrom(source []byte, report redactdata.Report) ([]byte, error) {
 		return nil, err
 	}
 	result := Data{Mounts: spec.Mounts, Precision: spec.Precision}
-	engine, err := redact.NewBuilder().AddSecret("fixture", redact.NewSecret(spec.Synthetic)).Build()
+	engine, err := redact.NewBuilder().AddSecret("fixture", secret.New(spec.Synthetic)).Build()
 	if err != nil {
 		return nil, err
 	}

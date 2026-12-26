@@ -12,7 +12,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/log/logtest"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-1037
@@ -37,7 +37,7 @@ func TestEnvironmentLateRegistrationIsolation(t *testing.T) {
 		ready := make(chan struct{}, 1)
 		value := []string{"alpha-secret-123", "bravo-secret-456"}[i]
 		status := []string{"3", "0"}[i]
-		p, startErr := procexec.Start(ctx, procexec.Request{Logger: l, Program: "/bin/sh", Args: []string{"-c", "printf 'ready\\n'; read late; read a; read b; printf '%s\\n' \"$late\" \"$a\" \"$b\"; exit " + status}, Env: procexec.NewEnv().SetSecret(label, redact.NewSecret(value)), Stdin: input, Stdout: readyWriter{ready: ready}})
+		p, startErr := procexec.Start(ctx, procexec.Request{Logger: l, Program: "/bin/sh", Args: []string{"-c", "printf 'ready\\n'; read late; read a; read b; printf '%s\\n' \"$late\" \"$a\" \"$b\"; exit " + status}, Env: procexec.NewEnv().SetSecret(label, secret.New(value)), Stdin: input, Stdout: readyWriter{ready: ready}})
 		if startErr != nil {
 			t.Fatal(startErr)
 		}
@@ -48,7 +48,7 @@ func TestEnvironmentLateRegistrationIsolation(t *testing.T) {
 			t.Fatal("child did not reach barrier")
 		}
 	}
-	if err = l.RegisterSecret("late", redact.NewSecret("canary-7f3a9c")); err != nil {
+	if err = l.RegisterSecret("late", secret.New("canary-7f3a9c")); err != nil {
 		t.Fatal(err)
 	}
 	for i, c := range children {

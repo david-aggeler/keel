@@ -8,17 +8,27 @@ import (
 	"strconv"
 
 	"github.com/david-aggeler/keel/internal/redaction"
+	"github.com/david-aggeler/keel/secret"
 )
 
-var secretType = reflect.TypeFor[Secret]()
-var secretURLType = reflect.TypeFor[SecretURL]()
+var (
+	secretType     = reflect.TypeFor[secret.Value]()
+	secretURLType  = reflect.TypeFor[secret.URL]()
+	cleartextType  = reflect.TypeFor[secret.Cleartext]()
+	urlBuilderType = reflect.TypeFor[secret.URLBuilder]()
+)
 
 // AddConfig registers set typed secrets under their exported configuration paths.
-// Cycles terminate the current branch. Unreachable secrets and invalid paths are
-// accumulated and reported by Build without exposing configuration values.
+// A secret.Value and a secret.URL are leaves; the walk does not enter them. A
+// URL is registered with its declared keys and properties as the carrier holds
+// them when the walk runs, and repeated copies of one raw URL register the union
+// of their sets under the label of the path visited first. A secret.Cleartext
+// or a secret.URLBuilder is a Build error that names the path. Cycles terminate
+// the current branch. Unreachable secrets and invalid paths are accumulated and
+// reported by Build without exposing configuration values.
 // DHF-REQ: keel/requirement-208
 func (b *Builder) AddConfig(root any) *Builder {
-	w := configWalk{builder: b, active: make(map[configVisit]bool), seen: make(map[string]configRegistration)}
+	w := configWalk{builder: b, active: make(map[configVisit]bool), seen: make(map[string]string)}
 	w.walk(reflect.ValueOf(root), "", "")
 	return b
 }
@@ -31,12 +41,8 @@ type configVisit struct {
 type configWalk struct {
 	builder *Builder
 	active  map[configVisit]bool
-	seen    map[string]configRegistration
-}
-
-type configRegistration struct {
-	label       string
-	secret, url bool
+	// seen maps a raw value to the label of the path visited first.
+	seen map[string]string
 }
 
 func configIdentity(v reflect.Value) configVisit {
@@ -97,8 +103,14 @@ func (w *configWalk) fail(message, path string) {
 	w.builder.state().configErrors = append(w.builder.state().configErrors, fmt.Errorf("keel/redact: %s %s", message, path))
 }
 
+// configSecretType reports whether t is a type of keel/secret that a
+// configuration may not hide: a carrier, a Cleartext or a URLBuilder.
+func configSecretType(t reflect.Type) bool {
+	return t == secretType || t == secretURLType || t == cleartextType || t == urlBuilderType
+}
+
 func configHasSecret(t reflect.Type, seen map[reflect.Type]bool) bool {
-	if t == secretType || t == secretURLType {
+	if configSecretType(t) {
 		return true
 	}
 	if seen[t] {
@@ -124,41 +136,15 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 	if !v.IsValid() {
 		return
 	}
-	if v.Type() == secretType || v.Type() == secretURLType {
-		var raw string
-		isURL := v.Type() == secretURLType
-		if isURL {
-			value := v.Interface().(SecretURL)
-			if !value.IsSet() {
-				return
-			}
-			raw = value.Expose()
-		} else {
-			value := v.Interface().(Secret)
-			if !value.IsSet() {
-				return
-			}
-			raw = value.Expose()
-		}
-		entry, exists := w.seen[raw]
-		if exists && ((isURL && entry.url) || (!isURL && entry.secret)) {
-			return
-		}
-		if !exists {
-			if !redaction.ValidLabel(path) {
-				w.fail("invalid secret label under", parent)
-				return
-			}
-			entry.label = path
-		}
-		if isURL {
-			w.builder.AddSecretURL(entry.label, v.Interface().(SecretURL))
-			entry.url = true
-		} else {
-			w.builder.AddSecret(entry.label, v.Interface().(Secret))
-			entry.secret = true
-		}
-		w.seen[raw] = entry
+	switch v.Type() {
+	case cleartextType:
+		w.fail("secret.Cleartext in configuration at", path)
+		return
+	case urlBuilderType:
+		w.fail("secret.URLBuilder in configuration at", path)
+		return
+	case secretType, secretURLType:
+		w.leaf(v, path, parent)
 		return
 	}
 	switch v.Kind() {
@@ -229,6 +215,37 @@ func (w *configWalk) walk(v reflect.Value, path, parent string) {
 			}
 			w.walk(v.MapIndex(k), child(name), safe)
 		}
+	}
+}
+
+// leaf registers one carrier. The walk reaches exported fields only, so
+// Interface is safe here.
+func (w *configWalk) leaf(v reflect.Value, path, parent string) {
+	var raw string
+	read := func(c []byte) error { raw = string(c); return nil }
+	isURL := v.Type() == secretURLType
+	if isURL {
+		if v.Interface().(secret.URL).Use(read) != nil {
+			return
+		}
+	} else if v.Interface().(secret.Value).Use(read) != nil {
+		return
+	}
+	label, exists := w.seen[raw]
+	if !exists {
+		if !redaction.ValidLabel(path) {
+			w.fail("invalid secret label under", parent)
+			return
+		}
+		label = path
+		w.seen[raw] = label
+	}
+	// Build drops a repeated registration, so each occurrence adds only what
+	// its own carrier adds: the union of the sets.
+	if isURL {
+		w.builder.AddSecretURL(label, v.Interface().(secret.URL))
+	} else {
+		w.builder.AddSecret(label, v.Interface().(secret.Value))
 	}
 }
 

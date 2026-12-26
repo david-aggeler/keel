@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-208 keel/ac-958 keel/ac-959
@@ -23,7 +24,7 @@ func TestAddConfig(t *testing.T) {
 		return b
 	}
 	t.Run("paths", func(t *testing.T) {
-		u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "d" + "b" + "p" + "a" + "s" + "s" + "w" + "o" + "r" + "d" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
+		u, err := secret.ParseURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "d" + "b" + "p" + "a" + "s" + "s" + "w" + "o" + "r" + "d" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -31,22 +32,22 @@ func TestAddConfig(t *testing.T) {
 		n := &node{}
 		n.Next = n
 		cfg := struct {
-			Database struct{ URL redact.SecretURL }
-			Tokens   []redact.Secret
-			Peers    map[string]redact.Secret
-			Hosts    map[string]redact.Secret
-			Unset    redact.Secret
-			Zone     struct{ Copy redact.Secret }
+			Database struct{ URL secret.URL }
+			Tokens   []secret.Value
+			Peers    map[string]secret.Value
+			Hosts    map[string]secret.Value
+			Unset    secret.Value
+			Zone     struct{ Copy secret.Value }
 			Cycle    *node
 			Array    [1]any
 		}{}
 		cfg.Database.URL = u
-		cfg.Tokens = []redact.Secret{redact.NewSecret("firstvalue987"), redact.NewSecret("secondvalue987")}
-		cfg.Peers = map[string]redact.Secret{"eu": redact.NewSecret("europevalue987")}
-		cfg.Hosts = map[string]redact.Secret{"a b": redact.NewSecret("hostfirst987"), "c": redact.NewSecret("hostsecond987")}
+		cfg.Tokens = []secret.Value{secret.New("firstvalue987"), secret.New("secondvalue987")}
+		cfg.Peers = map[string]secret.Value{"eu": secret.New("europevalue987")}
+		cfg.Hosts = map[string]secret.Value{"a b": secret.New("hostfirst987"), "c": secret.New("hostsecond987")}
 		cfg.Zone.Copy = cfg.Tokens[0]
 		cfg.Cycle = n
-		s := redact.NewSecret("arrayvalue987")
+		s := secret.New("arrayvalue987")
 		cfg.Array[0] = &s
 		e, err := add(t, &cfg).Build()
 		if err != nil {
@@ -65,18 +66,18 @@ func TestAddConfig(t *testing.T) {
 	})
 	t.Run("errors", func(t *testing.T) {
 		type auth struct {
-			token  redact.Secret
-			hidden []redact.SecretURL
+			token  secret.Value
+			hidden []secret.URL
 		}
-		type key struct{ S *redact.Secret }
+		type key struct{ S *secret.Value }
 		cfg := struct {
 			Auth  auth
 			Peers map[key]string
-			Long  map[string]redact.Secret
+			Long  map[string]secret.Value
 		}{}
-		cfg.Auth = auth{token: redact.Secret{}, hidden: nil}
+		cfg.Auth = auth{token: secret.Value{}, hidden: nil}
 		cfg.Peers = map[key]string{}
-		cfg.Long = map[string]redact.Secret{strings.Repeat("x", 64): redact.NewSecret("privatevalue987")}
+		cfg.Long = map[string]secret.Value{strings.Repeat("x", 64): secret.New("privatevalue987")}
 		e, err := add(t, &cfg).Build()
 		if e != nil || err == nil {
 			t.Fatalf("engine=%v err=%v", e, err)
@@ -97,7 +98,7 @@ func TestAddConfigBoundaries(t *testing.T) {
 	t.Run("overlapping slices", func(t *testing.T) {
 		s := make([]any, 2)
 		s[0] = s
-		s[1] = redact.NewSecret("privatevalue987")
+		s[1] = secret.New("privatevalue987")
 		e, err := redact.NewBuilder().AddConfig(s[:1]).Build()
 		if err != nil {
 			t.Fatal(err)
@@ -107,14 +108,14 @@ func TestAddConfigBoundaries(t *testing.T) {
 		}
 	})
 	t.Run("private contents", func(t *testing.T) {
-		secret := redact.NewSecret("privatevalue987")
-		u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "p" + "r" + "i" + "v" + "a" + "t" + "e" + "v" + "a" + "l" + "u" + "e" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
+		sv := secret.New("privatevalue987")
+		u, err := secret.ParseURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "p" + "r" + "i" + "v" + "a" + "t" + "e" + "v" + "a" + "l" + "u" + "e" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		cycle := make([]any, 2)
-		cycle[0], cycle[1] = cycle, secret
-		for _, hidden := range []any{secret, u, &secret, []any{secret}, map[string]any{"a b": u}, cycle, nil} {
+		cycle[0], cycle[1] = cycle, sv
+		for _, hidden := range []any{sv, u, &sv, []any{sv}, map[string]any{"a b": u}, cycle, nil} {
 			cfg := struct{ hidden any }{hidden: hidden}
 			e, err := redact.NewBuilder().AddConfig(cfg).Build()
 			if hidden == nil {
@@ -129,11 +130,11 @@ func TestAddConfigBoundaries(t *testing.T) {
 		}
 	})
 	t.Run("set private and pointer key", func(t *testing.T) {
-		s := redact.NewSecret("privatevalue987")
+		s := secret.New("privatevalue987")
 		cfg := struct {
-			token redact.Secret
-			Peers map[*redact.Secret]string
-		}{s, map[*redact.Secret]string{&s: "a b"}}
+			token secret.Value
+			Peers map[*secret.Value]string
+		}{s, map[*secret.Value]string{&s: "a b"}}
 		e, err := redact.NewBuilder().AddConfig(cfg).Build()
 		if e != nil || err == nil {
 			t.Fatal("expected error")
@@ -148,14 +149,14 @@ func TestAddConfigBoundaries(t *testing.T) {
 		}
 	})
 	t.Run("ignored invalid paths", func(t *testing.T) {
-		s := redact.NewSecret("privatevalue987")
+		s := secret.New("privatevalue987")
 		cfg := struct {
-			First redact.Secret
+			First secret.Value
 			Long  map[string]any
 		}{s, map[string]any{
-			strings.Repeat("x", 64): redact.Secret{},
+			strings.Repeat("x", 64): secret.Value{},
 			strings.Repeat("y", 64): s,
-			strings.Repeat("z", 64): redact.SecretURL{},
+			strings.Repeat("z", 64): secret.URL{},
 		}}
 		e, err := redact.NewBuilder().AddConfig(cfg).Build()
 		if err != nil {
@@ -170,14 +171,14 @@ func TestAddConfigBoundaries(t *testing.T) {
 	})
 	t.Run("mixed types", func(t *testing.T) {
 		raw := ("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "u" + "s" + "e" + "r" + ":" + "p" + "r" + "i" + "v" + "a" + "t" + "e" + "v" + "a" + "l" + "u" + "e" + "9" + "8" + "7" + "@" + "e" + "x" + "a" + "m" + "p" + "l" + "e" + "." + "o" + "r" + "g")
-		u, err := redact.ParseSecretURL(raw)
+		u, err := secret.ParseURL(raw)
 		if err != nil {
 			t.Fatal(err)
 		}
 		cfg := struct {
-			A redact.Secret
-			B redact.SecretURL
-		}{redact.NewSecret(raw), u}
+			A secret.Value
+			B secret.URL
+		}{secret.New(raw), u}
 		e, err := redact.NewBuilder().AddConfig(cfg).Build()
 		if err != nil {
 			t.Fatal(err)
@@ -197,8 +198,8 @@ func TestAddConfigSecretFreeMaps(t *testing.T) {
 	} {
 		cfg := struct {
 			Ports any
-			Token redact.Secret
-		}{ports, redact.NewSecret("privatevalue987")}
+			Token secret.Value
+		}{ports, secret.New("privatevalue987")}
 		e, err := redact.NewBuilder().AddConfig(&cfg).Build()
 		if err != nil || e == nil {
 			t.Fatalf("ports %T: engine=%v err=%v", ports, e, err)

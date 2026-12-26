@@ -8,6 +8,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 type nilEngineLogger struct{ *slog.Logger }
@@ -37,9 +38,10 @@ func TestEnvironmentNilLoggerEngine(t *testing.T) {
 				}
 				label := "TOKEN"
 				if source == "env" {
-					req.Env.SetSecret("TOKEN", redact.NewSecret(raw))
+					req.Env.SetSecret("TOKEN", secret.New(raw))
 				} else {
-					req.Stdin = redact.NewSecret(raw).Reader()
+					s := secret.New(raw)
+					req.SecretStdin = &s
 					label = "stdin"
 				}
 				p, err := procexec.Start(context.Background(), req)

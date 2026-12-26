@@ -2,12 +2,14 @@ package log
 
 import (
 	"fmt"
-	redacted "github.com/david-aggeler/keel/internal/redact"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	redacted "github.com/david-aggeler/keel/internal/redact"
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 type loggerFamily struct {
@@ -48,13 +50,13 @@ func FromSlog(l *slog.Logger) *Logger {
 
 // RegisterSecret adds protection atomically for the whole family.
 // DHF-REQ: keel/requirement-210
-func (l *Logger) RegisterSecret(label string, s redact.Secret) error {
+func (l *Logger) RegisterSecret(label string, s secret.Value) error {
 	return l.register(label, func(b *redact.Builder) { b.AddSecret(label, s) })
 }
 
 // RegisterSecretURL adds URL credentials atomically for the whole family.
 // DHF-REQ: keel/requirement-210
-func (l *Logger) RegisterSecretURL(label string, u redact.SecretURL) error {
+func (l *Logger) RegisterSecretURL(label string, u secret.URL) error {
 	return l.register(label, func(b *redact.Builder) { b.AddSecretURL(label, u) })
 }
 func (l *Logger) register(label string, add func(*redact.Builder)) error {

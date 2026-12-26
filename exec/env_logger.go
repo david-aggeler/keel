@@ -10,6 +10,7 @@ import (
 
 	"github.com/david-aggeler/keel/internal/credentialkey"
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 type runLogger struct {
@@ -85,11 +86,20 @@ func (l *runLogger) ChildOutputLevel() slog.Leveler {
 }
 func (l *runLogger) FailureTailLines() int { return resolveFailureTailLines(l.Logger) }
 
-func environmentLogger(logger Logger, env *Env, entries []string, stdin any) *runLogger {
+// environmentLogger masks the secrets of one run: typed secrets and URLs of
+// env, inherited credential variables, git credentials and the SecretStdin
+// value, each read through Use.
+// DHF-REQ: keel/requirement-211
+func environmentLogger(logger Logger, env *Env, entries []string, stdin *secret.Value) *runLogger {
 	add := func(b *redact.Builder, base *redact.Engine, generic bool) {
-		addSecret := func(label string, s redact.Secret) {
+		addSecret := func(label string, s secret.Value) {
 			// A value already fully masked by the family keeps its existing label.
-			if knownSecretMarker.MatchString(base.RedactString(s.Expose())) {
+			known := false
+			_ = s.Use(func(c []byte) error {
+				known = knownSecretMarker.MatchString(base.RedactString(string(c)))
+				return nil
+			})
+			if known {
 				return
 			}
 			b.AddSecret(label, s)
@@ -108,8 +118,8 @@ func environmentLogger(logger Logger, env *Env, entries []string, stdin any) *ru
 			switch {
 			case specified.url != nil:
 				b.AddSecretURL(label, *specified.url)
-			case specified.secret || !explicit && credentialkey.Sensitive(n):
-				addSecret(label, redact.NewSecret(v))
+			case specified.secret != nil || !explicit && credentialkey.Sensitive(n):
+				addSecret(label, secret.New(v))
 			}
 		}
 		// A git credential reaches git over a pipe, not a variable; the run
@@ -123,8 +133,8 @@ func environmentLogger(logger Logger, env *Env, entries []string, stdin any) *ru
 				addSecret(label, g.secret)
 			}
 		}
-		if r, ok := stdin.(interface{ RedactionSecret() redact.Secret }); ok {
-			addSecret("stdin", r.RedactionSecret())
+		if stdin != nil {
+			addSecret("stdin", *stdin)
 		}
 	}
 	return &runLogger{Logger: logger, add: add}

@@ -3,7 +3,6 @@ package exec_test
 import (
 	"bytes"
 	"context"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"reflect"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // runLifecycle runs req with a JSON logger and returns the single process
@@ -74,7 +74,7 @@ func TestProcessEndRepeatsProgramCommandLineWorkingDirAndProcessID(t *testing.T)
 
 // DHF-TEST: keel/requirement-183 (keel/ac-790)
 func TestProcessEndCommandLineKeepsSensitiveArgumentsRedacted(t *testing.T) {
-	const secret = "end-record-secret-value"
+	const raw = "end-record-secret-value"
 	var logBuf bytes.Buffer
 	logger := mustLogger(t, logging.Config{
 		ConsoleLevel:  slog.LevelDebug,
@@ -84,8 +84,8 @@ func TestProcessEndCommandLineKeepsSensitiveArgumentsRedacted(t *testing.T) {
 	proc, err := procexec.Start(context.Background(), procexec.Request{
 		Logger:  logger,
 		Program: "sh",
-		Args:    []string{"-c", "echo done", secret},
-		Env:     procexec.NewEnv().SetSecret("test_secret", redact.NewSecret(secret)),
+		Args:    []string{"-c", "echo done", raw},
+		Env:     procexec.NewEnv().SetSecret("test_secret", secret.New(raw)),
 	})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
@@ -100,7 +100,7 @@ func TestProcessEndCommandLineKeepsSensitiveArgumentsRedacted(t *testing.T) {
 	if !ok || endLine != startLine {
 		t.Fatalf("process_end command_line = %#v, want byte-identical %q", end["command_line"], startLine)
 	}
-	if strings.Contains(logs, secret) {
+	if strings.Contains(logs, raw) {
 		t.Fatalf("a record contains the sensitive argument:\n%s", logs)
 	}
 }

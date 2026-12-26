@@ -12,7 +12,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/log/logtest"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // A variable name that holds its own value would make a marker that carries
@@ -30,7 +30,7 @@ func TestRunMasksAValueWhoseVariableNameHoldsIt(t *testing.T) {
 	var out bytes.Buffer
 	p, err := procexec.Start(context.Background(), procexec.Request{
 		Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$" + name + "\""},
-		Env:    procexec.NewEnv().Inherit("PATH").SetSecret(name, redact.NewSecret(value)),
+		Env:    procexec.NewEnv().Inherit("PATH").SetSecret(name, secret.New(value)),
 		Logger: l, Stdout: &out,
 	})
 	if err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -12,7 +13,10 @@ import (
 	"strings"
 
 	"github.com/david-aggeler/keel/internal/redaction"
+	"github.com/david-aggeler/keel/secret"
 )
+
+var errInvalidURL = errors.New("keel/redact: invalid secret URL")
 
 // SkippedSecret describes a rejected registration without retaining its value.
 // DHF-REQ: keel/requirement-208
@@ -48,28 +52,55 @@ func (b *Builder) registryState() *registryBuilder {
 	return b.state().registry
 }
 
-// AddSecret registers a value. Validation and exclusion occur at Build.
+// AddSecret registers a value. The builder reads it through Use. Validation
+// and exclusion occur at Build; an unset value is reported as too_short.
 // DHF-REQ: keel/requirement-209
-func (b *Builder) AddSecret(label string, s Secret) *Builder {
+func (b *Builder) AddSecret(label string, s secret.Value) *Builder {
 	r := b.registryState()
-	r.added = append(r.added, registration{label: label, value: s.Expose()})
+	r.added = append(r.added, registration{label: label, value: cleartextOf(s)})
 	return b
 }
 
 // AddBasicAuth registers the standard base64 spelling of user and secret.
-func (b *Builder) AddBasicAuth(label, user string, s Secret) *Builder {
+// DHF-REQ: keel/requirement-209
+func (b *Builder) AddBasicAuth(label, user string, s secret.Value) *Builder {
 	r := b.registryState()
-	r.added = append(r.added, registration{label: label, value: s.Expose(), user: user, basic: true})
-
+	r.added = append(r.added, registration{label: label, value: cleartextOf(s), user: user, basic: true})
 	return b
 }
 
-// AddSecretURL registers URL credentials: the password, a token user (token
-// prefix, token-only userinfo or user:x-oauth-basic), the Basic-auth form, and
-// the values of credential query parameters.
-// DHF-REQ: keel/requirement-207, keel/requirement-209
-func (b *Builder) AddSecretURL(label string, u SecretURL) *Builder {
-	c, err := parseURLCredentials(u.Expose())
+// cleartextOf reads a Value through Use. An unset Value gives "".
+func cleartextOf(s secret.Value) string {
+	var value string
+	_ = s.Use(func(b []byte) error {
+		value = string(b)
+		return nil
+	})
+	return value
+}
+
+// AddSecretURL registers the credential parts of a URL: the password, a token
+// user (token prefix, token-only userinfo, user:x-oauth-basic or an empty
+// password), the Basic-auth form, and the value of each query pair under a
+// declared or built-in credential key, decoded and in the spelling the URL
+// uses. With the masked-query property it also registers the raw query; for a
+// masked-authority URL also the whole raw URL, Host() and the host without the
+// port, a host candidate shorter than 8 bytes dropped without a skip entry.
+// The URL path, the tag and the masking key are never registered. The
+// declared keys and the two properties come through the internal seam of
+// keel/secret, never as cleartext. An unset URL registers nothing.
+// DHF-REQ: keel/requirement-209
+func (b *Builder) AddSecretURL(label string, u secret.URL) *Builder {
+	props, ok := redaction.URLPropertiesOf(u)
+	if !ok || !u.IsSet() {
+		return b
+	}
+	var raw string
+	_ = u.Use(func(c []byte) error {
+		raw = string(c)
+		return nil
+	})
+	c, err := parseURLCredentials(raw, props.DeclaredQueryKeys)
 	if err != nil {
 		return b
 	}
@@ -77,14 +108,107 @@ func (b *Builder) AddSecretURL(label string, u SecretURL) *Builder {
 	for _, v := range c.values {
 		r.added = append(r.added, registration{label: label, value: v.value, spelling: v.spelling})
 	}
-	if c.parsed.User != nil {
-		// An empty password has no Basic form worth a value; the default
-		// authorization rule masks the header.
-		if password, ok := c.parsed.User.Password(); ok && password != "" {
-			b.AddBasicAuth(label, c.parsed.User.Username(), NewSecret(password))
+	if c.basicUser != "" || c.basicPassword != "" {
+		r.added = append(r.added, registration{label: label, value: c.basicPassword, user: c.basicUser, basic: true})
+	}
+	if props.MaskedQuery && c.rawQuery != "" {
+		r.added = append(r.added, registration{label: label, value: c.rawQuery})
+	}
+	if props.MaskedAuthority {
+		r.added = append(r.added, registration{label: label, value: raw})
+		host := u.Host()
+		hostname := (&url.URL{Host: host}).Hostname()
+		for _, candidate := range []string{host, hostname} {
+			if len(candidate) >= minRegisteredLen {
+				r.added = append(r.added, registration{label: label, value: candidate})
+			}
 		}
 	}
 	return b
+}
+
+// minRegisteredLen is the length rule of a registered value: shorter values
+// are skipped as too_short.
+const minRegisteredLen = 8
+
+// urlCredentials holds the credential parts of one URL to register, each
+// value with its raw spelling, the Basic-auth pair and the raw query.
+type urlCredentials struct {
+	values                   []urlValue
+	basicUser, basicPassword string
+	rawQuery                 string
+}
+
+type urlValue struct{ value, spelling string }
+
+// oauthBasicPassword is the constant password of the GitHub and Gitea token
+// form user:x-oauth-basic, in which the user is the token.
+const oauthBasicPassword = "x-oauth-basic"
+
+// parseURLCredentials locates the userinfo credentials and the values under
+// declared or built-in credential query keys in raw. It works on the raw bytes
+// with the query pair grammar of keel/secret, so both read one grammar.
+func parseURLCredentials(raw string, declared []string) (urlCredentials, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme == "" || !strings.HasPrefix(raw[len(parsed.Scheme)+1:], "//") {
+		return urlCredentials{}, errInvalidURL
+	}
+	var c urlCredentials
+	start := len(parsed.Scheme) + 3
+	authorityEnd := len(raw)
+	if i := strings.IndexAny(raw[start:], "/?#"); i >= 0 {
+		authorityEnd = start + i
+	}
+	if parsed.User != nil {
+		// net/url accepts literal @ bytes inside userinfo; only the last @
+		// terminates it.
+		end := start + strings.LastIndexByte(raw[start:authorityEnd], '@')
+		userinfo := raw[start:end]
+		user := parsed.User.Username()
+		password, hasPassword := parsed.User.Password()
+		colon := strings.IndexByte(userinfo, ':')
+		oauth := hasPassword && strings.EqualFold(password, oauthBasicPassword)
+		switch {
+		case colon < 0:
+			// Token-only userinfo: the user is the credential.
+			c.values = append(c.values, urlValue{user, userinfo})
+		default:
+			// A non-empty user with an empty password is a token
+			// (https://<token>:@host, owner decision 2026-12-23).
+			emptyPassword := colon > 0 && colon+1 == len(userinfo)
+			if redaction.HasTokenUserPrefix(user) || oauth || emptyPassword {
+				c.values = append(c.values, urlValue{user, userinfo[:colon]})
+			}
+			if colon+1 < len(userinfo) && !oauth {
+				c.values = append(c.values, urlValue{password, userinfo[colon+1:]})
+			}
+			// An empty password has no Basic form worth a value; the default
+			// authorization rule masks the header.
+			if hasPassword && password != "" {
+				c.basicUser, c.basicPassword = user, password
+			}
+		}
+	}
+	// The query runs from the first '?' after the authority to '#'.
+	q := strings.IndexByte(raw[authorityEnd:], '?')
+	if q < 0 {
+		return c, nil
+	}
+	qStart := authorityEnd + q + 1
+	qEnd := len(raw)
+	if i := strings.IndexByte(raw[qStart:], '#'); i >= 0 {
+		qEnd = qStart + i
+	}
+	c.rawQuery = raw[qStart:qEnd]
+	for _, p := range redaction.QueryPairs(c.rawQuery) {
+		if !p.HasValue || p.RawValue == "" || p.KeyErr != nil {
+			continue
+		}
+		if redaction.CredentialQueryKey(p.Key) || slices.Contains(declared, p.Key) {
+			c.values = append(c.values, urlValue{p.Value, p.RawValue})
+		}
+	}
+	return c, nil
 }
 
 // ExcludePublicDefaults excludes newly added values regardless of call order.
@@ -147,7 +271,7 @@ func (b *Builder) buildRegistry() (*registryEngine, error) {
 		switch {
 		case r.excluded[a.value]:
 			reason = "public_default"
-		case len(a.value) < 8:
+		case len(a.value) < minRegisteredLen:
 			reason = "too_short"
 		case strings.ContainsAny(a.value, "\r\n"):
 			reason = "multiline"

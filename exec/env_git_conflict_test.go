@@ -2,12 +2,13 @@ package exec_test
 
 import (
 	"context"
-	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/redact"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+
+	procexec "github.com/david-aggeler/keel/exec"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-998
@@ -23,7 +24,7 @@ func TestGitInheritedConflicts(t *testing.T) {
 		}
 		return
 	}
-	env := procexec.NewEnv().InheritAll().SetGitCredential("https://h", "u", redact.NewSecret("credential-secret"))
+	env := procexec.NewEnv().InheritAll().SetGitCredential("https://h", "u", secret.New("credential-secret"))
 	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
 	if p != nil {
 		_, _ = p.Wait()
@@ -39,7 +40,7 @@ func TestGitInheritedConflicts(t *testing.T) {
 func TestGitDistinctSchemeAndPort(t *testing.T) {
 	env := procexec.NewEnv()
 	for _, url := range []string{"https://h", "https://h:8443", "http://h"} {
-		env.SetGitCredential(url, "u", redact.NewSecret("credential-secret"))
+		env.SetGitCredential(url, "u", secret.New("credential-secret"))
 	}
 	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: env})
 	if err != nil {
