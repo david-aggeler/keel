@@ -45,11 +45,12 @@ type Lengths struct {
 }
 
 type Report struct {
-	Files   int     `json:"files"`
-	Records int     `json:"records"`
-	Foreign int     `json:"foreign"`
-	Lengths Lengths `json:"lengths"`
-	Shapes  []Shape `json:"shapes"`
+	Files   int        `json:"files"`
+	Records int        `json:"records"`
+	Foreign int        `json:"foreign"`
+	Lengths Lengths    `json:"lengths"`
+	Shapes  []Shape    `json:"shapes"`
+	URLs    []URLShape `json:"url_shapes,omitempty"`
 	// Malformed is operational metadata, not part of the template format.
 	Malformed int `json:"-"`
 }
@@ -107,6 +108,7 @@ func CollectWithWarnings(ctx context.Context, dir string, warn func(path string,
 	for _, key := range keys {
 		report.Shapes = append(report.Shapes, shapes[key])
 	}
+	report.URLs = distinctURLs(report.URLs)
 	return report, nil
 }
 
@@ -156,6 +158,14 @@ func collectRecord(raw []byte, record map[string]json.RawMessage, path string, l
 			return fmt.Errorf("keel/internal/redactdata: %s:%d: missing string msg", path, line)
 		}
 		*lengths = append(*lengths, len(bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})))
+		for _, raw := range record {
+			var value any
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			if decoder.Decode(&value) == nil {
+				report.URLs = append(report.URLs, shapesIn(value, words)...)
+			}
+		}
 		shape := shapeOf(record, service, *message, words)
 		key, _ := json.Marshal(shape)
 		prior := shapes[string(key)]

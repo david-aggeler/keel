@@ -293,3 +293,9 @@ omitzero
 plainvalue
 zyxwvu
 zzhp
+plantedhost
+plantedpath
+planteduser
+plantedpass
+plantedvalue
+plantedfragment

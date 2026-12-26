@@ -101,3 +101,151 @@ func TestRedactGenerateSkipsMalformedLines(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1107
+func TestRedactGenerateURLShapes(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprint(empty), func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".logs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			input := `{"service":"keel-dev","msg":"no URLs"}`
+			if !empty {
+				input = `{"service":"keel-dev","msg":"connect HTTPS://planteduser:plantedpass@plantedhost.invalid:8443/plantedpath/second?token=plantedvalue&page=2#plantedfragment","nested":{"urls":["https://another:pw@other.invalid:443/a/b?page=3&token=x#f","custom://only@h/x?privatekey=v","https://h","https://name@h","https://:value@h","https://name:@h"]}}` + "\n" + `{"service":"foreign","msg":"foreign://h/a/b/c"}`
+			}
+			if err := os.WriteFile(filepath.Join(root, ".logs", "runs.jsonl"), []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&log, nil)), nil, root)
+			run := func() []byte {
+				t.Helper()
+				if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+					t.Fatal(err)
+				}
+				b, err := os.ReadFile(filepath.Join(root, "internal", "redactdata", "testdata", "templates.txt"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				return b
+			}
+			first := run()
+			if !bytes.Equal(first, run()) {
+				t.Fatal("rerun changed bytes")
+			}
+			var report struct {
+				URLs []struct {
+					Scheme, Userinfo string
+					Port             bool
+					Depth            int
+					Keys             []string
+					Fragment         bool
+				} `json:"url_shapes"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(first, []byte{'\n'}, 4)[3], &report); err != nil {
+				t.Fatal(err)
+			}
+			if empty {
+				if len(report.URLs) != 0 || !strings.Contains(log.String(), "no URLs found") {
+					t.Fatalf("missing empty result/log: %s", log.String())
+				}
+				return
+			}
+			if len(report.URLs) != 6 {
+				t.Fatalf("want six distinct URL shapes, got %s", first)
+			}
+			seen := map[string]bool{}
+			for _, u := range report.URLs {
+				seen[u.Userinfo] = true
+				if u.Userinfo == "user-password" {
+					if u.Scheme != "https" || !u.Port || u.Depth != 2 || !u.Fragment || strings.Join(u.Keys, ",") != "page,token" {
+						t.Fatalf("incorrect shape: %+v", u)
+					}
+				}
+				if u.Scheme == "<scheme>" && (u.Userinfo != "user" || strings.Join(u.Keys, ",") != "<key>") {
+					t.Fatalf("incorrect placeholders: %+v", u)
+				}
+			}
+			for _, form := range []string{"none", "user", "user-password", "token-only", "user-empty-password"} {
+				if !seen[form] {
+					t.Errorf("missing %s", form)
+				}
+			}
+			for _, value := range []string{"plantedhost", "plantedpath", "planteduser", "plantedpass", "plantedvalue", "plantedfragment", "privatekey", "foreign://"} {
+				if !strings.Contains(input, value) {
+					t.Fatal("invalid positive control")
+				}
+				if bytes.Contains(first, []byte(value)) {
+					t.Errorf("retained source value %s", value)
+				}
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-216 keel/ac-1107
+func TestRedactGenerateURLBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		depth       int
+		keys        string
+		userinfo    string
+		port        bool
+		count       int
+	}{
+		{"ipv6", `"https://[::1]"`, 0, "", "none", false, 1},
+		{"path", `"https://h/a/)"`, 2, "", "none", false, 1},
+		{"query", `"https://h/?token)"`, 0, "<key>", "none", false, 1},
+		{"prose", `"connect (https://[::1])"`, 0, "", "none", false, 1},
+		{"apostrophe-path", `"https://h/a/'/b"`, 3, "", "none", false, 1},
+		{"apostrophe-query", `"https://h/?token'=v"`, 0, "<key>", "none", false, 1},
+		{"apostrophe-userinfo", `"https://alice:pa'ss@example.com/a"`, 1, "", "user-password", false, 1},
+		{"quoted-prose", `"connect 'https://h/a' now"`, 1, "", "none", false, 1},
+		{"number", `{"url":"https://h/a","n":1e400}`, 1, "", "none", false, 1},
+		{"prose-period", `"connect (https://example.com:8443)."`, 0, "", "none", true, 1},
+		{"prose-comma", `"connect (https://example.com:8443), next"`, 0, "", "none", true, 1},
+		{"unicode-space", `"https://h:443 next"`, 0, "", "none", true, 1},
+		{"unicode-line", `"https://h:443 next"`, 0, "", "none", true, 1},
+		{"unicode-two", `"https://h:443\u00a0https://h:443/a"`, 0, "", "none", true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".logs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			input := `{"service":"keel-dev","msg":"ok","nested":` + tc.value + "}"
+			if err := os.WriteFile(filepath.Join(root, ".logs", "runs.jsonl"), []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&log, nil)), nil, root)
+			if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, "internal", "redactdata", "testdata", "templates.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				URLs []struct {
+					Scheme, Userinfo string
+					Port             bool
+					Depth            int
+					Keys             []string
+					Fragment         bool
+				} `json:"url_shapes"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(data, []byte{'\n'}, 4)[3], &report); err != nil {
+				t.Fatal(err)
+			}
+			if len(report.URLs) != tc.count {
+				t.Fatalf("unexpected URL shape count: %s", data)
+			}
+			u := report.URLs[0]
+			if u.Scheme != "https" || u.Userinfo != tc.userinfo || u.Port != tc.port || u.Depth != tc.depth || strings.Join(u.Keys, ",") != tc.keys || u.Fragment {
+				t.Fatalf("incorrect shape: %+v", u)
+			}
+		})
+	}
+}

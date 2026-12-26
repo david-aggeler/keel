@@ -78,7 +78,7 @@ func ValidateTemplate(path string, data []byte) error {
 
 func isPlaceholder(token string) bool {
 	switch token {
-	case "<key>", "<string>", "<number>", "<object>", "<array>", "<bool>", "<null>":
+	case "<scheme>", "<key>", "<string>", "<number>", "<object>", "<array>", "<bool>", "<null>":
 		return true
 	}
 	return false

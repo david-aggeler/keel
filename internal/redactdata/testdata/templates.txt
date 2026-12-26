@@ -1,22 +1,52 @@
 Source: .logs/*.jsonl
 Regeneration command: keel-dev testdata redact-generate
-Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
+Reviewed-by: agent:codex 2026-12-26 keel/change_request-384
 {
-  "files": 30,
-  "records": 20906,
-  "foreign": 20367,
+  "files": 10586,
+  "records": 2641794,
+  "foreign": 1086254,
   "lengths": {
-    "count": 539,
-    "median": 223,
-    "p95": 407,
-    "p99": 436,
-    "maximum": 1550,
-    "over_64_kib": 0
+    "count": 1555536,
+    "median": 239,
+    "p95": 289,
+    "p99": 424,
+    "maximum": 89267,
+    "over_64_kib": 10
   },
   "shapes": [
     {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "service": "keel-demo",
+      "message": "<string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [],
+      "count": 33
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string> <string> a <string> <string> tree",
+      "attributes": [],
+      "count": 33
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [],
+      "count": 32
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string> command <string> <string> <string>",
+      "attributes": [],
+      "count": 18
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string>",
+      "attributes": [],
+      "count": 50
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -27,15 +57,311 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         },
         {
-          "key": "stream",
+          "key": "run_id",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        }
+      ],
+      "count": 32
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string> human",
+      "attributes": [],
+      "count": 18
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        }
+      ],
+      "count": 31
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
           "kind": "<string>"
         }
       ],
       "count": 1
     },
     {
+      "service": "keel-demo",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 35
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "err",
+          "kind": "<object>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        }
+      ],
+      "count": 30
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "command",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        }
+      ],
+      "count": 33
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "kind",
+          "kind": "<string>"
+        }
+      ],
+      "count": 31
+    },
+    {
+      "service": "keel-demo",
+      "message": "<string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 33
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [],
+      "count": 18
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 15
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "command",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        }
+      ],
+      "count": 7
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 54
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo failed",
+      "attributes": [
+        {
+          "key": "err",
+          "kind": "<object>"
+        }
+      ],
+      "count": 30
+    },
+    {
+      "service": "keel-demo",
+      "message": "keel-demo failed",
+      "attributes": [
+        {
+          "key": "error",
+          "kind": "<string>"
+        }
+      ],
+      "count": 13
+    },
+    {
+      "service": "keel-demo",
+      "message": "process end",
+      "attributes": [
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        }
+      ],
+      "count": 31
+    },
+    {
+      "service": "keel-demo",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 62
+    },
+    {
+      "service": "keel-demo",
+      "message": "process start",
+      "attributes": [
+        {
+          "key": "command_line",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "working_dir",
+          "kind": "<string>"
+        }
+      ],
+      "count": 32
+    },
+    {
       "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "message": "INFO <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -50,106 +376,11 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 1
+      "count": 189
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 11
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 5
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 4
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> <string>",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -168,7 +399,485 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> <string> <string> <string> attributes",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> <string> <string> version",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string> <string> <string> version",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 9
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string> version <string> expected a <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> keel-dev <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> ERROR keel-dev failed <string> version <string> expected a <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 74
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 12
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO build identity <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 38
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO build identity <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO keel-dev <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 25
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO keel-dev <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO keel-dev <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO keel-dev ci <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 10
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> INFO keel-dev ci",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> INFO <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> INFO <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 15
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> INFO <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> INFO a <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> INFO build identity <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 10
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> INFO <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -187,7 +896,7 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> <string> <string>",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -202,11 +911,11 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 28
+      "count": 27
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> <string>",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -218,6 +927,1465 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
         },
         {
           "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 153
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 44
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 126
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 131
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 180
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 119
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 147
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 104
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 195
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 844
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> stream <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 13
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> stream",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 49
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> end <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> end",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 63
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 606
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> failed <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 63
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> failed <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 79
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> version",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1412
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 13
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> error <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2677
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [],
+      "count": 81
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1560
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 61
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> a <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 145
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> error",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> files <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 8
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> floor",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> keel-demo-dev <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 138
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> keel-demo-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 27
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> key <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> tree <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 181
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> tree",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 41
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> version <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 161
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> version <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 4
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string> version",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5237
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> a <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> failed <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> human <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> keel-dev <string> keel-demo-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 27
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string> version <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 4
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2127
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 10
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> a <string> stream <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 129
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> error <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> output <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 176
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> stream <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string> stream <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 59
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1320
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 24
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 10
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 124
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> key <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> object <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string> version <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 134
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "error",
+          "kind": "<string>"
+        }
+      ],
+      "count": 11
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 860
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 549
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 29
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> a <string> <string> <string> <string> <string> a <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 33
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> a <string> <string> <string> <string> gate <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> build command <string> build <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> command <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string> keel-demo-dev <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 133
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1668
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 8
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "version",
           "kind": "<string>"
         }
       ],
@@ -225,26 +2393,7 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
     },
     {
       "service": "keel-dev",
-      "message": "<string> <string> string <string> <string> <string> <string>",
-      "attributes": [
-        {
-          "key": "<key>",
-          "kind": "<string>"
-        },
-        {
-          "key": "event_type",
-          "kind": "<string>"
-        },
-        {
-          "key": "stream",
-          "kind": "<string>"
-        }
-      ],
-      "count": 1
-    },
-    {
-      "service": "keel-dev",
-      "message": "<string>",
+      "message": "<string> <string> <string> <string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
       "attributes": [
         {
           "key": "<key>",
@@ -263,6 +2412,2061 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
     },
     {
       "service": "keel-dev",
+      "message": "<string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 560
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> agent <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 135
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> expected <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> key <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> key <string> a <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> tree <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string> version <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 9
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [],
+      "count": 17
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2956
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 14
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "error",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> a <string> <string> <string> tree <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> agent host started",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 135
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> command tree <string> a <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> expected <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 4
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> host <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 312
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> host <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 312
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> output <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 65
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> output <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string> output <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 12
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 56
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "count",
+          "kind": "<number>"
+        },
+        {
+          "key": "files",
+          "kind": "<number>"
+        },
+        {
+          "key": "foreign",
+          "kind": "<number>"
+        },
+        {
+          "key": "maximum",
+          "kind": "<number>"
+        },
+        {
+          "key": "median",
+          "kind": "<number>"
+        },
+        {
+          "key": "over_64_kib",
+          "kind": "<number>"
+        },
+        {
+          "key": "p95",
+          "kind": "<number>"
+        },
+        {
+          "key": "p99",
+          "kind": "<number>"
+        },
+        {
+          "key": "records",
+          "kind": "<number>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        },
+        {
+          "key": "message",
+          "kind": "<string>"
+        }
+      ],
+      "count": 510
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        }
+      ],
+      "count": 2255
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 81
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1604
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "kind",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> <string>",
+      "attributes": [
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 58
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> error <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> <string> <string> <string> error <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 114
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a <string> <string> a <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> a keel-demo-dev <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 60
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> ci <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> coverage <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 176
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> failed <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 39
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> keel <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> keel <string> <string> <string> version",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 52
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> keel-dev <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> keel-dev failed <string> version <string> expected a <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> keys",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> manifest <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 160
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> manifest <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 160
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> manifest <string> <string> <string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 165
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> manifest <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 160
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> output <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 160
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> output <string> <string> <string> <string> <string> <string> <string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 134
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> output <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string> token <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 908
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "error",
+          "kind": "<string>"
+        }
+      ],
+      "count": 15
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 694
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2125
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1726
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 8
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<bool>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 19
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "kind",
+          "kind": "<string>"
+        }
+      ],
+      "count": 182
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 21
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 74
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 82
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        }
+      ],
+      "count": 6895
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1910
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 13
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 27
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> <string>",
+      "attributes": [
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 58
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 55
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 55
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 42
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 122
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 42
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> <string> <string> <string> <string> string <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 35
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> error <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 61
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> error <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> keel-demo-dev <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 55
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> keel-demo-dev <string> <string> <string> <string> a <string> failed <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 54
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> a <string> keel-dev <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 55
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> coverage <string> <string> <string> <string> <string> coverage <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 176
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> expected <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 27
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> failed <string> <string> <string> <string> <string> tree <string> <string> <string> <string> error <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 65
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> files <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 147
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> keel-dev <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> keel-dev <string> <string> <string> command <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> keel-dev <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 15
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> keel-dev ci",
+      "attributes": [],
+      "count": 21
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> keel-dev ci",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> manifest <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 171
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> manifest <string> <string> <string> command <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 177
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> manifest",
+      "attributes": [
+        {
+          "key": "count",
+          "kind": "<number>"
+        }
+      ],
+      "count": 382
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> tree <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 134
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> version <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string> version <string> <string>",
+      "attributes": [
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 68
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string>",
+      "attributes": [],
+      "count": 294
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1114
+    },
+    {
+      "service": "keel-dev",
+      "message": "<string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 14
+    },
+    {
+      "service": "keel-dev",
+      "message": "a <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
+    },
+    {
+      "service": "keel-dev",
+      "message": "a <string> error <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
       "message": "build identity",
       "attributes": [
         {
@@ -274,7 +4478,384 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 29
+      "count": 10116
+    },
+    {
+      "service": "keel-dev",
+      "message": "ci <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "ci <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "ci <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 27
+    },
+    {
+      "service": "keel-dev",
+      "message": "ci gate <string>",
+      "attributes": [],
+      "count": 420
+    },
+    {
+      "service": "keel-dev",
+      "message": "ci",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 440
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string> <string> <string> <string> <string> gate <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 12
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 508
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 880
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        }
+      ],
+      "count": 100
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string> version <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2236
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string> <string>",
+      "attributes": [
+        {
+          "key": "gate",
+          "kind": "<string>"
+        }
+      ],
+      "count": 47
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 50
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate build",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate failed",
+      "attributes": [
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        },
+        {
+          "key": "gate",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate passed",
+      "attributes": [
+        {
+          "key": "gate",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6522
+    },
+    {
+      "service": "keel-dev",
+      "message": "gate started",
+      "attributes": [
+        {
+          "key": "gate",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6480
+    },
+    {
+      "service": "keel-dev",
+      "message": "human <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 8
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 8
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 12
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 6
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 5
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string> <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 40
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string>",
+      "attributes": [],
+      "count": 108
     },
     {
       "service": "keel-dev",
@@ -293,7 +4874,66 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 29
+      "count": 8604
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 20
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev ci",
+      "attributes": [],
+      "count": 39
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev ci",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1302
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev ci",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
     },
     {
       "service": "keel-dev",
@@ -308,7 +4948,63 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<object>"
         }
       ],
-      "count": 15
+      "count": 173
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev failed",
+      "attributes": [
+        {
+          "key": "err",
+          "kind": "<object>"
+        }
+      ],
+      "count": 120
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev failed",
+      "attributes": [
+        {
+          "key": "error",
+          "kind": "<string>"
+        }
+      ],
+      "count": 3570
+    },
+    {
+      "service": "keel-dev",
+      "message": "keel-dev gate",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "version",
+          "kind": "<string>"
+        }
+      ],
+      "count": 57
+    },
+    {
+      "service": "keel-dev",
+      "message": "process <string>",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<array>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        }
+      ],
+      "count": 17
     },
     {
       "service": "keel-dev",
@@ -351,7 +5047,73 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 15
+      "count": 11
+    },
+    {
+      "service": "keel-dev",
+      "message": "process end",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        }
+      ],
+      "count": 3
+    },
+    {
+      "service": "keel-dev",
+      "message": "process end",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "command_line",
+          "kind": "<string>"
+        },
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        },
+        {
+          "key": "max_output_bytes",
+          "kind": "<number>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "working_dir",
+          "kind": "<string>"
+        }
+      ],
+      "count": 18
     },
     {
       "service": "keel-dev",
@@ -390,7 +5152,26 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 13
+      "count": 3004
+    },
+    {
+      "service": "keel-dev",
+      "message": "process end",
+      "attributes": [
+        {
+          "key": "elapsed_ms",
+          "kind": "<number>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "exit_code",
+          "kind": "<number>"
+        }
+      ],
+      "count": 12380
     },
     {
       "service": "keel-dev",
@@ -417,7 +5198,192 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 102
+      "count": 157
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output tail",
+      "attributes": [
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 43
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<number>"
+        },
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 1
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 22
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 105
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 7
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "<key>",
+          "kind": "<string>"
+        },
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 31
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 2
     },
     {
       "service": "keel-dev",
@@ -440,7 +5406,57 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 154
+      "count": 481663
+    },
+    {
+      "service": "keel-dev",
+      "message": "process output",
+      "attributes": [
+        {
+          "key": "data",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "stream",
+          "kind": "<string>"
+        }
+      ],
+      "count": 946875
+    },
+    {
+      "service": "keel-dev",
+      "message": "process start",
+      "attributes": [
+        {
+          "key": "command_line",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "max_output_bytes",
+          "kind": "<number>"
+        },
+        {
+          "key": "process_id",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "working_dir",
+          "kind": "<string>"
+        }
+      ],
+      "count": 18
     },
     {
       "service": "keel-dev",
@@ -467,7 +5483,121 @@ Reviewed-by: agent:codex 2026-12-22 keel/change_request-356
           "kind": "<string>"
         }
       ],
-      "count": 28
+      "count": 3016
+    },
+    {
+      "service": "keel-dev",
+      "message": "process start",
+      "attributes": [
+        {
+          "key": "command_line",
+          "kind": "<string>"
+        },
+        {
+          "key": "event_type",
+          "kind": "<string>"
+        },
+        {
+          "key": "program",
+          "kind": "<string>"
+        },
+        {
+          "key": "working_dir",
+          "kind": "<string>"
+        }
+      ],
+      "count": 12386
+    },
+    {
+      "service": "keel-dev",
+      "message": "total statement coverage",
+      "attributes": [
+        {
+          "key": "floor",
+          "kind": "<number>"
+        },
+        {
+          "key": "percent",
+          "kind": "<number>"
+        }
+      ],
+      "count": 559
+    }
+  ],
+  "url_shapes": [
+    {
+      "scheme": "<scheme>",
+      "userinfo": "none",
+      "port": false,
+      "depth": 1,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "<scheme>",
+      "userinfo": "none",
+      "port": false,
+      "depth": 13,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "<scheme>",
+      "userinfo": "none",
+      "port": false,
+      "depth": 5,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 0,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 1,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 2,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 3,
+      "keys": [
+        "<key>"
+      ],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 4,
+      "keys": [],
+      "fragment": false
+    },
+    {
+      "scheme": "https",
+      "userinfo": "none",
+      "port": false,
+      "depth": 5,
+      "keys": [],
+      "fragment": false
     }
   ]
 }
