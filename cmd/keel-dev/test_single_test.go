@@ -65,7 +65,7 @@ func TestSingleLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := withRunState(context.Background(), logger.Slog(), logger, root)
-	err = dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "integration", "./redact", "TestSecretRendering"})
+	err = dispatchKeelDev(ctx, commandTree(), []string{"test", "single", "integration", "./redact", "TestAddConfigRefusesCleartextAndURLBuilder"})
 	closeLogs()
 	if err != nil {
 		t.Fatal(err)
