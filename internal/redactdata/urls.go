@@ -19,7 +19,7 @@ type URLShape struct {
 	Fragment bool     `json:"fragment"`
 }
 
-var urlCandidate = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"'\x60]+`)
+var urlCandidate = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"\x60]+`)
 
 func shapesIn(value any, words map[string]bool) []URLShape {
 	var shapes []URLShape
@@ -38,7 +38,7 @@ func shapesIn(value any, words map[string]bool) []URLShape {
 			// Only a matching prose wrapper supplies a delimiter. A URL-valued
 			// string retains all suffix bytes, including IPv6 brackets.
 			if span[0] > 0 {
-				pairs := map[byte]byte{'(': ')', '[': ']', '{': '}'}
+				pairs := map[byte]byte{'(': ')', '[': ']', '{': '}', '\'': '\''}
 				if close, ok := pairs[v[span[0]-1]]; ok && strings.HasSuffix(candidate, string(close)) {
 					candidate = strings.TrimSuffix(candidate, string(close))
 				}

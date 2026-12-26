@@ -190,12 +190,17 @@ func TestRedactGenerateURLBoundaries(t *testing.T) {
 		name, value string
 		depth       int
 		keys        string
+		userinfo    string
 	}{
-		{"ipv6", `"https://[::1]"`, 0, ""},
-		{"path", `"https://h/a/)"`, 2, ""},
-		{"query", `"https://h/?token)"`, 0, "<key>"},
-		{"prose", `"connect (https://[::1])"`, 0, ""},
-		{"number", `{"url":"https://h/a","n":1e400}`, 1, ""},
+		{"ipv6", `"https://[::1]"`, 0, "", "none"},
+		{"path", `"https://h/a/)"`, 2, "", "none"},
+		{"query", `"https://h/?token)"`, 0, "<key>", "none"},
+		{"prose", `"connect (https://[::1])"`, 0, "", "none"},
+		{"apostrophe-path", `"https://h/a/'/b"`, 3, "", "none"},
+		{"apostrophe-query", `"https://h/?token'=v"`, 0, "<key>", "none"},
+		{"apostrophe-userinfo", `"https://alice:pa'ss@example.com/a"`, 1, "", "user-password"},
+		{"quoted-prose", `"connect 'https://h/a' now"`, 1, "", "none"},
+		{"number", `{"url":"https://h/a","n":1e400}`, 1, "", "none"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -231,7 +236,7 @@ func TestRedactGenerateURLBoundaries(t *testing.T) {
 				t.Fatalf("want one URL shape: %s", data)
 			}
 			u := report.URLs[0]
-			if u.Scheme != "https" || u.Userinfo != "none" || u.Port || u.Depth != tc.depth || strings.Join(u.Keys, ",") != tc.keys || u.Fragment {
+			if u.Scheme != "https" || u.Userinfo != tc.userinfo || u.Port || u.Depth != tc.depth || strings.Join(u.Keys, ",") != tc.keys || u.Fragment {
 				t.Fatalf("incorrect shape: %+v", u)
 			}
 		})
