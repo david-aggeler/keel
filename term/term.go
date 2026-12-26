@@ -47,9 +47,13 @@ const (
 // Size is a terminal size in character cells.
 // DHF-REQ: keel/requirement-165
 type Size struct {
-	// Rows is the number of lines.
+	// Rows is the terminal height in character cells. A zero or negative value
+	// from a [Probe] causes [Capability.Size] to fall back to LINES and then
+	// [DefaultSize].
 	Rows int
-	// Cols is the number of columns.
+	// Cols is the terminal width in character cells. A zero or negative value
+	// from a [Probe] causes [Capability.Size] to fall back to COLUMNS and then
+	// [DefaultSize].
 	Cols int
 }
 
@@ -75,11 +79,13 @@ type Probe interface {
 // the operating system's answer.
 // DHF-REQ: keel/requirement-165
 type Config struct {
-	// Stream is the stream the capability describes: the target of Color and
-	// Size.
+	// Stream is the standard stream that [Capability.Terminal],
+	// [Capability.Color], and [Capability.Size] report on. The zero value is
+	// [Stdin].
 	Stream Stream
-	// Color is the explicit color policy. It overrides the environment and
-	// detection.
+	// Color is the explicit color policy. [ColorAlways] and [ColorNever]
+	// override the environment and detection. The zero value is [ColorAuto],
+	// which uses detection and the environment.
 	Color ColorPolicy
 	// NoInput forbids prompting, as a --no-input flag would.
 	NoInput bool

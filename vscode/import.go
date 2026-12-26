@@ -9,16 +9,31 @@ import (
 	"io"
 )
 
+// ImportMaxLineBytes is the strict upper bound in bytes for a single line read
+// by ImportExternalRun. Lines of this length or longer are discarded and
+// replaced with a warning output event so later lines keep importing.
+//
 // DHF-REQ: keel/requirement-36
 const ImportMaxLineBytes = 4 * 1024 * 1024
 
 // ImportReport summarizes an imported external run stream.
 // DHF-REQ: keel/requirement-36
 type ImportReport struct {
-	ExitCode       int
-	Events         int
+	// ExitCode is the exit code from the terminal run_finished event, or a
+	// non-zero synthetic code when the stream ended without one. Zero
+	// indicates a clean run exit.
+	ExitCode int
+	// Events is the total number of RunEvent values emitted to the sink,
+	// including synthetic warning and terminal events. Zero means no events
+	// were emitted.
+	Events int
+	// TruncatedLines counts input lines discarded because their length met or
+	// exceeded ImportMaxLineBytes. Zero means no lines were truncated.
 	TruncatedLines int
-	Warnings       []string
+	// Warnings holds human-readable warning messages produced for truncated
+	// lines and rejected artifact URIs. A nil or empty slice means no import
+	// warnings occurred.
+	Warnings []string
 }
 
 // ImportExternalRun normalizes an external producer's run-event JSONL stream,

@@ -27,6 +27,8 @@ import (
 // Console selects the process console rendering for [New].
 type Console string
 
+// Console modes accepted by [Config.Console].
+//
 // DHF-REQ: keel/requirement-16
 const (
 	// ConsoleAI emits sparse JSON events used by agent-oriented runs.
@@ -85,9 +87,15 @@ type Config struct {
 	// whose path and line counter back RunLogPath and RunLogLine. When false,
 	// JSONLDir uses the daily rolling JSONL file.
 	PerRunJSONL bool
-	// SourceInFiles keeps automatic caller source enabled for text file sinks.
+	// SourceInFiles enables automatic caller source locations in text and JSONL
+	// file sinks. The zero value (false) omits caller source. Console sinks
+	// always omit caller source.
 	SourceInFiles bool
-	// Color selects the explicit console color policy.
+	// Color sets the ANSI color policy for [ConsoleHuman]. The zero value
+	// (term.ColorAuto) enables color only when ConsoleWriter is a terminal and
+	// the environment allows color. term.ColorAlways forces color even when
+	// NO_COLOR is set; term.ColorNever disables color. Non-human consoles and
+	// file sinks ignore this field.
 	Color term.ColorPolicy
 
 	// ConsoleOmitKeys suppresses selected attrs from the human console sink.
@@ -242,7 +250,10 @@ func groupedKey(groups []string, key string) string {
 // DHF-REQ: keel/requirement-177
 func isSensitiveAttrKey(key string) bool { return credentialkey.Sensitive(key) }
 
-// New creates a production logger from the four-sink Config model.
+// New creates a production [Logger] from cfg using the three-sink [Config]
+// model. It opens the enabled console, daily text .log, and .jsonl sinks and
+// attaches any extra handlers from Config.Handlers. New returns an error when
+// Config.FailureTailLines is outside 0..1000 or a file sink fails to open.
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, keel/requirement-200, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {

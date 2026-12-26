@@ -22,10 +22,18 @@ type DisplayClass string
 
 // DHF-REQ: keel/requirement-139
 const (
-	DisplayClassDescription  DisplayClass = "description"
-	DisplayClassLastRun      DisplayClass = "lastRun"
+	// DisplayClassDescription selects the item's scalar Description prose
+	// segment during description rendering.
+	DisplayClassDescription DisplayClass = "description"
+	// DisplayClassLastRun selects the formatted duration segment from
+	// TestItem.LastRun during description rendering.
+	DisplayClassLastRun DisplayClass = "lastRun"
+	// DisplayClassDesiredState selects the key-value segments from
+	// TestItem.DesiredStateRow during description rendering.
 	DisplayClassDesiredState DisplayClass = "desiredState"
-	DisplayClassFindings     DisplayClass = "findings"
+	// DisplayClassFindings selects non-error segments from TestItem.Findings
+	// during description rendering.
+	DisplayClassFindings DisplayClass = "findings"
 	// DisplayClassOrdinal is a display toggle rather than a description
 	// segment: it governs the ordinal prefix the consumer renders onto a
 	// label, derived at render time from the item's emission index. It is
@@ -50,18 +58,27 @@ func DisplayClassOrder() []DisplayClass {
 	}
 }
 
-// DisplayConfig carries one toggle per fact class. It is the decoded form of
-// the `display` block of .vscode/test-bridge.json. A zero DisplayConfig
-// suppresses every class; an absent block in the config file decodes to
-// DefaultDisplayConfig, which enables every class so that upgrading a
-// workspace hides nothing that was visible beforehand.
+// DisplayConfig carries one toggle per description fact class plus the label
+// ordinal toggle. It is the decoded form of the `display` block of
+// .vscode/test-bridge.json. A zero DisplayConfig disables every toggle; an
+// absent `display` block leaves TestBridgeConfig.Display nil, which
+// TestBridgeConfig.DisplayOrDefault resolves to DefaultDisplayConfig (the four
+// description classes enabled and Ordinal disabled).
 //
 // DHF-REQ: keel/requirement-139
 type DisplayConfig struct {
-	Description     bool `json:"description"`
-	LastRun         bool `json:"lastRun"`
+	// Description controls whether RenderDescription includes
+	// TestItem.Description. False omits the description segment.
+	Description bool `json:"description"`
+	// LastRun controls whether RenderDescription includes the formatted
+	// duration from TestItem.LastRun. False omits the last-run segment.
+	LastRun bool `json:"lastRun"`
+	// DesiredStateRow controls whether RenderDescription includes segments
+	// from TestItem.DesiredStateRow. False omits desired-state row segments.
 	DesiredStateRow bool `json:"desiredState"`
-	Findings        bool `json:"findings"`
+	// Findings controls whether RenderDescription includes non-error entries
+	// from TestItem.Findings. False omits finding segments.
+	Findings bool `json:"findings"`
 	// Ordinal governs the label prefix, not a description segment, and it is
 	// the one toggle that defaults off.
 	//
@@ -69,10 +86,13 @@ type DisplayConfig struct {
 	Ordinal bool `json:"ordinal"`
 }
 
-// UnmarshalJSON decodes a display block strictly: an unknown key is refused by
-// name rather than ignored, matching the strictness the rest of the config
-// read already applies. An absent key keeps its default of enabled, so a class
-// introduced by a later version cannot vanish from an older workspace's tree.
+// UnmarshalJSON decodes a display block and rejects unknown keys or
+// non-boolean values with a `keel/vscode:` error. Absent keys inherit
+// DefaultDisplayConfig, so the four description classes default to true and
+// Ordinal defaults to false. A key whose value is JSON null also keeps its
+// default. A block of JSON null resets c to DefaultDisplayConfig and returns
+// nil. Any other block that is not a JSON object returns the encoding/json
+// error without the `keel/vscode:` prefix.
 //
 // DHF-REQ: keel/requirement-139
 func (c *DisplayConfig) UnmarshalJSON(data []byte) error {
@@ -175,11 +195,10 @@ func RenderDescription(item TestItem, display DisplayConfig) string {
 	return strings.Join(segments, DescriptionSeparator)
 }
 
-// HasRenderableFacts reports whether the item carries any fact the renderer
-// composes from, independent of the display configuration. A consumer uses it
-// to tell an item that rendered nothing because it carries nothing from one
-// that rendered nothing because every class is switched off — the first may
-// fall back to the legacy prose channel, the second must not.
+// HasRenderableFacts reports whether the item carries any segment that
+// RenderDescription can emit, independent of DisplayConfig. It excludes
+// error-severity findings and lets a caller distinguish an item with no
+// renderable facts from one whose display classes are all disabled.
 //
 // DHF-REQ: keel/requirement-139
 func HasRenderableFacts(item TestItem) bool {

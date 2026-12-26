@@ -69,7 +69,10 @@ type DownResult struct {
 	Path string
 	// Branch is the branch name for the work item. Tear-down never deletes it.
 	Branch string
-	// Outcome distinguishes a removal from an already-gone no-op.
+	// Outcome records whether tear-down removed the checkout ([DownRemoved]),
+	// pruned a surviving registration for an absent directory ([DownPruned]),
+	// or found nothing to remove ([DownNoop]). The zero value is empty and is
+	// returned only when [Manager.Down] fails before completing.
 	Outcome DownOutcome
 }
 

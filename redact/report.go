@@ -28,9 +28,20 @@ func (e *Engine) count(rule string) {
 //
 // DHF-REQ: keel/requirement-215
 type Finding struct {
-	Rule           string
-	Offset, Length int
-	MatchedRules   []string
+	// Rule names the match that won the merge and chose the marker: a default rule ID, a consumer Rule.ID, "value:<label>", or "alias".
+	// Its zero value is the empty string.
+	// Findings returned by Engine.Find and SecretFoundError.Findings always set Rule.
+	Rule string
+	// Offset is the zero-based byte offset in the input where the replaced span starts.
+	// Its zero value is 0, which refers to the first byte of the input.
+	Offset int
+	// Length is the length of the replaced span in bytes.
+	// Its zero value is 0, which represents an empty span such as a blank line inside a private_key block.
+	Length int
+	// MatchedRules lists every match merged into the span, with Rule first and each name once.
+	// Its zero value is nil.
+	// Findings returned by Engine.Find and SecretFoundError.Findings always contain at least Rule.
+	MatchedRules []string
 }
 
 func newFinding(s registrySpan) Finding {
@@ -94,6 +105,10 @@ func (e *SecretFoundError) Findings() []Finding {
 	}
 	return append([]Finding(nil), e.held()...)
 }
+
+// Error returns a summary with the "keel/redact:" prefix giving the secret count and the first rule and byte offset.
+// It replaces any "value:<label>" rule name with "registered_value" so the text exposes no input bytes or secret labels.
+// A nil or empty receiver returns "keel/redact: found 0 secrets".
 func (e *SecretFoundError) Error() string {
 	f := e.Findings()
 	if len(f) == 0 {

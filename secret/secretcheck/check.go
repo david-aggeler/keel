@@ -1,5 +1,26 @@
 // Package secretcheck checks typed cleartext access to keel/secret carriers
 // in a consumer module.
+//
+// A consumer calls NoCleartextAccess (whole module) or NoCleartextAccessIn
+// (named package patterns) from one of its own tests. The check loads the
+// module's non-test files with type information and reports every reference
+// to a method that releases cleartext: Use and Cleartext of Value and URL,
+// and ApplyBearer and ApplyBasic of Value, except a header application that
+// the check can trust. A reference is allowed only inside a place that the
+// allowed arguments name: a package, function, method or variable. An
+// allowed place that names a package, function, method or variable of the
+// checked packages but has no such reference is reported as stale. An
+// allowed place that names nothing in the checked packages, such as a typo,
+// is accepted without a report.
+//
+// The check is static. It does not see a read through an interface or
+// through reflection. It runs "go env GOMOD" in the test's working directory
+// to find the module root, then runs "go list" from that root, so the go
+// command must be on PATH, and it forwards the test binary's
+// -tags, -race, -msan and -asan settings so it checks the same file set.
+// Every finding and every setup failure is a t.Errorf on the given
+// testing.TB; the functions return nothing. Setup failures carry the
+// "keel/secret/secretcheck:" prefix.
 package secretcheck
 
 import (

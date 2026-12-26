@@ -1,4 +1,25 @@
-// Package lock provides process-scoped named file locks.
+// Package lock provides named advisory file locks that coordinate processes
+// on one host.
+//
+// A lock is a name inside Options.Dir. Acquire takes one lock in ModeExclusive
+// or ModeShared; AcquireSet takes an ordered set and releases what it already
+// holds when one member fails. The lock is an flock(2) lock on
+// "<Dir>/<name>.lock", so the kernel releases it when the holding process
+// exits, also after a crash. Beside it, Acquire writes "<name>.holder.json"
+// with the Options.Holder identity, which a waiter reports while it waits and
+// in a *WaitTimeoutError.
+//
+// Waiting is bounded by the context and Options.MaxWait. A held lock gives a
+// *WaitTimeoutError after MaxWait, or the context error when the context ends
+// first. Token re-entry lets a child process run under a lock its parent
+// holds: the parent passes FormatToken(handles...) in the environment variable
+// that Options.TokenEnv names, and the child's Acquire with the same name and
+// Holder.RunID returns a non-owning Handle without waiting.
+//
+// Acquire, AcquireSet, FormatToken and Handle.Release are safe for concurrent
+// use. The package works on Linux only: on other platforms Acquire returns an
+// "unsupported platform" error. Every error the package creates has the
+// "keel/lock:" prefix.
 package lock
 
 import (
@@ -21,39 +42,75 @@ import (
 // DHF-REQ: keel/requirement-180
 type Mode uint8
 
+// ModeExclusive and ModeShared are the valid lock modes for Acquire and AcquireSet.
 // DHF-REQ: keel/requirement-180
 const (
+	// ModeExclusive requests an exclusive lock that blocks all other holders.
 	ModeExclusive Mode = iota + 1
+	// ModeShared requests a shared lock that coexists with other shared holders
+	// and blocks exclusive holders.
 	ModeShared
 )
 
 // Holder is diagnostic information published beside a held lock.
 // DHF-REQ: keel/requirement-180
 type Holder struct {
-	PID   int    `json:"pid,omitempty"`
+	// PID is the operating system process ID of the lock holder.
+	// Zero omits the field from the holder JSON file and indicates no process ID was recorded.
+	PID int `json:"pid,omitempty"`
+	// Label is a human-readable description of the lock holder for diagnostics.
+	// An empty string omits the field from the holder JSON file.
 	Label string `json:"label,omitempty"`
+	// RunID identifies the execution that holds the lock.
+	// Acquire matches RunID against inherited entries in Options.TokenEnv for token re-entry.
+	// An empty string omits the field from the holder JSON file, disables token re-entry, and causes FormatToken to omit the handle.
 	RunID string `json:"run_id,omitempty"`
 }
 
 // Options configures lock storage, waiting, diagnostics, and token re-entry.
 // DHF-REQ: keel/requirement-180
 type Options struct {
+	// Dir is the directory where Acquire stores lock files and holder JSON files.
+	// Acquire creates Dir if it does not exist.
+	// An empty string is invalid and causes Acquire and AcquireSet to return an error with the "keel/lock:" prefix.
 	Dir string
-	// MaxWait bounds how long Acquire waits for a held lock. Every call makes
-	// at least one non-blocking attempt. Zero means exactly one attempt: the
-	// call returns a Handle when the lock is free, and a *WaitTimeoutError
-	// naming the holder at once when the lock is held. Negative is invalid.
-	MaxWait        time.Duration
+	// MaxWait bounds how long Acquire, and AcquireSet per request, waits for
+	// a held lock. Token re-entry through a matching TokenEnv entry returns a
+	// Handle with no attempt. Otherwise Acquire opens the lock file and,
+	// unless its context is already done, makes at least one non-blocking
+	// attempt; a done context returns its error without an attempt. Zero
+	// means exactly one such attempt: the call returns a Handle when the lock
+	// is free, and a *WaitTimeoutError naming the holder at once when the
+	// lock is held. Negative is invalid.
+	MaxWait time.Duration
+	// ReportInterval sets how often Acquire logs the current holder to Logger while waiting for a held lock, as a time.Duration.
+	// Zero disables periodic wait reports.
+	// A negative duration is invalid and causes Acquire and AcquireSet to return an error with the "keel/lock:" prefix.
 	ReportInterval time.Duration
-	TokenEnv       string
-	Holder         Holder
-	Logger         *slog.Logger
+	// TokenEnv is the name of the environment variable that carries a token from FormatToken.
+	// When the variable contains an entry matching the lock name and Holder.RunID, Acquire returns a non-owning Handle without waiting.
+	// An empty string disables token re-entry.
+	TokenEnv string
+	// Holder is the diagnostic identity written to the lock's holder JSON file after acquisition.
+	// Acquire also uses Holder.RunID for token re-entry and FormatToken output.
+	// A zero Holder writes an empty JSON object, disables token re-entry, and causes FormatToken to omit the handle.
+	Holder Holder
+	// Logger receives asynchronous diagnostic logs for wait reports and holder file write failures.
+	// Diagnostic writes run on a bounded background worker per logger, so a slow handler does not block Acquire or extend MaxWait.
+	// The worker queue holds one pending diagnostic; a diagnostic that arrives while the queue is full is dropped without notice.
+	// A nil Logger disables all diagnostic logging.
+	Logger *slog.Logger
 }
 
 // Request is one member of an ordered lock set.
 // DHF-REQ: keel/requirement-180
 type Request struct {
+	// Name is the lock name to acquire within Options.Dir.
+	// It must be a single file name without path separators, must not be "." or "..", and must be unique within a set.
+	// An empty string is invalid and causes AcquireSet to return an error with the "keel/lock:" prefix.
 	Name string
+	// Mode selects whether AcquireSet acquires Name as ModeExclusive or ModeShared.
+	// The zero value is invalid and causes AcquireSet to return an error with the "keel/lock:" prefix.
 	Mode Mode
 }
 
@@ -61,11 +118,19 @@ type Request struct {
 // maximum wait. Holder is best-effort diagnostic data and may be empty.
 // DHF-REQ: keel/requirement-180
 type WaitTimeoutError struct {
-	Name   string
+	// Name is the name of the lock that remained unavailable.
+	// Acquire and AcquireSet always set Name to the requested lock name; an empty string appears only on a zero value.
+	Name string
+	// Holder is the best-effort identity read from the lock's holder JSON file when the wait timed out.
+	// A zero Holder indicates the holder file was missing, unreadable, invalid, or empty.
 	Holder Holder
+	// Waited is the elapsed time spent waiting for the lock before timing out, as a time.Duration.
+	// Acquire and AcquireSet always set it; with MaxWait zero it is the duration of the single attempt.
 	Waited time.Duration
 }
 
+// Error implements the error interface.
+// It returns a message with the "keel/lock:" prefix that includes Waited and Name.
 func (e *WaitTimeoutError) Error() string {
 	return fmt.Sprintf("keel/lock: timed out waiting %s for lock %q", e.Waited, e.Name)
 }

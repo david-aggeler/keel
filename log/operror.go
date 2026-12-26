@@ -82,12 +82,15 @@ var reservedLogKeys = map[string]struct{}{
 	"hint":       {},
 }
 
-// LogValue implements slog.LogValuer. It emits a GroupValue nested under the
-// caller-chosen attr key (e.g. slog.Any("err", opErr) → an "err" group). It
-// never emits G1 reserved keys (ts/level/msg/service). (KD8.)
-// Metadata keys op/message/root_cause are reserved and silently dropped to avoid
-// colliding with the carrier's own fields.
-// Returns an empty GroupValue when called on a nil receiver.
+// LogValue implements [log/slog.LogValuer] by returning a group of the error's
+// public fields, non-empty diagnostic fields, and non-reserved Metadata entries.
+// It omits the private cause; use [Logger.Failure] or [Logger.FailureContext] to
+// log the cause on host sinks. LogFile, Hint, and string Metadata values are
+// redacted with the default redactor; non-string Metadata values pass through to
+// the log boundary. Metadata keys that collide with reserved failure or carrier
+// fields (code, correlation_id, public, err, correlation_id_replaced, op,
+// message, root_cause, task, log_file, start_line, exit_code, and hint) are
+// dropped. A nil receiver returns an empty group.
 //
 // DHF-REQ: keel/requirement-18
 func (e *OperationalError) LogValue() slog.Value {

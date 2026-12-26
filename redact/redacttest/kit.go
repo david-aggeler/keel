@@ -1,4 +1,22 @@
-// Package redacttest supplies independent redaction test data and file searches.
+// Package redacttest supplies test data and a leak search for redaction
+// tests, built independently of the keel/redact engine so that a test does not
+// check the engine against itself.
+//
+// Variants turns a secret value into each encoded form in which it can leak:
+// exact, URL query and path escapes, JSON string bodies with and without HTML
+// escaping, and the three base64 alignments. WriteVariants writes those
+// forms plus split, ANSI-colored and long-line forms of each value, as hostile
+// input for a writer under test. Sweep searches files for every variant of
+// every value and returns one Hit per match that does not overlap an earlier
+// Hit for the same value; "earlier" is search order (variant, then offset),
+// and the rule applies per index of values, so matches of two different
+// values may overlap and each yields a Hit. A path ending in ".gz" is searched in its decompressed
+// content. CleanLines returns lines that look like secrets but must not be
+// redacted, for precision checks.
+//
+// The package has no state and is safe for concurrent use. Sweep fails with a
+// "keel/redact/redacttest:" error when a file cannot be read; it does not wrap
+// the cause.
 package redacttest
 
 import (
@@ -17,17 +35,36 @@ import (
 // Variant is one distinct encoding of a test value.
 // DHF-REQ: keel/requirement-216
 type Variant struct {
+	// Encoding names the encoding form of Bytes: "exact", "query", "path",
+	// "json_html", "json", "base64_0", "base64_1", or "base64_2". Variants
+	// never sets it to the empty string.
 	Encoding string
-	Bytes    []byte
+
+	// Bytes holds the value encoded in the Encoding form. Variants never
+	// returns an empty Bytes slice and never returns two variants with equal
+	// Bytes.
+	Bytes []byte
 }
 
 // Hit locates a value in a file, counting decompressed bytes for gzip files.
 // DHF-REQ: keel/requirement-216
 type Hit struct {
-	Path       string
-	Offset     int64
+	// Path is the file that contains the match, copied unchanged from the
+	// paths argument of Sweep.
+	Path string
+
+	// Offset is the zero-based byte position of the match in the file
+	// content. For paths ending in ".gz", Offset counts bytes in the
+	// decompressed content.
+	Offset int64
+
+	// ValueIndex is the zero-based index of the matched value in the values
+	// argument of Sweep.
 	ValueIndex int
-	Encoding   string
+
+	// Encoding is the Variant.Encoding of the form that matched. Sweep never
+	// returns an empty Encoding.
+	Encoding string
 }
 
 // Variants returns distinct encodings in matching precedence order.

@@ -21,8 +21,18 @@ import (
 // [REDACTED:<ID>]. Build validates all fields.
 // DHF-REQ: keel/requirement-206
 type Rule struct {
-	ID      string
+	// ID names the rule in [REDACTED:<ID>] markers, findings, and counters.
+	// It is a unique label of 1 to 64 ASCII bytes using letters, digits, dots, underscores, or hyphens.
+	// An empty ID causes Build to return an error with the "keel/redact:" prefix.
+	ID string
+	// Pattern is the RE2 regular expression that locates text to mask.
+	// When capture group 1 participates in a match, the engine masks that group; otherwise it masks the full match.
+	// An empty Pattern compiles in Build and produces no replacements.
+	// An invalid Pattern causes Build to return an error with the "keel/redact:" prefix.
 	Pattern string
+	// Trigger is a literal substring of at least 3 bytes that the engine checks without ASCII case before running Pattern.
+	// Every input matched by Pattern must contain Trigger.
+	// An empty Trigger or a Trigger shorter than 3 bytes causes Build to return an error with the "keel/redact:" prefix.
 	Trigger string
 }
 

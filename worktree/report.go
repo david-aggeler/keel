@@ -23,19 +23,25 @@ const (
 	// BlockerLockedRegistration is a worktree git has marked locked. Remedy:
 	// unlock it.
 	BlockerLockedRegistration BlockerKind = "locked_registration"
-	// BlockerStaleRegistration is a directory whose registration this repository
-	// has lost or marked prunable. Remedy: prune the registrations.
+	// BlockerStaleRegistration reports a mismatched registration: an existing
+	// directory that is unregistered or marked prunable, or an absent directory
+	// whose registration survives. Remedy: prune stale registrations, unlock a
+	// locked registration first if needed, or remove an unregistered directory
+	// directly.
 	BlockerStaleRegistration BlockerKind = "stale_registration"
-	// BlockerUndeletableContent is a path the calling process cannot unlink —
-	// foreign ownership, or a parent directory it cannot write. The files are
-	// usually worthless residue; the remedy is escalated privilege or an
-	// out-of-process delete, never a force.
+	// BlockerUndeletableContent reports a directory that the calling process
+	// cannot write or an entry inside one that it cannot unlink. On Unix, the
+	// check tests directory write and execute access rather than file
+	// ownership; on other platforms this blocker is not emitted. The remedy is
+	// escalated privilege or an out-of-process delete, never
+	// [DownOptions.Force].
 	BlockerUndeletableContent BlockerKind = "undeletable_content"
 	// BlockerCurrentDirectory is the calling process standing inside the
 	// checkout it asked to remove. Remedy: move out of it first.
 	BlockerCurrentDirectory BlockerKind = "current_directory"
-	// BlockerInspectionFailed is a check that could not be evaluated. It blocks:
-	// an uninspectable checkout is treated as holding work, never as clean.
+	// BlockerInspectionFailed reports an inspection check that could not be
+	// evaluated. It blocks tear-down even when [DownOptions.Force] is true, and
+	// [BlockerReport.HoldsWork] does not count it as held work.
 	BlockerInspectionFailed BlockerKind = "inspection_failed"
 )
 

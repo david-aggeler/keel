@@ -13,25 +13,34 @@ type ErrorCode int
 
 // DHF-REQ: keel/requirement-114
 const (
-	// CodeGit is an underlying git invocation that failed for a reason this
-	// package does not model more precisely.
+	// CodeGit reports an underlying git failure, unreadable git output, or an
+	// unclassified worktree filesystem error such as an unexpected stat failure.
 	CodeGit ErrorCode = 1
 	// CodeNotInRepository is a path or working directory that is not inside a
 	// git repository.
 	CodeNotInRepository ErrorCode = 2
-	// CodeInvalidArgument is a caller-supplied value rejected before any git
-	// command ran — an unsafe work-item name, an option-like base ref.
+	// CodeInvalidArgument reports an invalid caller-supplied value, such as an
+	// unsafe work-item name, an option-like base ref or branch prefix, an
+	// unknown policy or mode, or a refused replication pattern.
 	CodeInvalidArgument ErrorCode = 64
-	// CodeConflict is a refusal because the target path is occupied, a
-	// registration points at a different path, or an existing branch/worktree
-	// registration conflicts with the requested work item.
+	// CodeConflict reports a path, branch, or registration mismatch. [Manager.Up]
+	// returns it when the target path is occupied by an unowned checkout or the
+	// requested branch is checked out elsewhere. [Manager.Compare] and
+	// [Manager.ResetToBase] return it when the target path is not registered
+	// with this repository, and [Manager.ResetToBase] also returns it when the
+	// checkout is on a different branch.
 	CodeConflict ErrorCode = 65
-	// CodeBlocked is a tear-down refusal: the checkout still holds work, is
-	// registered in a state git will not remove cleanly, or contains content
-	// the process cannot unlink. The error carries the [BlockerReport].
+	// CodeBlocked reports a safety refusal. [Manager.Down] returns it with a
+	// populated [Error.Blockers] report when work, registration state, the
+	// current working directory, content that cannot be unlinked, or an
+	// inspection failure blocks removal. [Manager.ResetToBase] returns it with a
+	// nil Blockers field when the branch has commits not in its base ref.
 	CodeBlocked ErrorCode = 66
-	// CodeBranchMissing is an operation that needs an existing branch and did
-	// not find one.
+	// CodeBranchMissing reports a missing local branch or a base ref that does
+	// not resolve to a commit. [Manager.DeleteBranch] and
+	// [Manager.ForceDeleteBranch] return it when the target branch does not
+	// exist. [Manager.Up] and [Manager.ResetToBase] return it when the
+	// configured or fallback base ref does not resolve.
 	CodeBranchMissing ErrorCode = 67
 	// CodeReplicateFailed is an eligible declared item that could not be
 	// materialized in the worktree, or a materialized item tear-down could not
@@ -94,12 +103,15 @@ type Error struct {
 	Op string
 	// Code classifies the failure.
 	Code ErrorCode
-	// Path is the worktree path the failure concerns, when there is one.
+	// Path is the filesystem path the failure concerns, such as a worktree
+	// directory, repository root, or replicated item path. Empty when no
+	// specific path applies.
 	Path string
 	// Message states the failure in the caller's terms.
 	Message string
-	// Blockers lists the blocking items behind a [CodeBlocked] refusal. It is nil
-	// for every other code.
+	// Blockers lists the blocking items behind a [Manager.Down] refusal with
+	// [CodeBlocked]. It is nil for [Manager.ResetToBase] refusals and for every
+	// other error code.
 	Blockers *BlockerReport
 	// Err is the wrapped cause, if any.
 	Err error

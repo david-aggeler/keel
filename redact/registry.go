@@ -21,7 +21,13 @@ var errInvalidURL = errors.New("keel/redact: invalid secret URL")
 // SkippedSecret describes a rejected registration without retaining its value.
 // DHF-REQ: keel/requirement-208
 type SkippedSecret struct {
-	Label  string
+	// Label is the 1 to 64 byte ASCII label of the skipped registration.
+	// Its zero value is the empty string.
+	// Entries returned by Engine.Skipped always carry a non-empty valid label.
+	Label string
+	// Reason is the rejection code set by Build: "public_default", "too_short", "multiline", or "too_long".
+	// Its zero value is the empty string.
+	// Entries returned by Engine.Skipped always carry one of those codes.
 	Reason string
 }
 type registration struct {

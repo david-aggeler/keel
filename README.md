@@ -178,7 +178,7 @@ Apache-2.0 — see [LICENSE](LICENSE).
 | `exec/codex` | `github.com/david-aggeler/keel/exec/codex` | Adapter for headless `codex exec --json` invocations: prompt in, streaming JSONL events out, thread id, determinate result/error contract, stub-tested. |
 | `cli` | `github.com/david-aggeler/keel/cli` | Shared command tree (`CommandSpec`), global flag parsing (`Start`), dispatch, generated help, and `UsageError` contract for first-party developer CLIs. |
 | `term` | `github.com/david-aggeler/keel/term` | Terminal capability detection (per-stream ioctl TTY probes, live terminal size) and `NO_COLOR`/policy precedence for color, animation, and prompting. |
-| `lock` | `github.com/david-aggeler/keel/lock` | Process-scoped named file locks (`Acquire`, `AcquireSet`, `Exclusive`/`Shared` modes, wait timeout errors). |
+| `lock` | `github.com/david-aggeler/keel/lock` | Process-scoped named file locks (`Acquire`, `AcquireSet`, `ModeExclusive`/`ModeShared` modes, wait timeout errors). |
 | `worktree` | `github.com/david-aggeler/keel/worktree` | Git worktree lifecycle: ownership-checked `Up`, working-tree-gated `Down` (naming every blocking path or commit), read-only `State` and `Compare` reports, and separate safe-delete branch removal. |
 | `worktree/replicate` | `github.com/david-aggeler/keel/worktree/replicate` | Resolves `keel.worktree.replicate` configuration structs into neutral `worktree.ReplicateItem` values without importing a YAML decoder. |
 | `vscode` | `github.com/david-aggeler/keel/vscode` | Consumer-neutral core of the VS Code test-runner bridge: discovery, desired-state, and run-event wire types, schemas, and projection engine (`WorkspaceProfile`). |
@@ -468,6 +468,6 @@ import (
 )
 
 // Mount the canonical test-bridge command tree onto a devtool CLI.
-tree := testbridge.CommandSpec(myBridge)
+tree := testbridge.NewCommandSpec(myBridge)
 err := tree.Dispatch(context.Background(), args)
 ```

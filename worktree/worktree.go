@@ -20,8 +20,10 @@ const (
 	// worktree was attached to it. This is what resuming interrupted work looks
 	// like — an outcome, not a separate operation.
 	UpAttached UpOutcome = "attached"
-	// UpReused: a registered worktree on the requested branch was already
-	// at the path and was reused in place; no git command mutated anything.
+	// UpReused means a registered worktree on the requested branch already
+	// existed at the path and was reused in place. In [Manager.Up], no git
+	// command mutates the repository. [Manager.ResetToBase] also returns
+	// UpReused after resetting the checkout to its base ref.
 	UpReused UpOutcome = "reused"
 )
 
@@ -55,8 +57,8 @@ type Config struct {
 	// Env is the complete child git process environment. Nil
 	// inherits this process's environment unchanged.
 	Env *procexec.Env
-	// Logger receives the START/END lifecycle record of every git invocation.
-	// Nil uses keel/exec's default logger.
+	// Logger receives the START/END lifecycle and output records that keel/exec
+	// emits for each git invocation. A nil Logger produces no output.
 	Logger procexec.Logger
 	// ExcludePaths are worktree-relative pathspecs whose contents never count as
 	// work held by the checkout — the hook for a caller's own bookkeeping stamp.
@@ -99,10 +101,11 @@ const (
 	ReplicateOutcomeCopied ReplicateOutcome = "copied"
 	// ReplicateOutcomeLinked means the declared item was linked into the worktree.
 	ReplicateOutcomeLinked ReplicateOutcome = "linked"
-	// ReplicateOutcomePartial means materialization reached the worktree for
-	// some but not all of the item's eligible candidates. It is deliberately
-	// distinct from copied and linked, which assert completeness: a partial
-	// result reported as a success leaves the caller no signal to act on.
+	// ReplicateOutcomePartial means fewer than all of the item's eligible
+	// candidates (including zero) are reachable in the worktree after
+	// materialization. It is distinct from [ReplicateOutcomeCopied] and
+	// [ReplicateOutcomeLinked], which require every eligible candidate to be
+	// reachable.
 	ReplicateOutcomePartial ReplicateOutcome = "partial"
 	// ReplicateOutcomeSkippedTracked means git already tracks the matched path.
 	ReplicateOutcomeSkippedTracked ReplicateOutcome = "skipped_tracked"
@@ -181,11 +184,12 @@ type Worktree struct {
 	Path string
 	// Branch is the branch checked out in the worktree.
 	Branch string
-	// Base is the ref the branch was cut from. Empty unless Outcome is
-	// [UpCreated] — an attached or reused worktree created no branch.
+	// Base is the ref the branch was cut from in [Manager.Up] or reset to in
+	// [Manager.ResetToBase]. Empty for [Manager.Up] when Outcome is
+	// [UpAttached] or [UpReused].
 	Base string
-	// BaseSHA is the commit Base resolved to when the branch was cut. Empty unless
-	// Outcome is [UpCreated].
+	// BaseSHA is the commit Base resolved to. Empty for [Manager.Up] when
+	// Outcome is [UpAttached] or [UpReused].
 	BaseSHA string
 	// Outcome records which idempotent path bring-up took.
 	Outcome UpOutcome
@@ -393,11 +397,14 @@ func (m *Manager) ResetToBase(ctx context.Context, name string) (*Worktree, erro
 	return &Worktree{Name: name, Path: path, Branch: branch, Base: base, BaseSHA: baseHead, Outcome: UpReused}, nil
 }
 
-// DeleteBranch removes the branch for name with git's safe-delete semantics:
-// a branch not fully merged into HEAD is refused and preserved, with git's own
-// message surfaced. This and [Manager.ForceDeleteBranch] are the only calls in
-// the package that consult merge state, and they are deliberately separate from
-// tear-down — the branch outlives its checkout until a caller says otherwise.
+// DeleteBranch removes the branch for name with git's safe-delete semantics
+// ("git branch -d"). A branch not fully merged into HEAD is refused with
+// [CodeGit] and preserved, with git's message surfaced. DeleteBranch returns
+// [*Error] with [CodeInvalidArgument] for an unsafe name or
+// [CodeBranchMissing] when the branch does not exist, and honors ctx
+// cancellation. DeleteBranch is the only call in this package that consults
+// merge state, and branch deletion is separate from [Manager.Down] so the
+// branch outlives its checkout until a caller deletes it.
 func (m *Manager) DeleteBranch(ctx context.Context, name string) error {
 	return m.deleteBranch(ctx, name, "-d")
 }

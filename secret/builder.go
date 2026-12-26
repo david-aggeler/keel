@@ -25,9 +25,9 @@ var (
 type Checker interface{ Check(b []byte) error }
 
 // URLBuilder assembles a URL from a base and query pairs, where each secret
-// query parameter is a Value. Build checks every plain key and value with a
-// Checker. A URLBuilder renders none of its content. Its one constructor is
-// NewURLBuilder.
+// query parameter is a Value. Build checks every key and every plain value
+// with a Checker. A URLBuilder renders none of its content. Its one
+// constructor is NewURLBuilder.
 //
 // DHF-REQ: keel/requirement-230
 type URLBuilder struct{ held func() *builderState }

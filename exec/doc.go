@@ -37,7 +37,8 @@
 // # Usage
 //
 // [Start] starts the child and returns immediately; [Process.Wait] blocks
-// until it exits and returns a [Result] with only the exit code and duration.
+// until it exits and returns a [Result] carrying the exit code, duration,
+// kill reason, and admitted stdout and stderr byte counts (never output bytes).
 // To retain output, pass a caller-held [Capture] or another bounded writer.
 // The caller owns output memory and writer liveness: a writer error ends the
 // run, while a writer that never returns blocks Wait. A positive

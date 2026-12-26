@@ -1,4 +1,20 @@
-// Package recent provides an optional in-memory recent-log tail handler.
+// Package recent provides an slog handler that keeps a bounded in-memory tail
+// of recent log records, for example to show the latest errors on a status
+// page.
+//
+// NewHandler takes a Policy with one LevelPolicy per canonical level (debug,
+// info, warn, error). A level is retained only when both MaxEntries and
+// MaxAge are positive; records of other levels are not kept, and Enabled
+// reports false for them. A custom level counts as the highest canonical
+// level at or below it, and a level below debug counts as debug. Each level
+// keeps at most MaxEntries records; Snapshot also
+// drops records older than MaxAge, and returns the rest newest first as
+// copies.
+//
+// Attach the handler through log.Config.Handlers, so it receives the records
+// that keel/log has already redacted; the handler does not redact by itself.
+// The handlers that WithAttrs and WithGroup derive share one store. A Handler
+// is safe for concurrent use and returns no errors.
 package recent
 
 import (
@@ -43,9 +59,16 @@ type Entry struct {
 	Level string
 	// Service is the logger service name.
 	Service string
-	// Message is the redacted log message.
+	// Message is the log message from the record as received by Handle.
+	// Handler does not redact Message itself. Attached through
+	// log.Config.Handlers, it receives records that the logger has already
+	// redacted. It is empty when the record message is empty.
 	Message string
-	// Attrs contains redacted record attributes, excluding service.
+	// Attrs maps handler and record attribute keys to their string values,
+	// with active group prefixes applied. It excludes empty keys and the
+	// "service" key. Handler does not redact Attrs itself; attached through
+	// log.Config.Handlers, it receives already redacted records. It is nil when no
+	// retained attributes are present.
 	Attrs map[string]string
 }
 

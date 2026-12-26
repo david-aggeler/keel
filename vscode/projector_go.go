@@ -5,12 +5,28 @@ import "path/filepath"
 // GoTestJSONEvent is one decoded line of `go test -json` output.
 // DHF-REQ: keel/requirement-23
 type GoTestJSONEvent struct {
-	Action     string  `json:"Action"`
-	Package    string  `json:"Package"`
-	ImportPath string  `json:"ImportPath"`
-	Test       string  `json:"Test"`
-	Output     string  `json:"Output"`
-	Elapsed    float64 `json:"Elapsed"`
+	// Action is the `go test -json` event action (for example "run", "output",
+	// "pass", "fail", "skip", "build-output", or "build-fail"). An empty
+	// string means the JSON line did not declare an action.
+	Action string `json:"Action"`
+	// Package is the Go import path of the package under test. It is empty on
+	// build events such as "build-fail", where GoBuildEventPackage falls back
+	// to ImportPath.
+	Package string `json:"Package"`
+	// ImportPath is the package path reported on build events, optionally
+	// followed by a bracketed test-binary suffix. An empty string means no
+	// build import path was reported.
+	ImportPath string `json:"ImportPath"`
+	// Test is the Go test function or nested test name for per-test events. An
+	// empty string indicates a package-level or build-level event.
+	Test string `json:"Test"`
+	// Output is a single text chunk emitted by the Go test or build process.
+	// An empty string carries no output text.
+	Output string `json:"Output"`
+	// Elapsed is the reported test or package duration in seconds. Zero or
+	// negative values cause GoElapsedMS to fall back to wall-clock elapsed
+	// time.
+	Elapsed float64 `json:"Elapsed"`
 }
 
 // GoRunEventTestID resolves the VS Code test item id a `go test -json` event

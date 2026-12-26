@@ -25,9 +25,16 @@ import (
 //
 // DHF-REQ: keel/requirement-23
 type RunAttribution struct {
+	// ConsumerID identifies the consumer dev tool that owns the run. An empty
+	// string makes Complete return false.
 	ConsumerID string
-	RunID      string
-	Node       string
+	// RunID is the unique run identifier stamped onto RunEvent.RunID by Stamp.
+	// An empty string makes Complete return false.
+	RunID string
+	// Node identifies the worktree or host executing the run and is stamped
+	// onto RunEvent.Workspace when non-empty. An empty string leaves
+	// RunEvent.Workspace unchanged and makes Complete return false.
+	Node string
 }
 
 // NewRunAttribution builds the attribution triple for runID from the profile.
@@ -170,8 +177,10 @@ func appendRequestedRunIDs(ids []string, requested []RequestedItem) []string {
 	return ids
 }
 
-// EmitRunError reports a run fault against every affected requested id.
-// When no id is known, it preserves the historical run-scoped output event.
+// EmitRunError emits one RunEventKindErrored event with message for each
+// unique non-empty identifier in testIDs. When testIDs contains no non-empty
+// identifier, it emits a single run-scoped RunEventKindErrored event with an
+// empty TestID.
 //
 // DHF-REQ: keel/requirement-116
 func EmitRunError(testIDs []string, message string, emit RunEventSink) {
@@ -195,14 +204,21 @@ func EmitRunError(testIDs []string, message string, emit RunEventSink) {
 
 // BlockedPrereq is one lane prerequisite that could not be satisfied.
 type BlockedPrereq struct {
+	// Resource names the required resource that could not be satisfied. An
+	// empty string renders an empty resource segment in EmitLaneBlocked.
 	Resource string
-	Detail   string
+	// Detail explains why Resource is blocked. An empty string omits the
+	// parenthesized reason in EmitLaneBlocked.
+	Detail string
 }
 
 // LaneReadiness is the outcome of preparing a lane's desired state. A non-empty
 // Blocked slice means the run must not proceed.
 // DHF-REQ: keel/requirement-37
 type LaneReadiness struct {
+	// Blocked lists prerequisites that could not be satisfied during lane
+	// preparation. A nil or empty slice means Ready returns true and the run
+	// may proceed.
 	Blocked []BlockedPrereq
 }
 

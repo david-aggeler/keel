@@ -118,8 +118,11 @@ type Result struct {
 	IsError          bool          // result event is_error flag
 	Turns            int           // agentic turns consumed
 	ReportedDuration time.Duration // wall-clock duration reported by the CLI
-	CostUSD          float64       // total_cost_usd
-	Usage            Usage         // token accounting
+	// CostUSD is the total run cost in US dollars from the terminal result
+	// event's total_cost_usd field. It is zero when claude omits the field or
+	// reports zero cost.
+	CostUSD float64
+	Usage   Usage // token accounting
 
 	Denials []Denial // actions claude could not get permission to execute
 
@@ -151,19 +154,40 @@ type resultEvent struct {
 	PermissionDenials []Denial `json:"permission_denials"`
 }
 
-// Run executes one claude -p call and returns the parsed result.
+// Run executes one headless claude -p invocation and returns the parsed
+// [Result]. Call it to run a prompt against claude and collect final text,
+// metrics, permission denials, usage-limit state, and the decoded event stream.
 //
-// The outcome is not decided here: Run supplies the shared contract in
-// [procexec.DecideCLIOutcome] with claude's per-CLI facts — the child's exit
-// code, the terminal result event's is_error flag, and its denied-action count
-// — and reports what it returns. No failing fact can mask another.
+// Run blocks until the child exits and its output drains. It bounds the run
+// with a child context derived from ctx using req.Timeout (3 minutes when
+// non-positive). Canceling ctx or exceeding the timeout ends the child.
 //
-// A failed run whose stream carried a decodable result event returns the Result
-// alongside the error, so callers can still inspect the metrics. A failure with
-// no result event on stdout returns only an error carrying stderr. A run killed
-// at the output ceiling returns no Result and an error satisfying
-// errors.Is(err, [procexec.ErrOutputLimitExceeded]), whatever the result event
-// reported.
+// Run spawns a child process in req.Dir with req.Env (or [NewEnv] when nil)
+// and never modifies the caller environment. It writes process lifecycle and
+// curated claude progress records to req.Logger and stays silent when
+// req.Logger is nil. Run redacts registered secrets from progress records and
+// returned errors. Concurrent calls are safe when each call uses a
+// concurrency-safe req.Logger and an unmodified req.Env.
+//
+// Every returned error carries the "keel/exec/claude:" prefix. An empty
+// req.Prompt returns an error before spawning a child. Once the child starts,
+// any returned error attaches the child's [procexec.Result] for
+// [procexec.ResultOf].
+//
+// Run passes the child exit code, the terminal result event's is_error flag,
+// and its denied-action count to [procexec.DecideCLIOutcome]. Any failing fact
+// fails the run and none masks another. Output-budget overflow and stdout read
+// errors return a nil [Result] and an error carrying captured stderr. Overflow
+// kills the child and matches [procexec.ErrOutputLimitExceeded], regardless of
+// any result event.
+//
+// Otherwise, when stdout carries a decodable terminal result event, a failed
+// run returns both the [Result] and the error. When stdout has no terminal
+// result event, Run returns a nil [Result] and an error. That error includes
+// captured stderr on wait failures and reports empty stdout when the child
+// exited zero. When a wait failure without a result event or a
+// [procexec.DecideCLIOutcome] failure occurs at a reached usage limit, the
+// error also wraps [procexec.ErrLimitReached].
 //
 // DHF-REQ: keel/requirement-135, keel/requirement-134, keel/requirement-2, openbrain/requirement-615, keel/requirement-81
 // DHF-REQ: keel/requirement-156

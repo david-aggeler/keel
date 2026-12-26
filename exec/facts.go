@@ -8,7 +8,10 @@ func (r Result) Facts() map[string]any {
 	return map[string]any{"exit_code": r.ExitCode, "elapsed_ms": r.Duration.Milliseconds(), "kill_reason": string(r.KillReason), "stdout_bytes": r.StdoutBytes, "stderr_bytes": r.StderrBytes}
 }
 
-// ResultOf finds the child run attached to err.
+// ResultOf returns the [Result] attached to err by [WithResult] and true.
+// It searches err's error chain with [errors.As].
+// ResultOf returns the zero [Result] and false when err is nil or has no
+// attached [Result].
 // DHF-REQ: keel/requirement-218
 func ResultOf(err error) (Result, bool) {
 	var carried *resultError
@@ -18,7 +21,9 @@ func ResultOf(err error) (Result, bool) {
 	return Result{}, false
 }
 
-// WithResult attaches a child run to an error.
+// WithResult wraps err to attach r so [ResultOf] can read it from the error
+// chain. The returned error keeps err's message and unwraps to err.
+// WithResult returns nil when err is nil.
 func WithResult(err error, r Result) error {
 	if err == nil {
 		return nil
