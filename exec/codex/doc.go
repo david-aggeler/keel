@@ -17,9 +17,10 @@
 // [keel/exec.DecideCLIOutcome]. Any fact alone fails the run and none masks
 // another; the output ceiling outranks them.
 //
-// [Run] is the primary entry point; [Version] reports the codex binary's
-// version. The zero value of [Request] is not usable — Prompt is required; Dir
-// selects the working directory, Bin points at the codex binary (empty resolves
-// "codex" on PATH, and tests point it at a stub so the package stays hermetic),
-// and Env layers additional environment assignments onto the child.
+// [Run] is the primary entry point. [Version] reports the codex binary's
+// version. The zero value of [Request] is not usable because Prompt is
+// required. Dir selects the working directory. Bin selects the codex binary;
+// an empty Bin resolves "codex" on PATH. Env sets the complete child
+// environment when non-nil. A nil Env uses [NewEnv], which inherits the base
+// profile and CODEX_HOME.
 package codex

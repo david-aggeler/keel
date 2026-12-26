@@ -55,8 +55,8 @@ type Config struct {
 	// Env is the complete child git process environment. Nil
 	// inherits this process's environment unchanged.
 	Env *procexec.Env
-	// Logger receives the START/END lifecycle record of every git invocation.
-	// Nil uses keel/exec's default logger.
+	// Logger receives the START/END lifecycle and output records that keel/exec
+	// emits for each git invocation. A nil Logger produces no output.
 	Logger procexec.Logger
 	// ExcludePaths are worktree-relative pathspecs whose contents never count as
 	// work held by the checkout — the hook for a caller's own bookkeeping stamp.

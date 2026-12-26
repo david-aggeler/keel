@@ -27,8 +27,20 @@ type Event struct {
 	Raw json.RawMessage
 }
 
-// Result collects the full event stream of a codex exec run: the child's exit
-// code, every decoded event, and a pointer to the terminal event among them.
+// Result holds the captured output and process facts of a codex exec run.
+// Process holds the child run facts returned by [procexec.Process.Wait].
+// Events holds one [Event] for each non-blank line read from stdout, in
+// arrival order, whether or not the line is valid JSON.
+// ThreadID holds the thread_id from the first thread.started event that sets
+// one, or an empty string when none appears.
+// Run sets LastEvent after [procexec.Process.Wait] returns to point to the
+// last element in Events at that moment. LastEvent is nil when Events is empty
+// before the trailing-line flush, excludes any trailing line flushed afterward
+// without a newline, and need not be a terminal result event.
+// RawStdout holds every stdout line read, each followed by a newline,
+// including blank lines.
+// Limit holds the last usage-limit state decoded from the event stream, or the
+// zero value when codex reported none.
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7
 type Result struct {
@@ -39,8 +51,10 @@ type Result struct {
 	// ThreadID is the codex thread id from the thread.started event, when
 	// present. It is the join key to codex's rollout transcript.
 	ThreadID string
-	// LastEvent is the last line read regardless of JSON validity; on a truncated
-	// or killed run it may not be codex's terminal `result` event.
+	// LastEvent points to the last non-blank, newline-terminated line read
+	// before [procexec.Process.Wait] returns, regardless of JSON validity. It
+	// is nil when no such line was read, and it may not be a terminal `result`
+	// event.
 	LastEvent *Event
 
 	// RawStdout is the verbatim stdout (each line + "\n"). Blank lines are preserved

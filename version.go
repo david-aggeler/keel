@@ -16,6 +16,9 @@ var versionFile string
 // DHF-REQ: keel/requirement-110
 var BuildNumber string
 
+// Semver returns the module's semantic version string from the embedded
+// VERSION file with surrounding whitespace removed. It does not include
+// [BuildNumber].
 // DHF-REQ: keel/requirement-110
 func Semver() string {
 	return strings.TrimSpace(versionFile)

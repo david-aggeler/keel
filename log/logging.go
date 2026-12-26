@@ -242,7 +242,10 @@ func groupedKey(groups []string, key string) string {
 // DHF-REQ: keel/requirement-177
 func isSensitiveAttrKey(key string) bool { return credentialkey.Sensitive(key) }
 
-// New creates a production logger from the four-sink Config model.
+// New creates a production [Logger] from cfg using the three-sink [Config]
+// model. It opens the enabled console, daily text .log, and .jsonl sinks and
+// attaches any extra handlers from Config.Handlers. New returns an error when
+// Config.FailureTailLines is outside 0..1000 or a file sink fails to open.
 //
 // DHF-REQ: keel/requirement-16, keel/requirement-22, keel/requirement-29, keel/requirement-33, keel/requirement-56, keel/requirement-200, openbrain/requirement-602
 func New(cfg Config) (*Logger, error) {

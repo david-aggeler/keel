@@ -48,13 +48,17 @@
 // are no-ops on other platforms, where external retention does not guarantee
 // protection of active file paths.
 //
-// # Four sinks
+// # Three sinks
 //
-// A production logger fans one log record out to the sinks selected by [Config]:
+// A production logger fans each log record out to up to three built-in sinks
+// selected by [Config]:
 //
-//   - the console — sparse-AI, human-readable text, machine JSON, or none;
-//   - a daily human-readable rolling file under Config.TextDir; and
-//   - a daily JSON Lines rolling file under Config.JSONLDir.
+//   - the console: sparse-AI, human-readable text, machine JSON, or none;
+//   - a daily text .log file under Config.TextDir; and
+//   - a daily .jsonl file under Config.JSONLDir, or a per-run .jsonl file when
+//     Config.PerRunJSONL is true.
+//
+// Callers can also attach extra slog handlers through Config.Handlers.
 //
 // [New] is the single public logger constructor. File sinks opened by [New] are
 // owned by the returned [Logger] and released by [Logger.Close]. All sinks share
