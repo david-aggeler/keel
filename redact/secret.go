@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+
+	"github.com/david-aggeler/keel/internal/maskgrammar"
 )
 
 var (
@@ -266,13 +268,6 @@ func ParseSecretURL(raw string) (SecretURL, error) {
 // form user:x-oauth-basic, in which the user is the token.
 const oauthBasicPassword = "x-oauth-basic"
 
-// credentialQueryKeys is the URL credential key set of the default rules
-// password_param, token_param and api_key_param (keel/requirement-207).
-var credentialQueryKeys = map[string]bool{
-	"password": true, "sslpassword": true, "token": true, "access_token": true,
-	"api_key": true, "api-key": true, "apikey": true,
-}
-
 // urlCredentials holds the credential parts of one URL: byte ranges of raw to
 // mask, and the values to register, each with its raw spelling.
 type urlCredentials struct {
@@ -314,7 +309,7 @@ func parseURLCredentials(raw string) (urlCredentials, error) {
 			// A non-empty user with an empty password is a token
 			// (https://<token>:@host, owner decision 2026-12-23).
 			emptyPassword := colon > 0 && colon+1 == len(userinfo)
-			if tokenUserRegex.MatchString(user) || oauth || emptyPassword {
+			if maskgrammar.HasTokenUserPrefix(user) || oauth || emptyPassword {
 				c.masks = append(c.masks, [2]int{start, start + colon})
 				c.values = append(c.values, urlValue{user, userinfo[:colon]})
 			}
@@ -347,7 +342,7 @@ func parseURLCredentials(raw string) (urlCredentials, error) {
 			if err != nil {
 				decodedKey = key
 			}
-			if credentialQueryKeys[strings.ToLower(decodedKey)] {
+			if maskgrammar.CredentialQueryKey(decodedKey) {
 				valueStart := at + len(key) + 1
 				c.masks = append(c.masks, [2]int{valueStart, partEnd})
 				decoded, err := url.QueryUnescape(value)

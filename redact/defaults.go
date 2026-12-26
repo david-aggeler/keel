@@ -3,6 +3,8 @@ package redact
 import (
 	"regexp"
 	"strings"
+
+	"github.com/david-aggeler/keel/internal/maskgrammar"
 )
 
 // The first six rules preserve the v0.19.0 markers. Each rule's literal
@@ -20,11 +22,10 @@ const parameterValue = `(?:'(?:\\[^\r\n]|[^'\\\r\n])*(?:'|\\)?|(?:\\[^\r\n]|[^\s
 
 var (
 	dsnRegex           = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]*):([^@/?#` + userinfoWhitespace + `]+)@`)
-	tokenUserRegex     = regexp.MustCompile(`^(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|glpat-)`)
 	tokenUserinfoRegex = regexp.MustCompile(`://([^:@/?#` + userinfoWhitespace + `]+):?@`)
-	credParamRegex     = regexp.MustCompile(`(?i)((?:password|sslpassword)[ \t]*=[ \t]*)` + parameterValue)
-	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:api_key|api-key|apikey)[ \t]*=[ \t]*(` + parameterValue + `)`)
-	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:token|access_token)[ \t]*=[ \t]*)` + parameterValue)
+	credParamRegex     = regexp.MustCompile(`(?i)((?:` + keyAlternation(maskgrammar.PasswordKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
+	apiKeyParamRegex   = regexp.MustCompile(`(?i)(?:^|[?&])(?:` + keyAlternation(maskgrammar.APIKeyKeys()) + `)[ \t]*=[ \t]*(` + parameterValue + `)`)
+	tokenParamRegex    = regexp.MustCompile(`(?i)((?:^|[?&])(?:` + keyAlternation(maskgrammar.TokenKeys()) + `)[ \t]*=[ \t]*)` + parameterValue)
 	bearerRegex        = regexp.MustCompile(`(?i)\b(bearer\s+)[A-Za-z0-9\-._~+/]+=*`)
 	bearerAnchored     = regexp.MustCompile(`^(?:` + bearerRegex.String() + `)`)
 )
@@ -37,7 +38,7 @@ var defaultRules = []compiledRule{
 	}},
 	{id: "url_token_user", trigger: "://", re: dsnRegex, replacement: func(match string) string {
 		parts := dsnRegex.FindStringSubmatch(match)
-		if tokenUserRegex.MatchString(parts[1]) || strings.EqualFold(parts[2], oauthBasicPassword) {
+		if maskgrammar.HasTokenUserPrefix(parts[1]) || strings.EqualFold(parts[2], oauthBasicPassword) {
 			return "://***:" + parts[2] + "@"
 		}
 		return match
@@ -49,8 +50,8 @@ var defaultRules = []compiledRule{
 		}
 		return "://***@"
 	}},
-	{id: "password_param", trigger: "password", unicodeFold: true, window: windowLine, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
-	{id: "token_param", trigger: "token", unicodeFold: true, window: windowLine, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "password_param", maskedValue: true, trigger: "password", unicodeFold: true, window: windowLine, re: credParamRegex, replacement: func(match string) string { return credParamRegex.FindStringSubmatch(match)[1] + "***" }},
+	{id: "token_param", maskedValue: true, trigger: "token", unicodeFold: true, window: windowLine, re: tokenParamRegex, replacement: func(match string) string { return tokenParamRegex.FindStringSubmatch(match)[1] + "***" }},
 	{id: "bearer", trigger: "bearer", window: windowAnchored, anchored: bearerAnchored, re: bearerRegex, replacement: func(match string) string { return bearerRegex.FindStringSubmatch(match)[1] + "[REDACTED]" }},
 	tokenShape("github_token", "gh", `gh[pousr]_[A-Za-z0-9]{36,}`, ""),
 	tokenShape("github_pat", "github_pat_", `github_pat_[A-Za-z0-9_]{20,}`, ""),
@@ -71,12 +72,42 @@ var defaultRules = []compiledRule{
 	{id: "json_member", trigger: `"`, find: jsonMemberSpans},
 	{id: "private_key", trigger: "private key-----", find: privateKeySpans, shape: true},
 	// DHF-REQ: keel/requirement-213 (keel/issue-312)
-	{id: "api_key_param", trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
+	{id: "api_key_param", maskedValue: true, trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
 }
 
 const upperDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 const alphaDigits = upperDigits + "abcdefghijklmnopqrstuvwxyz"
 const tokenAlphabet = alphaDigits + "_-"
+
+// keyAlternation joins the built-in credential query keys of one rule into a
+// regexp alternation, so the rule reads its key set from the shared grammar.
+func keyAlternation(keys []string) string {
+	quoted := make([]string, len(keys))
+	for i, k := range keys {
+		quoted[i] = regexp.QuoteMeta(k)
+	}
+	return strings.Join(quoted, "|")
+}
+
+// maskedParamValue reports whether the parameter value at s[start:] is the
+// marker *** directly followed by the end of the text, whitespace, '&', '#',
+// '"' or '\\': such a value is already masked and stays as it is.
+//
+// DHF-REQ: keel/requirement-213
+func maskedParamValue(s string, start int) bool {
+	if !strings.HasPrefix(s[start:], "***") {
+		return false
+	}
+	next := start + len("***")
+	if next == len(s) {
+		return true
+	}
+	switch s[next] {
+	case ' ', '\t', '\n', '\r', '\v', '\f', '&', '#', '"', '\\':
+		return true
+	}
+	return false
+}
 
 func tokenShape(id, trigger, pattern, exact string) compiledRule {
 	return compiledRule{id: id, trigger: asciiLower(trigger), re: regexp.MustCompile(pattern), capture: true, boundary: true, exactClass: exact, shape: true}

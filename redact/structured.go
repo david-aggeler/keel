@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/david-aggeler/keel/internal/credentialkey"
+	"github.com/david-aggeler/keel/internal/maskgrammar"
 	"github.com/david-aggeler/keel/internal/pemstate"
 )
 
@@ -123,7 +124,7 @@ func jsonMemberSpans(s string) [][]int {
 		}
 		key := s[keyStart:keyEnd]
 		value := s[start:end]
-		if credentialKey(key) && value != "" && value != "***" && !(strings.HasPrefix(value, "[REDACTED:") && strings.HasSuffix(value, "]")) {
+		if credentialKey(key) && value != "" && !maskgrammar.Whole(value) {
 			spans = append(spans, []int{start, end})
 			i = end + depth
 		}

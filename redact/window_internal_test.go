@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/david-aggeler/keel/internal/maskgrammar"
 )
 
 // naiveIndexFold is the v0.20.0 containsFold scan, kept as the oracle.
@@ -117,7 +119,7 @@ func TestMarkerIndexMatchesPrefixScan(t *testing.T) {
 		if marker == "[REDACTED]" {
 			return true
 		}
-		return strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1])
+		return strings.HasPrefix(marker, "[REDACTED:") && maskgrammar.ValidLabel(marker[len("[REDACTED:"):len(marker)-1])
 	}
 	r := rand.New(rand.NewSource(3))
 	parts := []string{"[REDACTED]", "[REDACTED:a.b]", "[REDACTED:", "]", "[", "x", "REDACTED", ":", "[REDACTED:" + strings.Repeat("l", 70) + "]"}

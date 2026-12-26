@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+
+	"github.com/david-aggeler/keel/internal/maskgrammar"
 )
 
 // Rule adds a consumer-specific mask. ID is a 1–64 byte ASCII label containing
@@ -65,7 +67,7 @@ func (b *Builder) Build() (*Engine, error) {
 		ids[r.id] = true
 	}
 	for _, r := range b.state().rules {
-		if !labelPattern.MatchString(r.ID) {
+		if !maskgrammar.ValidLabel(r.ID) {
 			return nil, fmt.Errorf("keel/redact: invalid rule ID %q", r.ID)
 		}
 		if ids[r.ID] {
@@ -150,6 +152,9 @@ type compiledRule struct {
 	// tokens, private keys). It applies inside a foreign marker; a grammar
 	// rule, which reads the context around a value, does not (keel/issue-317).
 	shape bool
+	// maskedValue marks a parameter rule whose value *** stays as it is and
+	// gives no finding (keel/requirement-213).
+	maskedValue bool
 }
 
 const (
@@ -158,7 +163,6 @@ const (
 	windowAnchored
 )
 
-var labelPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 var defaultEngine = newEngine(&engineState{rules: defaultRules, counts: &counterFamily{values: map[string]uint64{}}, own: ownLabels(defaultRules, nil)})
 
 // ownLabels lists the labels an engine can emit in a marker.
