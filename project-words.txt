@@ -278,7 +278,6 @@ CTYPE
 ASKPASS
 adapterenv
 
-redactcheck
 
 redacttest
 

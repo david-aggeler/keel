@@ -143,8 +143,8 @@ func (e *Env) gitPipes() ([]*os.File, error) {
 			answer = append(append(append(append(answer, "username="...), g.user...), "\npassword="...), c...)
 			answer = append(answer, '\n')
 			defer clear(answer)
-			_, werr := w.Write(answer)
-			return werr
+			_, writeErr := w.Write(answer)
+			return writeErr
 		})
 		if closeErr := w.Close(); err == nil {
 			err = closeErr
