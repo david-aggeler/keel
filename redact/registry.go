@@ -472,15 +472,12 @@ func (m *markerIndex) inside(start, end int) markerKind {
 	v := markerNone
 	if right-left+1 <= maxMarkerLen {
 		marker := m.s[left : right+1]
-		switch {
-		case marker == "[REDACTED]":
+		if marker == "[REDACTED]" {
 			v = markerOwn
-		default:
-			if label, ok := maskgrammar.MarkerLabel(marker); ok {
-				v = markerForeign
-				if m.own[label] {
-					v = markerOwn
-				}
+		} else if label, ok := maskgrammar.MarkerLabel(marker); ok {
+			v = markerForeign
+			if m.own[label] {
+				v = markerOwn
 			}
 		}
 	}
