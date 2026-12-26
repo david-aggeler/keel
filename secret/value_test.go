@@ -409,6 +409,7 @@ func TestCleartextIsWriteOnly(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-225, keel/ac-1095
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestLookupEnvAndReadFile(t *testing.T) {
 	t.Setenv("KEEL_SECRET_TEST_K", "")
 	os.Unsetenv("KEEL_SECRET_TEST_K")
@@ -440,8 +441,6 @@ func TestLookupEnvAndReadFile(t *testing.T) {
 		mode          os.FileMode
 		want          string // "" = zero Value
 	}{
-		{"docker", canary + "\n", 0o444, canary},
-		{"crlf", canary + "\r\n", 0o644, canary},
 		{"two-lf", canary + "\n\n", 0o600, canary + "\n"},
 		{"no-lf", canary, 0o600, canary},
 		{"empty", "", 0o600, ""},
@@ -462,23 +461,38 @@ func TestLookupEnvAndReadFile(t *testing.T) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	// Kubernetes secret volume: f -> ..data/f, ..data -> timestamped dir.
-	k8s := filepath.Join(dir, "k8s")
-	stamped := filepath.Join(k8s, "..2026_12_26_00_00_00.000000001")
-	if err := os.MkdirAll(stamped, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stamped, "f"), []byte(canary), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Base(stamped), filepath.Join(k8s, "..data")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(filepath.Join("..data", "f"), filepath.Join(k8s, "f")); err != nil {
-		t.Fatal(err)
-	}
-	if v, err := secret.ReadFile(filepath.Join(k8s, "f")); err != nil || useString(t, v) != canary {
-		t.Errorf("k8s layout: %v", err)
+	// Deployment fixtures hold payload bytes only; the template header never
+	// reaches ReadFile. Every layout is created under a fresh temporary root.
+	for _, mount := range fixtures(t).Mounts {
+		base := t.TempDir()
+		target := base
+		if mount.Link {
+			target = filepath.Join(base, "..version")
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("..version", filepath.Join(base, "..data")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink("..data/key", filepath.Join(base, "key")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path := filepath.Join(target, "key")
+		if err := os.WriteFile(path, []byte(mount.Payload), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, os.FileMode(mount.Mode)); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != os.FileMode(mount.Mode) {
+			t.Fatalf("%s: wrong mode: %v", mount.Name, err)
+		}
+		v, err := secret.ReadFile(filepath.Join(base, "key"))
+		if err != nil || useString(t, v) != "canary" {
+			t.Errorf("%s: wrong payload: %v", mount.Name, err)
+		}
 	}
 	v, err := secret.ReadFile(filepath.Join(dir, "missing"))
 	if v.IsSet() || err == nil || !strings.HasPrefix(err.Error(), "keel/secret:") || !errors.Is(err, fs.ErrNotExist) {
@@ -500,9 +514,10 @@ func yamlScalar(line string, target any) error {
 const markerErr = "keel/secret: input contains a redaction marker"
 
 // DHF-TEST: keel/requirement-227, keel/ac-1096
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestLoadersRefuseMarkers(t *testing.T) {
 	dir := t.TempDir()
-	for _, content := range []string{`{"type":"service_account","private_key":"[REDACTED]"}` + "\n", "token=[REDACTED:gh]"} {
+	for _, content := range markerInputs(t, false) {
 		p := filepath.Join(dir, "f")
 		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
@@ -514,17 +529,11 @@ func TestLoadersRefuseMarkers(t *testing.T) {
 			noInputSubstring(t, "ReadFile", err.Error(), content)
 		}
 	}
-	t.Setenv("KEEL_SECRET_TEST_K", "prefix***suffix")
+	t.Setenv("KEEL_SECRET_TEST_K", markerInputs(t, false)[0])
 	if v, ok, err := secret.LookupEnv("KEEL_SECRET_TEST_K"); v.IsSet() || !ok || err == nil || err.Error() != markerErr {
 		t.Errorf("LookupEnv: %v %v", ok, err)
 	}
-	for _, raw := range []string{
-		"postgres://app:%2A%2A%2A@db/x",
-		"https://%5BREDACTED%5D@git.example/r",
-		"orders-db [REDACTED] postgres://db:5432",
-		"https://api.example.com/v1?[REDACTED]",
-		"https://api.example.com/v1?page=2&api_key=***",
-	} {
+	for _, raw := range markerInputs(t, true) {
 		u, err := secret.ParseURL(raw)
 		if u.IsSet() || err == nil || err.Error() != markerErr {
 			t.Errorf("ParseURL %q: %v", raw, err)
@@ -532,19 +541,21 @@ func TestLoadersRefuseMarkers(t *testing.T) {
 			noInputSubstring(t, raw, err.Error(), raw)
 		}
 	}
-	for _, h := range []string{"Bearer [REDACTED]", "Bearer ***"} {
+	for _, input := range markerInputs(t, false) {
+		h := "Bearer " + input
 		if v, ok := secret.ParseBearer(h); ok || v.IsSet() {
 			t.Errorf("ParseBearer %q accepted", h)
 		}
 	}
 	var cfg struct{ Token secret.Value }
-	err := yamlScalar(`token: "[REDACTED]"`, &cfg.Token)
+	err := yamlScalar(`token: "`+markerInputs(t, false)[2]+`"`, &cfg.Token)
 	if err == nil || !strings.Contains(err.Error(), markerErr) || errors.Unwrap(err) == nil || errors.Unwrap(err).Error() != markerErr {
 		t.Errorf("yaml: %v", err)
 	}
 }
 
 // DHF-TEST: keel/requirement-227, keel/ac-955
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestDecodeNeverRepeatsInputAndRefusesMarkers(t *testing.T) {
 	type cfg struct {
 		V secret.Value
@@ -560,7 +571,7 @@ func TestDecodeNeverRepeatsInputAndRefusesMarkers(t *testing.T) {
 	if useString(t, c.V) != canary || useString(t, c.U) != "postgres://app:"+canary+"@db/x" {
 		t.Error("decoded bytes differ")
 	}
-	for _, in := range []string{"***", "[REDACTED]", "[REDACTED:db]", "ab***cd", `{"private_key":"[REDACTED]"}`, "postgres://[REDACTED:8e28c201][orders-db]/orders?sslmode=require"} {
+	for _, in := range markerInputs(t, false) {
 		c := fresh()
 		quoted, _ := json.Marshal(in)
 		err := json.Unmarshal([]byte(`{"V":`+string(quoted)+`}`), &c)
@@ -573,13 +584,7 @@ func TestDecodeNeverRepeatsInputAndRefusesMarkers(t *testing.T) {
 			t.Errorf("V %q: receiver changed", in)
 		}
 	}
-	for _, in := range []string{
-		"postgres://app:***@db/x", "https://***@git.example/r", "https://h.example/p?token=***",
-		"postgres://app:%2A%2A%2A@db/x", "https://h.example/p?token=%5BREDACTED%5D", "[REDACTED:db]",
-		"https://[REDACTED:c4c7e221][billing-webhook]/v1/events?token=***",
-		"https://hooks.example.com/v1/events?[REDACTED]",
-		"https://[REDACTED:c4c7e221][billing-webhook]/v1/events?[REDACTED]",
-	} {
+	for _, in := range markerInputs(t, true) {
 		c := fresh()
 		quoted, _ := json.Marshal(in)
 		err := json.Unmarshal([]byte(`{"U":`+string(quoted)+`}`), &c)

@@ -72,26 +72,27 @@ func useString(t *testing.T, c interface {
 }
 
 // DHF-TEST: keel/requirement-226, keel/ac-957
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestURLDefaultRenderingMasksCredentialSpansAndBuiltInKeys(t *testing.T) {
 	for _, tc := range []struct{ raw, want string }{
-		{"postgres://app:pw123456@db:5432/x?sslmode=disable", "postgres://app:***@db:5432/x?sslmode=disable"},
-		{"https://sometoken@git.example.com/r", "https://***@git.example.com/r"},
-		{"https://ghp_x:x-oauth-basic@github.com/r", "https://***:***@github.com/r"},
-		{"https://example.com/path", "https://example.com/path"},
-		{"https://ghp_x:@github.com/r", "https://***:@github.com/r"},
-		{"https://glpat-x:@gitlab.com/r", "https://***:@gitlab.com/r"},
-		{"https://app:@db/x", "https://***:@db/x"},
-		{"https://0123456789abcdef0123456789abcdef01234567:@git.example/r.git", "https://***:@git.example/r.git"},
-		{"https://:@db/x", "https://:@db/x"},
-		{"https://0123456789abcdef0123456789abcdef01234567:x-oauth-basic@git.example/r.git", "https://***:***@git.example/r.git"},
-		{"https://tok:X-OAuth-Basic@git.example/r", "https://***:***@git.example/r"},
-		{"https://h.example/p?token=hunter2secret", "https://h.example/p?token=***"},
-		{"https://h.example/p?a=1&API_KEY=k1&apikey=k2&api-key=k3#f", "https://h.example/p?a=1&API_KEY=***&apikey=***&api-key=***#f"},
-		{"postgres://db/x?sslmode=disable&password=pw&sslpassword=sp&access_token=at", "postgres://db/x?sslmode=disable&password=***&sslpassword=***&access_token=***"},
-		{"https://app:pw123456@h.example/p?token=t1#f", "https://app:***@h.example/p?token=***#f"},
-		{"https://h.example/p?%50ASSWORD=pw&Token=t1", "https://h.example/p?%50ASSWORD=***&Token=***"},
-		{"https://h.example/p?sig=s1&password=", "https://h.example/p?sig=s1&password="},
-		{"https://h.example/p?x=%zz&password=%zz&token=t1", "https://h.example/p?x=%zz&password=***&token=***"},
+		{fixtureURL(t, 0, urlParts{user: "app:pw123456", host: "db:5432", path: "/x", query: "sslmode=disable"}), "postgres://app:***@db:5432/x?sslmode=disable"},
+		{fixtureURL(t, 1, urlParts{user: "sometoken", host: "git.example.com", path: "/r"}), "https://***@git.example.com/r"},
+		{fixtureURL(t, 2, urlParts{user: "ghp_x:x-oauth-basic", host: "github.com", path: "/r"}), "https://***:***@github.com/r"},
+		{fixtureURL(t, 3, urlParts{host: "example.com", path: "/path"}), "https://example.com/path"},
+		{fixtureURL(t, 4, urlParts{user: "ghp_x:", host: "github.com", path: "/r"}), "https://***:@github.com/r"},
+		{fixtureURL(t, 4, urlParts{user: "glpat-x:", host: "gitlab.com", path: "/r"}), "https://***:@gitlab.com/r"},
+		{fixtureURL(t, 4, urlParts{user: "app:", host: "db", path: "/x"}), "https://***:@db/x"},
+		{fixtureURL(t, 4, urlParts{user: "0123456789abcdef0123456789abcdef01234567:", host: "git.example", path: "/r.git"}), "https://***:@git.example/r.git"},
+		{fixtureURL(t, 4, urlParts{user: ":", host: "db", path: "/x"}), "https://:@db/x"},
+		{fixtureURL(t, 2, urlParts{user: "0123456789abcdef0123456789abcdef01234567:x-oauth-basic", host: "git.example", path: "/r.git"}), "https://***:***@git.example/r.git"},
+		{fixtureURL(t, 2, urlParts{user: "tok:X-OAuth-Basic", host: "git.example", path: "/r"}), "https://***:***@git.example/r"},
+		{fixtureURL(t, 5, urlParts{host: "h.example", path: "/p", query: "token=hunter2secret"}), "https://h.example/p?token=***"},
+		{fixtureURL(t, 6, urlParts{host: "h.example", path: "/p", query: "a=1&API_KEY=k1&apikey=k2&api-key=k3", fragment: "f"}), "https://h.example/p?a=1&API_KEY=***&apikey=***&api-key=***#f"},
+		{fixtureURL(t, 7, urlParts{host: "db", path: "/x", query: "sslmode=disable&password=pw&sslpassword=sp&access_token=at"}), "postgres://db/x?sslmode=disable&password=***&sslpassword=***&access_token=***"},
+		{fixtureURL(t, 8, urlParts{user: "app:pw123456", host: "h.example", path: "/p", query: "token=t1", fragment: "f"}), "https://app:***@h.example/p?token=***#f"},
+		{fixtureURL(t, 9, urlParts{host: "h.example", path: "/p", query: "%50ASSWORD=pw&Token=t1"}), "https://h.example/p?%50ASSWORD=***&Token=***"},
+		{fixtureURL(t, 10, urlParts{host: "h.example", path: "/p", query: "sig=s1&password="}), "https://h.example/p?sig=s1&password="},
+		{fixtureURL(t, 11, urlParts{host: "h.example", path: "/p", query: "x=%zz&password=%zz&token=t1"}), "https://h.example/p?x=%zz&password=***&token=***"},
 	} {
 		u := mustParse(t, tc.raw)
 		for path, got := range map[string]string{
@@ -201,23 +202,24 @@ func TestParseURLRefusesInputWithoutSchemeAndAuthority(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-226, keel/ac-1091
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestWithMaskedAuthorityRendersSchemeTagAliasPathQuery(t *testing.T) {
 	k := secret.New("k-test-0123456789")
 	for _, tc := range []struct{ raw, alias, declared, want string }{
-		{"postgres://app:pw123456@db.internal:5432/orders?sslmode=disable", "orders-db", "", "postgres://[REDACTED:8e28c201][orders-db]/orders?sslmode=disable"},
-		{"postgres://app:pw123456@DB.Internal:5432/orders", "orders-db", "", "postgres://[REDACTED:8e28c201][orders-db]/orders"},
-		{"postgres://app:pw123456@db.internal/orders", "orders-db", "", "postgres://[REDACTED:05a2ce7b][orders-db]/orders"},
-		{"https://hooks.example.com/v1/events?sig=abc123def456#top", "billing-webhook", "sig", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?sig=***"},
-		{"https://hooks.example.com/v1/events?token=abc123def456#top", "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?token=***"},
-		{"https://hooks.example.com/v1/events?sig=abc123def456#top", "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?sig=abc123def456"},
-		{"HTTPS://[::1]:8443/p", "local.v6", "", "https://[REDACTED:182360fb][local.v6]/p"},
-		{"postgres:///x?host=/run/pg", "pg_socket", "", "postgres://[REDACTED:836468f4][pg_socket]/x?host=/run/pg"},
-		{"https://user:pw@api.example.com", "api", "", "https://[REDACTED:a124a727][api]"},
-		{"https://api.example.com?", "api", "", "https://[REDACTED:a124a727][api]"},
-		{"https://api.example.com?#top", "api", "", "https://[REDACTED:a124a727][api]"},
-		{"https://hooks.example.com/v1/events?#top", "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events"},
-		{"https://hooks.example.com?a=b", "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]?a=b"},
-		{"https://hooks.example.com/a%2Fb/c%20d", "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/a%2Fb/c%20d"},
+		{fixtureURL(t, 0, urlParts{user: "app:pw123456", host: "db.internal:5432", path: "/orders", query: "sslmode=disable"}), "orders-db", "", "postgres://[REDACTED:8e28c201][orders-db]/orders?sslmode=disable"},
+		{fixtureURL(t, 12, urlParts{user: "app:pw123456", host: "DB.Internal:5432", path: "/orders"}), "orders-db", "", "postgres://[REDACTED:8e28c201][orders-db]/orders"},
+		{fixtureURL(t, 13, urlParts{user: "app:pw123456", host: "db.internal", path: "/orders"}), "orders-db", "", "postgres://[REDACTED:05a2ce7b][orders-db]/orders"},
+		{fixtureURL(t, 14, urlParts{host: "hooks.example.com", path: "/v1/events", query: "sig=abc123def456", fragment: "top"}), "billing-webhook", "sig", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?sig=***"},
+		{fixtureURL(t, 15, urlParts{host: "hooks.example.com", path: "/v1/events", query: "token=abc123def456", fragment: "top"}), "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?token=***"},
+		{fixtureURL(t, 14, urlParts{host: "hooks.example.com", path: "/v1/events", query: "sig=abc123def456", fragment: "top"}), "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?sig=abc123def456"},
+		{fixtureURL(t, 16, urlParts{host: "[::1]:8443", path: "/p", upperScheme: true}), "local.v6", "", "https://[REDACTED:182360fb][local.v6]/p"},
+		{fixtureURL(t, 17, urlParts{path: "/x", query: "host=/run/pg"}), "pg_socket", "", "postgres://[REDACTED:836468f4][pg_socket]/x?host=/run/pg"},
+		{fixtureURL(t, 18, urlParts{user: "user:pw", host: "api.example.com"}), "api", "", "https://[REDACTED:a124a727][api]"},
+		{fixtureURL(t, 19, urlParts{host: "api.example.com", forceQuery: true}), "api", "", "https://[REDACTED:a124a727][api]"},
+		{fixtureURL(t, 20, urlParts{host: "api.example.com", fragment: "top", forceQuery: true}), "api", "", "https://[REDACTED:a124a727][api]"},
+		{fixtureURL(t, 21, urlParts{host: "hooks.example.com", path: "/v1/events", fragment: "top", forceQuery: true}), "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events"},
+		{fixtureURL(t, 22, urlParts{host: "hooks.example.com", query: "a=b"}), "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]?a=b"},
+		{fixtureURL(t, 23, urlParts{host: "hooks.example.com", path: "/a%2Fb/c%20d"}), "billing-webhook", "", "https://[REDACTED:c4c7e221][billing-webhook]/a%2Fb/c%20d"},
 	} {
 		u := mustParse(t, tc.raw)
 		defaultRendering := fmt.Sprint(u)
@@ -241,7 +243,7 @@ func TestWithMaskedAuthorityRendersSchemeTagAliasPathQuery(t *testing.T) {
 		}
 	}
 
-	row1 := "postgres://app:pw123456@db.internal:5432/orders?sslmode=disable"
+	row1 := fixtureURL(t, 0, urlParts{user: "app:pw123456", host: "db.internal:5432", path: "/orders", query: "sslmode=disable"})
 	a, _ := mustParse(t, row1).WithMaskedAuthority("orders-db", k)
 	b, _ := mustParse(t, row1).WithMaskedAuthority("orders-db", k)
 	if fmt.Sprint(a) != fmt.Sprint(b) {
@@ -258,7 +260,7 @@ func TestWithMaskedAuthorityRendersSchemeTagAliasPathQuery(t *testing.T) {
 	if err != nil || fmt.Sprint(again) != "postgres://[REDACTED:8e28c201][orders-ro]/orders?sslmode=disable" {
 		t.Errorf("second call: %q, %v", fmt.Sprint(again), err)
 	}
-	d, _ := mustParse(t, "https://hooks.example.com/v1/events?sig=abc123def456#top").WithSecretQueryKeys("sig")
+	d, _ := mustParse(t, fixtureURL(t, 14, urlParts{host: "hooks.example.com", path: "/v1/events", query: "sig=abc123def456", fragment: "top"})).WithSecretQueryKeys("sig")
 	dm, _ := d.WithMaskedAuthority("billing-webhook", k)
 	dm2, err := dm.WithMaskedAuthority("billing-ro", k)
 	if err != nil || fmt.Sprint(dm2) != "https://[REDACTED:c4c7e221][billing-ro]/v1/events?sig=***" {
@@ -304,6 +306,7 @@ func TestWithMaskedAuthorityKeepsTagNotKey(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-230, keel/ac-1111
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestWithSecretQueryKeys(t *testing.T) {
 	for _, tc := range []struct {
 		raw     string
@@ -311,20 +314,20 @@ func TestWithSecretQueryKeys(t *testing.T) {
 		want    string // rendering, or the error text when unset
 		isError bool
 	}{
-		{"https://h.example/p?%73ig=s1-abcdef01&sig=s2-abcdef02&Sig=pub", []string{"sig"}, "https://h.example/p?%73ig=***&sig=***&Sig=pub", false},
-		{"https://h.example/p?%74oken=t1-abcdef01&Token=t2-abcdef02", []string{"token"}, "https://h.example/p?%74oken=***&Token=***", false},
-		{"postgres://db/x?sslmode=disable&password=pw-7f3a9c11", []string{"password"}, "postgres://db/x?sslmode=disable&password=***", false},
-		{"https://h.example/p?a=1&sig=s-abcdef0123#frag", []string{"sig"}, "https://h.example/p?a=1&sig=***#frag", false},
-		{"https://h.example/p?sig=s-abcdef0123", []string{"sig", "sig"}, "https://h.example/p?sig=***", false},
-		{"https://h.example/p?a=1", []string{"sig"}, `keel/secret: URL has no query parameter "sig"`, true},
-		{"https://h.example/p?sig=", []string{"sig"}, `keel/secret: secret for query parameter "sig" is not set`, true},
-		{"https://h.example/p?sig", []string{"sig"}, `keel/secret: secret for query parameter "sig" is not set`, true},
-		{"https://h.example/p?sig=s-abcdef0123", nil, "keel/secret: no query key given", true},
-		{"https://h.example/p?sig=s-abcdef0123", []string{""}, "keel/secret: empty query key", true},
-		{"https://h.example/p?sig=%zz", []string{"sig"}, "keel/secret: invalid URL", true},
-		{"https://h.example/p?sig=s-abcdef0123&password=", []string{"sig"}, "https://h.example/p?sig=***&password=", false},
-		{"https://h.example/p?password=", []string{"password"}, `keel/secret: secret for query parameter "password" is not set`, true},
-		{"https://h.example/p?Token=t2-abcdef02", []string{"token"}, `keel/secret: URL has no query parameter "token"`, true},
+		{fixtureURL(t, 24, urlParts{host: "h.example", path: "/p", query: "%73ig=s1-abcdef01&sig=s2-abcdef02&Sig=pub"}), []string{"sig"}, "https://h.example/p?%73ig=***&sig=***&Sig=pub", false},
+		{fixtureURL(t, 25, urlParts{host: "h.example", path: "/p", query: "%74oken=t1-abcdef01&Token=t2-abcdef02"}), []string{"token"}, "https://h.example/p?%74oken=***&Token=***", false},
+		{fixtureURL(t, 26, urlParts{host: "db", path: "/x", query: "sslmode=disable&password=pw-7f3a9c11"}), []string{"password"}, "postgres://db/x?sslmode=disable&password=***", false},
+		{fixtureURL(t, 27, urlParts{host: "h.example", path: "/p", query: "a=1&sig=s-abcdef0123", fragment: "frag"}), []string{"sig"}, "https://h.example/p?a=1&sig=***#frag", false},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig=s-abcdef0123"}), []string{"sig", "sig"}, "https://h.example/p?sig=***", false},
+		{fixtureURL(t, 29, urlParts{host: "h.example", path: "/p", query: "a=1"}), []string{"sig"}, `keel/secret: URL has no query parameter "sig"`, true},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig="}), []string{"sig"}, `keel/secret: secret for query parameter "sig" is not set`, true},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig"}), []string{"sig"}, `keel/secret: secret for query parameter "sig" is not set`, true},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig=s-abcdef0123"}), nil, "keel/secret: no query key given", true},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig=s-abcdef0123"}), []string{""}, "keel/secret: empty query key", true},
+		{fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig=%zz"}), []string{"sig"}, "keel/secret: invalid URL", true},
+		{fixtureURL(t, 10, urlParts{host: "h.example", path: "/p", query: "sig=s-abcdef0123&password="}), []string{"sig"}, "https://h.example/p?sig=***&password=", false},
+		{fixtureURL(t, 30, urlParts{host: "h.example", path: "/p", query: "password="}), []string{"password"}, `keel/secret: secret for query parameter "password" is not set`, true},
+		{fixtureURL(t, 31, urlParts{host: "h.example", path: "/p", query: "Token=t2-abcdef02"}), []string{"token"}, `keel/secret: URL has no query parameter "token"`, true},
 	} {
 		u := mustParse(t, tc.raw)
 		got, err := u.WithSecretQueryKeys(tc.keys...)
@@ -348,7 +351,7 @@ func TestWithSecretQueryKeys(t *testing.T) {
 	if u, err := (secret.URL{}).WithSecretQueryKeys("sig"); !errors.Is(err, secret.ErrUnset) || u.IsSet() {
 		t.Errorf("unset receiver: %v", err)
 	}
-	two, err := mustParse(t, "https://h.example/p?a=a-abcdef0123&sig=s-abcdef0123").WithSecretQueryKeys("a")
+	two, err := mustParse(t, fixtureURL(t, 35, urlParts{host: "h.example", path: "/p", query: "a=a-abcdef0123&sig=s-abcdef0123"})).WithSecretQueryKeys("a")
 	if err == nil {
 		two, err = two.WithSecretQueryKeys("sig")
 	}
@@ -357,7 +360,7 @@ func TestWithSecretQueryKeys(t *testing.T) {
 	}
 
 	k := secret.New("k-test-0123456789")
-	u := mustParse(t, "https://app:pw@hooks.example.com/v1/events?sig=s-abcdef0123&page=2")
+	u := mustParse(t, fixtureURL(t, 36, urlParts{user: "app:pw", host: "hooks.example.com", path: "/v1/events", query: "sig=s-abcdef0123&page=2"}))
 	m1, _ := u.WithSecretQueryKeys("sig")
 	m1, _ = m1.WithMaskedAuthority("billing-webhook", k)
 	m2, _ := u.WithMaskedAuthority("billing-webhook", k)
@@ -373,7 +376,7 @@ func TestWithSecretQueryKeys(t *testing.T) {
 	}
 
 	var cfg struct{ Endpoint secret.URL }
-	if err := json.Unmarshal([]byte(`{"endpoint":"https://h.example/p?sig=s-abcdef0123"}`), &cfg); err != nil {
+	if err := json.Unmarshal([]byte(`{"endpoint":`+string(must(json.Marshal(fixtureURL(t, 28, urlParts{host: "h.example", path: "/p", query: "sig=s-abcdef0123"}))))+`}`), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Endpoint, err = cfg.Endpoint.WithSecretQueryKeys("sig"); err != nil || fmt.Sprint(cfg.Endpoint) != "https://h.example/p?sig=***" {
@@ -382,13 +385,14 @@ func TestWithSecretQueryKeys(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-226, keel/ac-1112
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestWithMaskedQuery(t *testing.T) {
 	k := secret.New("k-test-0123456789")
 	for _, tc := range []struct{ raw, alias, wantM, wantA string }{
-		{"https://hooks.example.com/v1/events?token=abc123def456#top", "billing-webhook", "https://hooks.example.com/v1/events?[REDACTED]#top", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?[REDACTED]"},
-		{"postgres://app:pw123456@db.internal:5432/orders?sslmode=disable", "orders-db", "postgres://app:***@db.internal:5432/orders?[REDACTED]", "postgres://[REDACTED:8e28c201][orders-db]/orders?[REDACTED]"},
-		{"https://api.example.com/v1", "api", "https://api.example.com/v1", "https://[REDACTED:a124a727][api]/v1"},
-		{"https://api.example.com?", "api", "https://api.example.com?", "https://[REDACTED:a124a727][api]"},
+		{fixtureURL(t, 15, urlParts{host: "hooks.example.com", path: "/v1/events", query: "token=abc123def456", fragment: "top"}), "billing-webhook", "https://hooks.example.com/v1/events?[REDACTED]#top", "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?[REDACTED]"},
+		{fixtureURL(t, 0, urlParts{user: "app:pw123456", host: "db.internal:5432", path: "/orders", query: "sslmode=disable"}), "orders-db", "postgres://app:***@db.internal:5432/orders?[REDACTED]", "postgres://[REDACTED:8e28c201][orders-db]/orders?[REDACTED]"},
+		{fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1"}), "api", "https://api.example.com/v1", "https://[REDACTED:a124a727][api]/v1"},
+		{fixtureURL(t, 19, urlParts{host: "api.example.com", forceQuery: true}), "api", "https://api.example.com?", "https://[REDACTED:a124a727][api]"},
 	} {
 		u := mustParse(t, tc.raw)
 		before := fmt.Sprint(u)
@@ -406,7 +410,7 @@ func TestWithMaskedQuery(t *testing.T) {
 			t.Errorf("%q: Use differs", tc.raw)
 		}
 	}
-	row1 := "https://hooks.example.com/v1/events?token=abc123def456#top"
+	row1 := fixtureURL(t, 15, urlParts{host: "hooks.example.com", path: "/v1/events", query: "token=abc123def456", fragment: "top"})
 	am, _ := mustParse(t, row1).WithMaskedAuthority("billing-webhook", k)
 	if got := fmt.Sprint(am.WithMaskedQuery()); got != "https://[REDACTED:c4c7e221][billing-webhook]/v1/events?[REDACTED]" {
 		t.Errorf("order: %q", got)

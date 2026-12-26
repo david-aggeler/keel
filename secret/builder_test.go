@@ -22,6 +22,7 @@ const (
 var ghToken = "gh" + "p_" + strings.Repeat("a", 36)
 
 // DHF-TEST: keel/requirement-230, keel/ac-1108
+// DHF-TEST: keel/requirement-216 keel/ac-1105
 func TestBuildAssemblesAndMasksDeclaredValues(t *testing.T) {
 	k, k2 := secret.New(liveKey), secret.New(liveKey2)
 	for i, tc := range []struct {
@@ -29,27 +30,27 @@ func TestBuildAssemblesAndMasksDeclaredValues(t *testing.T) {
 		calls     func(*secret.URLBuilder)
 		use, want string
 	}{
-		{"https://api.example.com/v1/items", func(b *secret.URLBuilder) { b.AddQuery("page", "2").AddSecretQuery("api_key", k) },
+		{fixtureURL(t, 23, urlParts{host: "api.example.com", path: "/v1/items"}), func(b *secret.URLBuilder) { b.AddQuery("page", "2").AddSecretQuery("api_key", k) },
 			"https://api.example.com/v1/items?page=2&api_key=" + liveKey, "https://api.example.com/v1/items?page=2&api_key=***"},
-		{"https://api.example.com/v1?version=2", func(b *secret.URLBuilder) { b.AddSecretQuery("token", k) },
+		{fixtureURL(t, 32, urlParts{host: "api.example.com", path: "/v1", query: "version=2"}), func(b *secret.URLBuilder) { b.AddSecretQuery("token", k) },
 			"https://api.example.com/v1?version=2&token=" + liveKey, "https://api.example.com/v1?version=2&token=***"},
-		{"https://api.example.com/v1?", func(b *secret.URLBuilder) { b.AddQuery("q", "a b&c") },
+		{fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1", forceQuery: true}), func(b *secret.URLBuilder) { b.AddQuery("q", "a b&c") },
 			"https://api.example.com/v1?q=a+b%26c", "https://api.example.com/v1?q=a+b%26c"},
-		{"https://api.example.com/v1", func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k).AddSecretQuery("sig", k2) },
+		{fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1"}), func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k).AddSecretQuery("sig", k2) },
 			"https://api.example.com/v1?sig=" + liveKey + "&sig=" + liveKey2, "https://api.example.com/v1?sig=***&sig=***"},
-		{"https://api.example.com/v1", func(b *secret.URLBuilder) { b.AddQuery("page", "2").AddSecretQuery("sig", k).WithMaskedQuery() },
+		{fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1"}), func(b *secret.URLBuilder) { b.AddQuery("page", "2").AddSecretQuery("sig", k).WithMaskedQuery() },
 			"https://api.example.com/v1?page=2&sig=" + liveKey, "https://api.example.com/v1?[REDACTED]"},
-		{"https://app:pw-7f3a9c11@api.example.com/v1", func(b *secret.URLBuilder) { b.AddQuery("page", "2") },
+		{fixtureURL(t, 2, urlParts{user: "app:pw-7f3a9c11", host: "api.example.com", path: "/v1"}), func(b *secret.URLBuilder) { b.AddQuery("page", "2") },
 			"https://app:pw-7f3a9c11@api.example.com/v1?page=2", "https://app:***@api.example.com/v1?page=2"},
-		{"https://api.example.com/v1?q=why?", func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k) },
+		{fixtureURL(t, 33, urlParts{host: "api.example.com", path: "/v1", query: "q=why?"}), func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k) },
 			"https://api.example.com/v1?q=why?&sig=" + liveKey, "https://api.example.com/v1?q=why?&sig=***"},
-		{"https://api.example.com/v1?a=1&", func(b *secret.URLBuilder) { b.AddQuery("b", "2") },
+		{fixtureURL(t, 29, urlParts{host: "api.example.com", path: "/v1", query: "a=1&"}), func(b *secret.URLBuilder) { b.AddQuery("b", "2") },
 			"https://api.example.com/v1?a=1&b=2", "https://api.example.com/v1?a=1&b=2"},
-		{"https://api.example.com/v1?a=1&&b=2", func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k) },
+		{fixtureURL(t, 34, urlParts{host: "api.example.com", path: "/v1", query: "a=1&&b=2"}), func(b *secret.URLBuilder) { b.AddSecretQuery("sig", k) },
 			"https://api.example.com/v1?a=1&&b=2&sig=" + liveKey, "https://api.example.com/v1?a=1&&b=2&sig=***"},
-		{"https://api.example.com/v1?Token=plainvalue-01", func(b *secret.URLBuilder) { b.AddQuery("page", "2") },
+		{fixtureURL(t, 31, urlParts{host: "api.example.com", path: "/v1", query: "Token=plainvalue-01"}), func(b *secret.URLBuilder) { b.AddQuery("page", "2") },
 			"https://api.example.com/v1?Token=plainvalue-01&page=2", "https://api.example.com/v1?Token=***&page=2"},
-		{"https://api.example.com/v1", func(b *secret.URLBuilder) { b.AddQuery("Token", "plainvalue-01").AddSecretQuery("token", k) },
+		{fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1"}), func(b *secret.URLBuilder) { b.AddQuery("Token", "plainvalue-01").AddSecretQuery("token", k) },
 			"https://api.example.com/v1?Token=plainvalue-01&token=" + liveKey, "https://api.example.com/v1?Token=***&token=***"},
 	} {
 		b := secret.NewURLBuilder(tc.base)
@@ -70,9 +71,9 @@ func TestBuildAssemblesAndMasksDeclaredValues(t *testing.T) {
 
 	// Row 7 equals ParseURL of its bytes with WithSecretQueryKeys("sig"); row 3
 	// equals ParseURL alone.
-	u7, _ := secret.NewURLBuilder("https://api.example.com/v1?q=why?").AddSecretQuery("sig", k).Build(redact.Default())
+	u7, _ := secret.NewURLBuilder(fixtureURL(t, 33, urlParts{host: "api.example.com", path: "/v1", query: "q=why?"})).AddSecretQuery("sig", k).Build(redact.Default())
 	p7, _ := mustParse(t, useString(t, u7)).WithSecretQueryKeys("sig")
-	u3, _ := secret.NewURLBuilder("https://api.example.com/v1?").AddQuery("q", "a b&c").Build(redact.Default())
+	u3, _ := secret.NewURLBuilder(fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1", forceQuery: true})).AddQuery("q", "a b&c").Build(redact.Default())
 	p3 := mustParse(t, useString(t, u3))
 	for _, pair := range [][2]secret.URL{{u7, p7}, {u3, p3}} {
 		if useString(t, pair[0]) != useString(t, pair[1]) || fmt.Sprint(pair[0]) != fmt.Sprint(pair[1]) {
@@ -80,7 +81,7 @@ func TestBuildAssemblesAndMasksDeclaredValues(t *testing.T) {
 		}
 	}
 
-	b := secret.NewURLBuilder("https://api.example.com/v1")
+	b := secret.NewURLBuilder(fixtureURL(t, 3, urlParts{host: "api.example.com", path: "/v1"}))
 	if b.WithMaskedQuery() != b {
 		t.Error("WithMaskedQuery returned another pointer")
 	}

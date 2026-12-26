@@ -249,3 +249,39 @@ func TestRedactGenerateURLBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1105
+func TestRedactGenerateSecretFixtures(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".logs", "runs.jsonl"), []byte(`{"service":"keel-dev","msg":"https://example.com/p?sig=synthetic"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&out, nil)), nil, root)
+	if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "secret", "testdata", "generated.txt")
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Source:", "Regeneration command:", "Reviewed-by:", "[REDACTED", "url_shapes", "docker", "kubernetes", "q7Zx"} {
+		if !bytes.Contains(first, []byte(part)) {
+			t.Errorf("missing %s", part)
+		}
+	}
+	if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("secret fixture regeneration changed bytes")
+	}
+}
