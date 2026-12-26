@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/david-aggeler/keel/internal/redaction"
 	"github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/secret"
 )
@@ -436,5 +438,32 @@ func TestURLSchemeAndHost(t *testing.T) {
 	var z secret.URL
 	if z.Scheme() != "" || z.Host() != "" || !z.IsZero() || z.IsSet() {
 		t.Error("unset URL reports a value")
+	}
+}
+
+// keel/secret installs the URL properties accessor of internal/redaction at
+// init, so keel/redact can read declared keys and properties.
+//
+// DHF-TEST: keel/requirement-226
+func TestURLPropertiesAccessorIsInstalled(t *testing.T) {
+	u := mustParse(t, "https://h.example/p?sig=s-abcdef0123")
+	d, _ := u.WithSecretQueryKeys("sig")
+	m, _ := d.WithMaskedQuery().WithMaskedAuthority("api", secret.New("k-test-0123456789"))
+	for name, tc := range map[string]struct {
+		v    any
+		want redaction.URLProperties
+		ok   bool
+	}{
+		"plain":   {u, redaction.URLProperties{}, true},
+		"pointer": {&d, redaction.URLProperties{DeclaredQueryKeys: []string{"sig"}}, true},
+		"all":     {m, redaction.URLProperties{DeclaredQueryKeys: []string{"sig"}, MaskedQuery: true, MaskedAuthority: true}, true},
+		"unset":   {secret.URL{}, redaction.URLProperties{}, true},
+		"nil":     {(*secret.URL)(nil), redaction.URLProperties{}, false},
+		"other":   {secret.New("x"), redaction.URLProperties{}, false},
+	} {
+		got, ok := redaction.URLPropertiesOf(tc.v)
+		if ok != tc.ok || !slices.Equal(got.DeclaredQueryKeys, tc.want.DeclaredQueryKeys) || got.MaskedQuery != tc.want.MaskedQuery || got.MaskedAuthority != tc.want.MaskedAuthority {
+			t.Errorf("%s: got %+v, %v; want %+v, %v", name, got, ok, tc.want, tc.ok)
+		}
 	}
 }
