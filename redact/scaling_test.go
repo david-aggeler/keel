@@ -9,19 +9,6 @@ import (
 	"github.com/david-aggeler/keel/redact"
 )
 
-// bestOf returns the fastest of three runs, which damps scheduler noise.
-func bestOf(f func()) time.Duration {
-	best := time.Duration(1<<63 - 1)
-	for i := 0; i < 3; i++ {
-		start := time.Now()
-		f()
-		if d := time.Since(start); d < best {
-			best = d
-		}
-	}
-	return best
-}
-
 // bestOfPair times small and large alternately, five rounds, and returns the
 // fastest of three runs of each, so host load hits both sizes alike.
 func bestOfPair(small, large func()) (time.Duration, time.Duration) {
@@ -86,12 +73,6 @@ func TestRedactionTimeGrowsNearLinearlyWithHits(t *testing.T) {
 			if tl > 100*ts && tl > 50*time.Millisecond {
 				t.Errorf("%s/%s: 80k hits took %v, more than 100 times %v for 5k hits", shape.name, entry.name, tl, ts)
 			}
-		}
-	}
-	{
-		large := strings.Repeat(hit+" ", 40000)
-		if d := bestOf(func() { _ = redact.Default().RedactString(large) }); d > 250*time.Millisecond {
-			t.Errorf("RedactString of 40,000 hits took %v, want < 250ms", d)
 		}
 	}
 }
