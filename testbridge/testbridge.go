@@ -112,24 +112,36 @@ type Workspace struct {
 	// envelopes and used to build the desired-state anchor identifier. It must
 	// not contain "::", or command dispatch fails with
 	// ErrInvalidDesiredStateNode. When empty, desired-state derivation uses
-	// "testbridge" and envelopes fall back to the base name of Root or
-	// "unknown".
+	// "testbridge" and envelopes fall back to the base name of the resolved
+	// root (Runtime.Root first, then Workspace.Root) or "unknown".
 	Node string
-	// ModulePath is the consumer module path carried alongside workspace
-	// metadata for discovery documents. An empty string has no effect on
-	// bridge dispatch.
+	// ModulePath is the consumer module path, as informational workspace
+	// metadata. keel/testbridge does not read it: the discovery document's
+	// module_path comes from the DiscoveryProvider's document, and
+	// ValidateDocument rejects that document when its module_path is empty.
 	ModulePath string
 }
 
 // DiscoveryProvider supplies the test tree content. The package wraps the
 // result in the canonical argv and JSON sink discipline.
 type DiscoveryProvider interface {
+	// Discover returns the consumer's discovery document. The discover verb
+	// and every run call it. A non-nil error aborts the verb: discover writes
+	// no document, and a run stops before run_started, so no run event is
+	// written. The bridge then adds derived items and validates the result
+	// with ValidateDocument before it writes it.
 	Discover(context.Context) (vscode.DiscoveryDocument, error)
 }
 
 // DesiredStateProvider supplies declared desired-state rows for a selection.
 // The package executes row probes to derive the protocol state fields.
 type DesiredStateProvider interface {
+	// DesiredState returns the declared groups and rows for ids; nil ids
+	// means every row. A non-nil error has a different effect per verb.
+	// discover: the bridge adds one diagnostic item under the desired-state
+	// parent and writes the document. desired-state: the verb returns the
+	// error and writes no document. run: the bridge writes an errored event
+	// with no test id and hands the selections to Runner.Run.
 	DesiredState(ctx context.Context, ids []string) (declaration DesiredStateDeclaration, err error)
 }
 
@@ -159,10 +171,15 @@ type DesiredStateGroup struct {
 	// sorts before positive values and is copied into the DesiredStateDocument
 	// as given.
 	Order int
-	// MutuallyExclusive marks a group where at most one concrete row may be
-	// active at a time, causing the bridge to synthesize an Unknown State
-	// reset peer and keep the group item itself not runnable. When false, each
-	// row is evaluated independently without a synthesized reset peer.
+	// MutuallyExclusive marks a group where exactly one rendered row is
+	// active at a time. The bridge appends a synthesized Unknown State reset
+	// peer and keeps the group item itself not runnable. The active row is the
+	// one concrete row whose probe reports satisfied, or the Unknown State
+	// peer when no concrete row does. When two or more concrete rows report
+	// satisfied, all of them are marked active, the DesiredStateDocument fails
+	// ValidateDocument and the desired-state verb returns that error. When
+	// false, each row is evaluated independently without a synthesized reset
+	// peer.
 	MutuallyExclusive bool
 	// Rows lists the consumer-declared resources in this group, evaluated in
 	// slice order. When nil or empty in a group that is not mutually
@@ -185,16 +202,19 @@ type DesiredStateRow struct {
 	// row is informational only and cannot be run.
 	RunID string
 	// Resource names the dependency or environment resource this row
-	// represents and keys per-pass probe caching. An empty string fails
-	// ValidateDocument.
+	// represents. Together with RunID and the workspace root it keys the
+	// per-pass probe memo. An empty string fails ValidateDocument, which
+	// checks rows only on the desired-state verb; discover and run do not
+	// check it.
 	Resource string
 	// Kind classifies the resource using the desired-state schema vocabulary
 	// ("tool", "dependency", "binary", "host-port-set", "fixture-data",
 	// "credential", "service", or "unknown"). An empty or unrecognized value
-	// fails ValidateDocument.
+	// fails ValidateDocument on the desired-state verb.
 	Kind string
 	// Desired states the target condition expected for Resource and appears in
-	// the derived discovery label. An empty string fails ValidateDocument.
+	// the derived discovery label. An empty string fails ValidateDocument on
+	// the desired-state verb.
 	Desired string
 	// Detail holds optional supplementary text copied into the derived
 	// DesiredStateRow and used to distinguish anonymous row identifiers. When
@@ -210,8 +230,11 @@ type DesiredStateRow struct {
 	Owned bool
 	// Probe inspects live state for this row and runs at most once per
 	// derivation pass under the pass deadline (and runs again after a handled
-	// reconcile). A nil Probe fails derivation with a "keel/testbridge:"
-	// error.
+	// reconcile). The bridge runs it on its own goroutine and stops waiting at
+	// the deadline, but cannot stop it: a probe must honor ctx, or it keeps
+	// running after the bridge has moved on. A probe abandoned at the deadline
+	// renders the row as blocked with action manual_setup_required. A nil
+	// Probe fails derivation with a "keel/testbridge:" error.
 	Probe DesiredStateProbe
 }
 
@@ -260,6 +283,18 @@ const (
 // reference consumer keel-demo-dev honors this; keel-dev's keelTestBridge.Run
 // now iterates the same way (keel/issue-92).
 type Runner interface {
+	// Run executes req.IDs and writes their events through emit. A run can
+	// call it more than once, one batch at a time.
+	//
+	// A non-nil error stops the run. The bridge writes skipped for every
+	// selection not yet attempted, errored for each selection of the failed
+	// batch that has no terminal event yet, and run_finished with the
+	// returned exitCode. That exitCode is used as given, so (0, err) gives
+	// run_finished exit 0 while the run verb still returns an error.
+	//
+	// A non-zero exitCode with a nil error does not stop the run: later
+	// batches still run, run_finished carries the last non-zero code, and
+	// the run verb returns a *RunError with that code.
 	Run(ctx context.Context, req RunRequest, emit vscode.RunEventSink) (exitCode int, err error)
 }
 
@@ -410,20 +445,37 @@ func orderTopLevelFrame(items []vscode.TestItem) []vscode.TestItem {
 }
 
 // StateClearer supplies the only consumer-owned action behind the
-// bridge-owned Group-A vocabulary: clearing local devtool state.
+// bridge-owned Group-A vocabulary: clearing local devtool state. A bridge that
+// does not implement it fails a run of MaintenanceClearStateID with a
+// "keel/testbridge:" error.
 type StateClearer interface {
+	// ClearState runs when MaintenanceClearStateID is run; req.IDs holds only
+	// that id. The int result is the exit code. On (0, nil) the bridge writes
+	// passed for the maintenance item. A non-nil error or a non-zero exit
+	// code stops the run: later selections are written as skipped and the
+	// run verb returns an error.
 	ClearState(context.Context, RunRequest, vscode.RunEventSink) (int, error)
 }
 
 // LaneProvider describes runnable lanes a consumer may fold into its discovery
-// tree before returning a DiscoveryDocument.
+// tree before returning a DiscoveryDocument. The detect-lanes maintenance item
+// uses it only when the bridge does not implement LaneFileProvider.
 type LaneProvider interface {
+	// Lanes returns the lane items. detect-lanes writes each item with a
+	// non-empty ID and kind lane (or no kind) to .vscode/test-lanes.json. A
+	// non-nil error stops detect-lanes before the file is written and stops
+	// the run.
 	Lanes(context.Context) ([]vscode.TestItem, error)
 }
 
 // LaneFileProvider supplies the persisted .vscode/test-lanes.json rows when a
 // consumer needs bridge-owned detect-lanes to preserve richer lane semantics.
+// It takes precedence over LaneProvider. A bridge that implements neither
+// writes an empty lane file.
 type LaneFileProvider interface {
+	// LaneFile returns the document that detect-lanes writes to
+	// .vscode/test-lanes.json. A non-nil error stops detect-lanes before the
+	// file is written and stops the run.
 	LaneFile(context.Context) (LaneFile, error)
 }
 
@@ -497,7 +549,12 @@ type lockExemptRunner interface {
 
 // RunRequest is the package-owned runner invocation contract.
 type RunRequest struct {
-	// IDs lists the resolved canonical test identifiers to execute in order.
+	// IDs lists the test identifiers to execute in order. Known identifiers
+	// arrive resolved: an alias becomes its canonical id and a group expands
+	// to its runnable leaves. On a real run (not --dry-run) an identifier
+	// that discovery does not know is passed through unchanged, so a Runner
+	// must handle ids it did not advertise. --dry-run rejects unknown ids
+	// with a usage error instead.
 	// The bridge invokes Runner.Run and StateClearer.ClearState only with a
 	// non-empty slice; an empty slice means there is nothing to run.
 	IDs []string
@@ -1430,12 +1487,23 @@ type DesiredStateReconcileRequest struct {
 // leaves every other row to the read-only path.
 //
 // A consumer that does not implement it is unaffected: a row's run stays a
-// re-read of the row's probe. A consumer that does implement it gets the
-// row's probe re-executed afterwards rather than reused, because the point of
-// reconciling is to change what the probe observes.
+// re-read of the row's probe. When the method returns handled true, the
+// bridge forgets the row's memoized probe result and runs the probe again
+// rather than reusing it, because the point of reconciling is to change what
+// the probe observes. When it returns handled false, the memoized probe
+// result is reused.
 //
 // DHF-REQ: keel/requirement-75, keel/requirement-129
 type DesiredStateRowReconciler interface {
+	// ReconcileDesiredStateRow reconciles one row. A non-nil err, whatever
+	// handled is, writes failed for the row and stops the run with exit code
+	// 1; the run verb returns that error. handled true with a non-zero
+	// exitCode writes failed for the row; the bridge settles the remaining
+	// desired-state rows, then ends the run with exit code 1 and writes
+	// errored for every selection still unsettled, so Runner.Run is not
+	// called. handled true with exit 0 settles the row from a fresh probe:
+	// passed when it reports satisfied, else failed. exitCode is ignored when
+	// handled is false.
 	ReconcileDesiredStateRow(ctx context.Context, req DesiredStateReconcileRequest, emit vscode.RunEventSink) (handled bool, exitCode int, err error)
 }
 
@@ -1469,8 +1537,10 @@ type ExclusiveGroupResetRequest struct {
 	// label.
 	GroupLabel string
 	// RunID is the synthesized Unknown State test identifier that triggered
-	// the reset, used as TestID on output events emitted during reset. It is
-	// empty only when constructed directly without an identifier.
+	// the reset. The bridge uses it as TestID on the events it writes for the
+	// reset; a resetter that writes events through the sink sets TestID
+	// itself. It is empty only when constructed directly without an
+	// identifier.
 	RunID string
 	// Root is the resolved workspace root directory from Runtime.Root or
 	// Workspace.Root. It is empty only when neither source supplies a root.
@@ -1485,6 +1555,14 @@ type ExclusiveGroupResetRequest struct {
 //
 // DHF-REQ: keel/requirement-98
 type ExclusiveGroupResetter interface {
+	// ResetExclusiveGroup runs when the group's Unknown State peer is run.
+	// The int result is the exit code. On (0, nil) the bridge writes passed
+	// for the peer and cleared for its siblings. A non-zero exit code with a
+	// nil error writes failed for the peer; the bridge settles the remaining
+	// desired-state rows, then ends the run with exit code 1 and writes
+	// errored for every selection still unsettled. A non-nil error writes
+	// failed for the peer and stops the run with exit code 1; the run verb
+	// returns that error.
 	ResetExclusiveGroup(context.Context, ExclusiveGroupResetRequest, vscode.RunEventSink) (int, error)
 }
 

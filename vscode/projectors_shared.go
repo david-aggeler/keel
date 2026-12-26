@@ -72,7 +72,9 @@ func StatusEventName(status string) RunEventKind {
 // MergeStatusEvent combines two run-event kinds for suite, file, and project
 // rollups. It returns next when current is empty, otherwise prefers
 // RunEventKindFailed over RunEventKindPassed and falls back to
-// RunEventKindSkipped.
+// RunEventKindSkipped. Any other kind, such as RunEventKindErrored or
+// RunEventKindCancelled, is not ranked: once current is set, such an input
+// does not survive the merge (keel/issue-326).
 //
 // DHF-REQ: keel/requirement-23
 func MergeStatusEvent(current, next RunEventKind) RunEventKind {

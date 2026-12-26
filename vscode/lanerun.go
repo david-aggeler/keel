@@ -21,10 +21,10 @@ var laneRunsDirParts = []string{".devtools", "vscode-runs"}
 // DHF-REQ: keel/requirement-53, keel/requirement-138
 type LaneRun struct {
 	// RunID is the run identifier from the matched run_started and
-	// run_finished events. An empty string indicates an unset record.
+	// run_finished events. It is empty when both events carry no run_id; an
+	// absent run is a nil *LaneRun, not an empty RunID.
 	RunID string
-	// At is the start timestamp from the matched run_started event. The zero
-	// time indicates an unset record.
+	// At is the start timestamp from the matched run_started event.
 	At time.Time
 	// DurationMS is the elapsed duration of the run in milliseconds, computed
 	// from run_started to run_finished. Zero represents a measured

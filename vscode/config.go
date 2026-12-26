@@ -45,9 +45,11 @@ type TestBridgeConfig struct {
 	// Env holds extra environment variables passed to Command when the bridge
 	// runs. A nil or empty map adds no variables and is omitted from JSON.
 	Env map[string]string `json:"env,omitempty"`
-	// Display carries one toggle per rendered fact class. Absent — the shape
-	// every config below version 4 has — means every class is enabled, so a
-	// workspace that has not migrated renders exactly what it rendered before.
+	// Display carries one toggle per rendered fact class plus the label
+	// ordinal toggle. Absent — the shape every config below version 4 has —
+	// resolves to DefaultDisplayConfig: every description class is enabled,
+	// so a workspace that has not migrated renders the same description text
+	// as before, and the label ordinal is off.
 	//
 	// DHF-REQ: keel/requirement-139
 	Display *DisplayConfig `json:"display,omitempty"`
@@ -62,7 +64,8 @@ type TestBridgeConfig struct {
 }
 
 // DisplayOrDefault resolves the effective display configuration: an absent
-// block enables every class.
+// block resolves to DefaultDisplayConfig (every description class enabled,
+// the label ordinal off).
 //
 // DHF-REQ: keel/requirement-139
 func (c TestBridgeConfig) DisplayOrDefault() DisplayConfig {

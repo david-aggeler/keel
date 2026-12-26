@@ -1,4 +1,25 @@
-// Package lock provides process-scoped named file locks.
+// Package lock provides named advisory file locks that coordinate processes
+// on one host.
+//
+// A lock is a name inside Options.Dir. Acquire takes one lock in ModeExclusive
+// or ModeShared; AcquireSet takes an ordered set and releases what it already
+// holds when one member fails. The lock is an flock(2) lock on
+// "<Dir>/<name>.lock", so the kernel releases it when the holding process
+// exits, also after a crash. Beside it, Acquire writes "<name>.holder.json"
+// with the Options.Holder identity, which a waiter reports while it waits and
+// in a *WaitTimeoutError.
+//
+// Waiting is bounded by the context and Options.MaxWait. A held lock gives a
+// *WaitTimeoutError after MaxWait, or the context error when the context ends
+// first. Token re-entry lets a child process run under a lock its parent
+// holds: the parent passes FormatToken(handles...) in the environment variable
+// that Options.TokenEnv names, and the child's Acquire with the same name and
+// Holder.RunID returns a non-owning Handle without waiting.
+//
+// Acquire, AcquireSet, FormatToken and Handle.Release are safe for concurrent
+// use. The package works on Linux only: on other platforms Acquire returns an
+// "unsupported platform" error. Every error the package creates has the
+// "keel/lock:" prefix.
 package lock
 
 import (
@@ -72,6 +93,7 @@ type Options struct {
 	Holder Holder
 	// Logger receives asynchronous diagnostic logs for wait reports and holder file write failures.
 	// Diagnostic writes run on a bounded background worker per logger, so a slow handler does not block Acquire or extend MaxWait.
+	// The worker queue holds one pending diagnostic; a diagnostic that arrives while the queue is full is dropped without notice.
 	// A nil Logger disables all diagnostic logging.
 	Logger *slog.Logger
 }
@@ -99,7 +121,7 @@ type WaitTimeoutError struct {
 	// A zero Holder indicates the holder file was missing, unreadable, invalid, or empty.
 	Holder Holder
 	// Waited is the elapsed time spent waiting for the lock before timing out, as a time.Duration.
-	// Zero indicates no elapsed wait time was recorded.
+	// Acquire and AcquireSet always set it; with MaxWait zero it is the duration of the single attempt.
 	Waited time.Duration
 }
 

@@ -37,9 +37,9 @@ type PlaywrightStats struct {
 	// Expected is the count of tests that matched their expected outcome. Zero
 	// means no expected passes were reported.
 	Expected int `json:"expected"`
-	// Skipped is the count of skipped tests. When Skipped is positive and
-	// Expected, Unexpected, and Errors are zero, EmitPlaywrightReportResult
-	// emits a skipped event.
+	// Skipped is the count of skipped tests. EmitPlaywrightReportResult emits
+	// a skipped event when Skipped is positive, Expected and Unexpected are
+	// zero, the report has no Errors and the run error is nil.
 	Skipped int `json:"skipped"`
 	// Unexpected is the count of failing tests whose outcome was unexpected. A
 	// non-zero value causes EmitPlaywrightReportResult to emit a failed event.
@@ -69,8 +69,9 @@ type PlaywrightSuite struct {
 // PlaywrightSpec is a single spec (test title) within a suite.
 // DHF-REQ: keel/requirement-23
 type PlaywrightSpec struct {
-	// Title is the human-readable test title hashed through StableTitleSlug to
-	// build the VS Code test item identifier. An empty string slugs to
+	// Title is the human-readable test title. StableTitleSlug turns it into
+	// the identifier segment of the VS Code test item (lowercased, runs of
+	// other characters joined by one dash). An empty string slugs to
 	// "unnamed".
 	Title string `json:"title"`
 	// Tests lists the per-project executions of this spec. A nil or empty
@@ -101,9 +102,10 @@ type PlaywrightResult struct {
 	// example "passed", "failed", or "skipped"). An empty string maps to
 	// RunEventKindErrored.
 	Status string `json:"status"`
-	// Duration is the attempt execution time in milliseconds. Zero contributes
-	// zero milliseconds and falls back to wall-clock time when the summed
-	// result duration is non-positive.
+	// Duration is the attempt execution time in milliseconds. In
+	// EmitPlaywrightReportResult the durations of all results are summed;
+	// when the sum is not positive, that function uses the wall-clock time
+	// since its start argument instead.
 	Duration int64 `json:"duration"`
 	// Error is the primary failure diagnostic for the attempt. A nil pointer
 	// causes failure lookup to check Errors next.
@@ -151,12 +153,16 @@ type PlaywrightLocation struct {
 // PlaywrightAttachment is a run byproduct (trace, screenshot, video, report).
 // DHF-REQ: keel/requirement-23
 type PlaywrightAttachment struct {
-	// Name is the human-readable attachment label copied to RunArtifact.Name.
-	// An empty string emits an unnamed label if Path is set.
+	// Name is the human-readable attachment label, copied verbatim to
+	// RunArtifact.Name and used as the prefix of the event Message
+	// ("<Name>: <Path>"). An empty Name stays empty: the artifact has no name
+	// and the message starts with ": ".
 	Name string `json:"name"`
-	// ContentType is the MIME media type used to classify the artifact kind as
-	// "trace", "screenshot", or "video". An empty string falls back to path
-	// suffix matching or "other".
+	// ContentType is the MIME media type used, together with Path, to classify
+	// the artifact kind. The first match wins: a ContentType containing "zip"
+	// or a Path ending in ".zip" is "trace", an "image/" type is
+	// "screenshot", a "video/" type is "video", a Path ending in ".html" is
+	// "report", and anything else is "other".
 	ContentType string `json:"contentType"`
 	// Path is the attachment file path copied to RunArtifact.URI. Attachments
 	// with an empty Path are skipped by EmitPlaywrightReportResult.

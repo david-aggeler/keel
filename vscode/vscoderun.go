@@ -34,7 +34,9 @@ type RunEvent struct {
 	// time.Now().UTC().
 	Time time.Time `json:"time"`
 	// RunID identifies the test run this event belongs to. An empty string is
-	// omitted from JSON and prevents LatestLaneRun attribution.
+	// omitted from JSON. LatestLaneRun pairs a run_started with the
+	// run_finished of the same RunID, so an empty RunID is a valid key there:
+	// a run_started and a run_finished that both lack it pair with each other.
 	RunID string `json:"run_id,omitempty"`
 	// Source identifies the producer or initiating surface from RunEventSource.
 	// An empty string is omitted from JSON.
@@ -118,11 +120,13 @@ type RunLockFile struct {
 	// CreatedAt is the RFC 3339 timestamp when the lock was acquired. An empty
 	// string is invalid against SchemaRunLock.
 	CreatedAt string `json:"created_at"`
-	// IDs lists the selected test item identifiers held by the active run. A
-	// nil or empty slice indicates no recorded item identifiers.
+	// IDs lists the selected test item identifiers held by the active run. An
+	// empty, non-nil slice records no identifiers; a nil slice marshals as
+	// JSON null, which SchemaRunLock rejects.
 	IDs []string `json:"ids"`
 	// Token is the ownership token that lets the lock acquirer prove ownership
-	// before releasing the lock. An empty string is omitted from JSON.
+	// before releasing the lock. It is required: keel/testbridge.ValidateDocument
+	// rejects an empty Token. The JSON tag omits an empty value.
 	Token string `json:"token,omitempty"`
 }
 
@@ -141,19 +145,23 @@ type DiscoveryDocument struct {
 	// invalid against SchemaDiscovery.
 	ModulePath string `json:"module_path"`
 	// GeneratedAt is the timestamp when the discovery document was generated.
-	// The zero time indicates an unset generation time.
+	// The zero time is invalid: keel/testbridge.ValidateDocument rejects it.
 	GeneratedAt time.Time `json:"generated_at"`
 	// Capabilities declares the Test Explorer behaviors and reconciliation
 	// stamps the producer supports. A zero value disables all optional
 	// capabilities.
 	Capabilities DiscoveryCapabilities `json:"capabilities"`
 	// Items holds the flat list of discovered TestItem nodes forming the test
-	// tree. A nil or empty slice represents an empty test tree.
+	// tree. An empty, non-nil slice represents an empty test tree; a nil slice
+	// marshals as JSON null, which SchemaDiscovery rejects.
 	Items []TestItem `json:"items"`
 }
 
 // DiscoveryCapabilities advertises Test Explorer behavior supported by the
-// producer.
+// producer. ClearResults, RefreshInvalidatesResults and NeutralParentRollups
+// are advisory: the Keel Test Bridge VSIX declares them but does not read
+// them. It acts on ClearResultsTestIDs, ClearStateTestIDs and
+// ReconcileResults.
 type DiscoveryCapabilities struct {
 	// ClearResults reports whether the consumer should clear prior results
 	// globally on refresh. False leaves prior results intact unless targeted by
@@ -166,13 +174,16 @@ type DiscoveryCapabilities struct {
 	// neutral instead of rolling up child outcomes. False allows standard
 	// parent rollup styling.
 	NeutralParentRollups bool `json:"neutral_parent_rollups"`
-	// ClearResultsTestIDs lists specific test item identifiers whose prior
-	// results the consumer clears on refresh. A nil or empty slice is omitted
-	// from JSON.
+	// ClearResultsTestIDs lists the test item identifiers that act as a
+	// clear-results trigger. When a run reports passed for one of them, the
+	// Keel Test Bridge VSIX clears all test results after the run and
+	// refreshes discovery. keel/testbridge fills it with
+	// MaintenanceClearResultsID. A nil or empty slice is omitted from JSON.
 	ClearResultsTestIDs []string `json:"clear_results_test_ids,omitempty"`
-	// ClearStateTestIDs lists specific test item identifiers whose prior
-	// desired-state status the consumer clears on refresh. A nil or empty slice
-	// is omitted from JSON.
+	// ClearStateTestIDs lists the maintenance test item identifiers that the
+	// VSIX command keel.tests.clearLocalState runs to clear local test state.
+	// keel/testbridge fills it with MaintenanceClearStateID. A nil or empty
+	// slice is omitted from JSON.
 	ClearStateTestIDs []string `json:"clear_state_test_ids,omitempty"`
 	// ReconcileResults is the bridge-computed rendered truth for
 	// desired-state rows. Exclusive groups serve one stamp per row with a
@@ -411,9 +422,10 @@ func (finding Finding) IsError() bool {
 //
 // DHF-REQ: keel/requirement-127
 type DesiredStateGroupFacts struct {
-	// MutuallyExclusive reports whether at most one row in the desired-state
-	// group can be active at a time. False indicates rows in the group may be
-	// satisfied independently.
+	// MutuallyExclusive reports whether exactly one row in the desired-state
+	// group is active at a time; keel/testbridge rejects an exclusive group
+	// with zero or several active rows. False indicates rows in the group may
+	// be satisfied independently.
 	MutuallyExclusive bool `json:"mutually_exclusive"`
 }
 
@@ -486,10 +498,12 @@ type DesiredStateDocument struct {
 	// document. An empty string is invalid against SchemaDesiredState.
 	Workspace string `json:"workspace"`
 	// GeneratedAt is the timestamp when the desired-state document was
-	// generated. The zero time indicates an unset generation time.
+	// generated. The zero time is invalid: keel/testbridge.ValidateDocument
+	// rejects it.
 	GeneratedAt time.Time `json:"generated_at"`
 	// Groups lists the ordered clusters of desired-state rows reported by the
-	// producer. A nil or empty slice represents no desired-state groups.
+	// producer. An empty, non-nil slice represents no desired-state groups; a
+	// nil slice marshals as JSON null, which SchemaDesiredState rejects.
 	Groups []DesiredStateGroup `json:"groups"`
 	// TeardownPolicy describes how owned resources are torn down after a run.
 	// An empty string is omitted from JSON.

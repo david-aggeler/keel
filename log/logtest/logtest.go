@@ -1,4 +1,18 @@
-// Package logtest provides keel/log's optional test capture handler.
+// Package logtest provides an in-memory slog handler that tests use to assert
+// what a keel/log logger emitted.
+//
+// NewCapture returns a *Capture. Add it to log.Config.Handlers, or use it as
+// the handler of a plain slog.Logger. Capture formats every record at debug
+// level and above with slog's JSON handler into one shared buffer. Records
+// returns each record as a decoded JSON map in emission order, LastRecord
+// returns the newest one, and Reset empties the buffer. The handlers that
+// WithAttrs and WithGroup derive write to the same buffer, so one Capture
+// sees all records of a logger tree.
+//
+// A Capture is safe for concurrent use. The package is for tests only: the
+// buffer grows without a bound. Records and LastRecord panic with a
+// "keel/log/logtest:" message when a captured line is not valid JSON, which
+// only a defect in the handler can cause.
 package logtest
 
 import (

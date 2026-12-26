@@ -89,7 +89,9 @@ type DisplayConfig struct {
 // UnmarshalJSON decodes a display block and rejects unknown keys or
 // non-boolean values with a `keel/vscode:` error. Absent keys inherit
 // DefaultDisplayConfig, so the four description classes default to true and
-// Ordinal defaults to false.
+// Ordinal defaults to false. A key whose value is JSON null also keeps its
+// default. A block that is not a JSON object returns the encoding/json error
+// without the `keel/vscode:` prefix.
 //
 // DHF-REQ: keel/requirement-139
 func (c *DisplayConfig) UnmarshalJSON(data []byte) error {
