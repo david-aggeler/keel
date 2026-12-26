@@ -6,6 +6,7 @@ import (
 
 	"github.com/david-aggeler/keel/internal/credentialkey"
 	"github.com/david-aggeler/keel/internal/pemstate"
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 var authorizationHeader = regexp.MustCompile(`(?i)\b(?:proxy-)?authorization:[ \t]*`)
@@ -123,7 +124,7 @@ func jsonMemberSpans(s string) [][]int {
 		}
 		key := s[keyStart:keyEnd]
 		value := s[start:end]
-		if credentialKey(key) && value != "" && value != "***" && !(strings.HasPrefix(value, "[REDACTED:") && strings.HasSuffix(value, "]")) {
+		if credentialKey(key) && value != "" && !redaction.Whole(value) {
 			spans = append(spans, []int{start, end})
 			i = end + depth
 		}

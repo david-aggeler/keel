@@ -10,6 +10,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/david-aggeler/keel/internal/redaction"
 )
 
 // SkippedSecret describes a rejected registration without retaining its value.
@@ -134,7 +136,7 @@ func (b *Builder) buildRegistry() (*registryEngine, error) {
 	}
 	seen := map[registration]bool{}
 	for _, a := range r.added {
-		if !labelPattern.MatchString(a.label) {
+		if !redaction.ValidLabel(a.label) {
 			return nil, fmt.Errorf("keel/redact: invalid secret label")
 		}
 		if seen[a] {
@@ -272,11 +274,17 @@ func (e *Engine) collectSpans(s string) []registrySpan {
 		for _, m := range ruleMatchSpans(s, r) {
 			start, end := m[0], m[1]
 			if r.capture || r.find != nil {
+				if r.maskedValue && maskedParamValue(s, start) {
+					continue
+				}
 				add(start, end, "[REDACTED:"+r.id+"]")
 				continue
 			}
 			original := s[start:end]
 			replacement := r.replacement(original)
+			if r.maskedValue && maskedParamValue(s, start+len(replacement)-len("***")) {
+				continue
+			}
 			prefix := 0
 			for prefix < len(original) && prefix < len(replacement) && original[prefix] == replacement[prefix] {
 				prefix++
@@ -464,12 +472,11 @@ func (m *markerIndex) inside(start, end int) markerKind {
 	v := markerNone
 	if right-left+1 <= maxMarkerLen {
 		marker := m.s[left : right+1]
-		switch {
-		case marker == "[REDACTED]":
+		if marker == "[REDACTED]" {
 			v = markerOwn
-		case strings.HasPrefix(marker, "[REDACTED:") && labelPattern.MatchString(marker[len("[REDACTED:"):len(marker)-1]):
+		} else if label, ok := redaction.MarkerLabel(marker); ok {
 			v = markerForeign
-			if m.own[marker[len("[REDACTED:"):len(marker)-1]] {
+			if m.own[label] {
 				v = markerOwn
 			}
 		}
