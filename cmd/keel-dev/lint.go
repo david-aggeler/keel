@@ -432,8 +432,9 @@ func fileFunc(file, fn string) string {
 // exported identifiers must each carry a doc comment (keel/ac-49). cmd/keel-dev
 // is intentionally excluded: it is the internal devtool, not part of keel's
 // consumer-facing API. exec is walked recursively, so exec/claude and exec/codex
-// are covered.
-var libraryDocDirs = []string{"log", "exec", "cli", "worktree"}
+// are covered. secret carries credential material, so its go doc is the
+// contract a consumer reads before handling a secret (keel/change_request-382).
+var libraryDocDirs = []string{"log", "exec", "cli", "worktree", "secret"}
 
 // scanNoUndocumentedExports reports every exported identifier (function, type,
 // method on an exported type, struct field, const, or var) in keel's library
