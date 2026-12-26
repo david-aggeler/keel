@@ -154,7 +154,7 @@ func TestWireVocabularyConstants(t *testing.T) {
 func TestPublicSourceInvariants(t *testing.T) {
 	consumer := regexp.MustCompile("(?i)open" + "brain")
 	recordRef := regexp.MustCompile("(?i)open" + "brain/[a-z_]+-[0-9]+")
-	for _, dir := range []string{".", "cli", "exec", "exec/claude", "exec/codex", "lock", "log", "log/logtest", "log/otel", "log/recent", "log/retention", "redact", "redact/redactcheck", "redact/redacttest", "term", "testbridge", "vscode", "worktree", "worktree/replicate"} {
+	for _, dir := range []string{".", "cli", "exec", "exec/claude", "exec/codex", "lock", "log", "log/logtest", "log/otel", "log/recent", "log/retention", "redact", "redact/redactcheck", "redact/redacttest", "secret", "term", "testbridge", "vscode", "worktree", "worktree/replicate"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)

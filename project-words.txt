@@ -287,3 +287,7 @@ Elts
 modfile
 mktemp
 Typeflag
+omitzero
+plainvalue
+zyxwvu
+zzhp

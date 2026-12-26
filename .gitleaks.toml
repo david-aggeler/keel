@@ -22,6 +22,7 @@ paths = [
   '''log/redactstring_test\.go''',
   '''log/logging_test\.go''',
   '''redact/[^/]+_test\.go''',
+  '''secret/[^/]+_test\.go''',
   '''exec/.*_test\.go''',
   '''exec/[^/]+/.*_test\.go''',
 ]
