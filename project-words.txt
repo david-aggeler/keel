@@ -299,3 +299,7 @@ planteduser
 plantedpass
 plantedvalue
 plantedfragment
+secretdata
+sometoken
+ASSWORD
+oken

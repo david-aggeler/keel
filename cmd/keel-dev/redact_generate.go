@@ -8,6 +8,7 @@ import (
 
 	"github.com/david-aggeler/keel/cli"
 	"github.com/david-aggeler/keel/internal/redactdata"
+	"github.com/david-aggeler/keel/internal/secretdata"
 )
 
 // DHF-REQ: keel/requirement-216 (keel/ac-1004)
@@ -41,6 +42,17 @@ func handleRedactGenerate(ctx context.Context, _ []string) error {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "templates.txt"), data, 0o600); err != nil {
 		return fmt.Errorf("keel-dev: write templates: %w", err)
+	}
+	fixtures, err := secretdata.Generate(report)
+	if err != nil {
+		return err
+	}
+	fixtureDir := filepath.Join(state.root, "secret", "testdata")
+	if err := os.MkdirAll(fixtureDir, 0o755); err != nil {
+		return fmt.Errorf("keel-dev: create secret fixture directory: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(fixtureDir, "generated.txt"), fixtures, 0o600); err != nil {
+		return fmt.Errorf("keel-dev: write secret fixtures: %w", err)
 	}
 	if len(report.URLs) == 0 {
 		state.logger.Info("no URLs found")
