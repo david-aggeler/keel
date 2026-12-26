@@ -1,10 +1,14 @@
 package secret_test
 
 import (
+	"fmt"
+	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/david-aggeler/keel/internal/redactdata"
 	"github.com/david-aggeler/keel/internal/secretdata"
 	"github.com/david-aggeler/keel/secret"
 )
@@ -31,34 +35,40 @@ type urlParts struct {
 // structural agreement so changing a shape requires updating its test row.
 func fixtureURL(t *testing.T, index int, parts urlParts) string {
 	t.Helper()
-	shape := fixtures(t).URLShapes[index].Shape
+	raw, err := fillFixtureURL(fixtures(t).URLShapes[index].Shape, parts)
+	if err != nil {
+		t.Fatalf("fixture URL shape %d: %v", index, err)
+	}
+	return raw
+}
+
+// fillFixtureURL assembles the parts, then requires the run-log collector to
+// record exactly the selected shape for the result: scheme, userinfo form,
+// port, depth, the decoded query-key multiset and fragment.
+func fillFixtureURL(shape redactdata.URLShape, parts urlParts) (string, error) {
 	scheme := shape.Scheme
 	if parts.upperScheme {
 		scheme = strings.ToUpper(scheme)
 	}
 	raw := scheme + "://"
-	if shape.Userinfo != "none" {
+	if parts.user != "" || shape.Userinfo != "none" {
 		raw += parts.user + "@"
-	} else if parts.user != "" {
-		t.Fatal("unexpected userinfo")
 	}
 	raw += parts.host + parts.path
-	depth := 0
-	for _, part := range strings.Split(parts.path, "/") {
-		if part != "" {
-			depth++
-		}
-	}
-	if depth != shape.Depth {
-		t.Fatal("path does not fill fixture shape")
-	}
-	if len(shape.Keys) > 0 || parts.forceQuery {
+	if parts.query != "" || parts.forceQuery || len(shape.Keys) > 0 {
 		raw += "?" + parts.query
 	}
-	if shape.Fragment {
+	if parts.fragment != "" || shape.Fragment {
 		raw += "#" + parts.fragment
 	}
-	return raw
+	got, err := redactdata.ShapeOf(raw)
+	if err != nil {
+		return "", err
+	}
+	if !reflect.DeepEqual(got, shape) {
+		return "", fmt.Errorf("parts fill shape %+v, fixture is %+v", got, shape)
+	}
+	return raw, nil
 }
 
 func markerInputs(t *testing.T, urlsOnly bool) []string {
@@ -77,6 +87,13 @@ func markerInputs(t *testing.T, urlsOnly bool) []string {
 			value = strings.ReplaceAll(value, "*", "%2A")
 		}
 		result = append(result, value)
+		// The masked-query producer's bracket marker, percent-encoded, must be
+		// refused in a query value and as a username alone.
+		if urlsOnly && marker.Producer == "url-query" {
+			_, bare, _ := strings.Cut(marker.Value, "?")
+			encoded := url.QueryEscape(bare)
+			result = append(result, "https://h.example/p?token="+encoded, "https://"+encoded+"@git.example/r")
+		}
 	}
 	return result
 }
@@ -96,4 +113,36 @@ func TestSecretFixturePrecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRenders(t, "host-like alias", m, "https://[REDACTED:a124a727][host.example.com]/v1")
+}
+
+// DHF-TEST: keel/requirement-216 keel/ac-1105
+func TestFixtureURLRejectsShapeMismatch(t *testing.T) {
+	shapes := fixtures(t).URLShapes
+	for _, c := range []struct {
+		name  string
+		index int
+		parts urlParts
+	}{
+		{"other key", 24, urlParts{host: "h.example", path: "/p", query: "other=1"}},
+		{"missing duplicate", 24, urlParts{host: "h.example", path: "/p", query: "Sig=1&sig=2"}},
+		{"extra duplicate", 24, urlParts{host: "h.example", path: "/p", query: "Sig=1&sig=2&sig=3&sig=4"}},
+		{"case differs", 25, urlParts{host: "h.example", path: "/p", query: "token=1&token=2"}},
+		{"query on keyless shape", 3, urlParts{host: "h.example", path: "/p", query: "a=1"}},
+		{"port missing", 0, urlParts{user: "app:pw", host: "db", path: "/x", query: "sslmode=disable"}},
+		{"port unexpected", 13, urlParts{user: "app:pw", host: "db:5432", path: "/x"}},
+		{"user only for user-password", 2, urlParts{user: "app", host: "h.example", path: "/r"}},
+		{"password for user", 1, urlParts{user: "tok:pw", host: "h.example", path: "/r"}},
+		{"empty password for user-password", 2, urlParts{user: "app:", host: "h.example", path: "/r"}},
+		{"userinfo on none", 3, urlParts{user: "app", host: "h.example", path: "/p"}},
+		{"depth", 3, urlParts{host: "h.example", path: "/a/b"}},
+		{"fragment on unfragmented", 3, urlParts{host: "h.example", path: "/p", fragment: "f"}},
+	} {
+		if raw, err := fillFixtureURL(shapes[c.index].Shape, c.parts); err == nil {
+			t.Errorf("%s: accepted %q for shape %d", c.name, raw, c.index)
+		}
+	}
+	// Positive control: the exact multiset in any order and spelling fits.
+	if _, err := fillFixtureURL(shapes[24].Shape, urlParts{host: "h.example", path: "/p", query: "sig=1&%53ig=2&sig=3"}); err != nil {
+		t.Errorf("positive control: %v", err)
+	}
 }

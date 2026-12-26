@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -71,5 +72,19 @@ func TestCollectorOmitsSinkKeys(t *testing.T) {
 	shape := shapeOf(map[string]json.RawMessage{"ts": json.RawMessage(`"now"`), "level": json.RawMessage(`"INFO"`), "msg": json.RawMessage(`"start"`), "service": json.RawMessage(`"keel-dev"`)}, "keel-dev", "start", allowedWords())
 	if len(shape.Attributes) != 0 {
 		t.Fatal("sink-owned keys retained as attributes")
+	}
+}
+
+// DHF-TEST: keel/requirement-216 keel/ac-1105
+func TestShapeOfNeedsExactlyOneURL(t *testing.T) {
+	got, err := ShapeOf("https://app:@h.example:8443/a/b?Sig=1&%73ig=2#f")
+	want := URLShape{Scheme: "https", Userinfo: "user-empty-password", Port: true, Depth: 2, Keys: []string{"Sig", "sig"}, Fragment: true}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("ShapeOf = %+v, %v", got, err)
+	}
+	for _, raw := range []string{"no url", "https://a.example/ https://b.example/"} {
+		if _, err := ShapeOf(raw); err == nil {
+			t.Errorf("ShapeOf(%q) accepted", raw)
+		}
 	}
 }

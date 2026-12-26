@@ -159,7 +159,8 @@ func GenerateFrom(source []byte, report redactdata.Report) ([]byte, error) {
 			value = redact.Default().RedactString(string(body))
 		case "registered":
 			value = engine.RedactString(spec.Synthetic)
-		case "url-default":
+		case "url-default", "encoded-password":
+			// One producer; PercentPassword marks the encoded variant.
 			p, parseErr := secret.ParseURL("postgres://app:" + spec.Synthetic + "@db/x")
 			if parseErr != nil {
 				return nil, parseErr
@@ -173,12 +174,6 @@ func GenerateFrom(source []byte, report redactdata.Report) ([]byte, error) {
 			value = authority.String()
 		case "url-both":
 			value = authority.WithMaskedQuery().String()
-		case "encoded-password":
-			p, parseErr := secret.ParseURL("postgres://app:" + spec.Synthetic + "@db/x")
-			if parseErr != nil {
-				return nil, parseErr
-			}
-			value = p.String()
 		default:
 			return nil, fmt.Errorf("keel/internal/secretdata: unknown producer")
 		}

@@ -2,6 +2,7 @@ package redactdata
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"regexp"
 	"sort"
@@ -89,6 +90,17 @@ func shapesIn(value any, words map[string]bool) []URLShape {
 		}
 	}
 	return shapes
+}
+
+// ShapeOf returns the shape the run-log collector records for one URL. Test
+// data uses it to prove a synthetic URL fills a committed shape line.
+// DHF-REQ: keel/requirement-216 keel/ac-1105
+func ShapeOf(raw string) (URLShape, error) {
+	shapes := shapesIn(raw, allowedWords())
+	if len(shapes) != 1 {
+		return URLShape{}, fmt.Errorf("keel/internal/redactdata: want one URL shape, found %d", len(shapes))
+	}
+	return shapes[0], nil
 }
 
 func distinctURLs(shapes []URLShape) []URLShape {
