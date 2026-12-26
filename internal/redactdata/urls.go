@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // URLShape retains structure only, never source authority or value bytes.
@@ -35,12 +36,19 @@ func shapesIn(value any, words map[string]bool) []URLShape {
 	case string:
 		for _, span := range urlCandidate.FindAllStringIndex(v, -1) {
 			candidate := v[span[0]:span[1]]
+			if end := strings.IndexFunc(candidate, unicode.IsSpace); end >= 0 {
+				candidate = candidate[:end]
+			}
 			// Only a matching prose wrapper supplies a delimiter. A URL-valued
 			// string retains all suffix bytes, including IPv6 brackets.
 			if span[0] > 0 {
 				pairs := map[byte]byte{'(': ')', '[': ']', '{': '}', '\'': '\''}
-				if close, ok := pairs[v[span[0]-1]]; ok && strings.HasSuffix(candidate, string(close)) {
-					candidate = strings.TrimSuffix(candidate, string(close))
+				if close, ok := pairs[v[span[0]-1]]; ok {
+					// Punctuation after an explicit closing wrapper belongs to prose.
+					wrapped := strings.TrimRight(candidate, ".,;!?:")
+					if strings.HasSuffix(wrapped, string(close)) {
+						candidate = strings.TrimSuffix(wrapped, string(close))
+					}
 				}
 			}
 			u, err := url.Parse(candidate)
