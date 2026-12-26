@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 )
 
+// CurrentConfigVersion is the latest schema version of .vscode/test-bridge.json
+// that this package writes and upgrades older configurations to.
 const CurrentConfigVersion = 5
 
 // launcherOnlyArgsSinceVersion is the config version from which args carry the
@@ -18,13 +20,31 @@ const CurrentConfigVersion = 5
 // DHF-REQ: keel/requirement-59
 const launcherOnlyArgsSinceVersion = 3
 
+// TestBridgeConfig represents the workspace configuration stored in
+// .vscode/test-bridge.json. Callers read it with ReadTestBridgeConfig or
+// construct a default value with DefaultTestBridgeConfig.
+//
 // DHF-REQ: keel/requirement-40
 type TestBridgeConfig struct {
-	Version     int               `json:"version"`
-	Command     string            `json:"command"`
-	Args        []string          `json:"args"`
-	DisplayName string            `json:"displayName"`
-	Env         map[string]string `json:"env,omitempty"`
+	// Version is the integer configuration schema version. A zero value is
+	// rejected as missing or unsupported by MigrateTestBridgeConfig.
+	Version int `json:"version"`
+	// Command is the executable path or name that launches the workspace test
+	// bridge. An empty value is replaced with the template Command during v1
+	// and v2 migrations in MigrateTestBridgeConfig.
+	Command string `json:"command"`
+	// Args lists fixed launcher arguments passed to Command before the
+	// protocol subcommand. An empty slice passes no launcher arguments; for
+	// Version 3 and later, ReadTestBridgeConfig rejects protocol tokens in
+	// Args.
+	Args []string `json:"args"`
+	// DisplayName is the label the VS Code extension shows for this test
+	// bridge controller. An empty value is replaced with the template
+	// DisplayName during v1 and v2 migrations in MigrateTestBridgeConfig.
+	DisplayName string `json:"displayName"`
+	// Env holds extra environment variables passed to Command when the bridge
+	// runs. A nil or empty map adds no variables and is omitted from JSON.
+	Env map[string]string `json:"env,omitempty"`
 	// Display carries one toggle per rendered fact class. Absent — the shape
 	// every config below version 4 has — means every class is enabled, so a
 	// workspace that has not migrated renders exactly what it rendered before.
@@ -74,6 +94,8 @@ func DefaultTestBridgeConfig() TestBridgeConfig {
 	}
 }
 
+// TestBridgeConfigPath returns the path to .vscode/test-bridge.json under
+// root. It performs path joining only and does not read the filesystem.
 func TestBridgeConfigPath(root string) string {
 	return filepath.Join(root, ".vscode", "test-bridge.json")
 }

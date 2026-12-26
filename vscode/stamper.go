@@ -42,18 +42,32 @@ var artifactKinds = map[string]struct{}{
 	"other":      {},
 }
 
-// EventStamper applies producer-owned invariant fields and validates the
-// value-level constraints the stdlib drift test intentionally does not cover:
-// version const, non-empty enum values, non-negative durations, date-time
-// presence through the injected clock, and artifact URI safety.
+// EventStamper applies producer-owned fields (Version, Time, RunID, Source,
+// and Workspace) to each RunEvent and demotes events with an unknown Event
+// kind, negative DurationMS, unknown Artifact.Kind, or unknown non-empty
+// Source to a RunEventKindOutput event. It does not validate artifact URIs;
+// ImportExternalRun handles artifact URI checks.
 //
 // DHF-REQ: keel/requirement-23, keel/requirement-34
 type EventStamper struct {
-	Now       func() time.Time
-	RunID     string
-	Source    RunEventSource
+	// Now supplies the timestamp converted to UTC for RunEvent.Time. When nil,
+	// Stamp uses time.Now().UTC().
+	Now func() time.Time
+	// RunID is stamped onto RunEvent.RunID when non-empty. An empty string
+	// preserves the input event's RunID on valid events and leaves it empty on
+	// demoted events.
+	RunID string
+	// Source is stamped onto RunEvent.Source when non-empty and must belong to
+	// IsRunEventSource. An empty string preserves the input event's Source on
+	// valid events.
+	Source RunEventSource
+	// Workspace is stamped onto RunEvent.Workspace when non-empty. An empty
+	// string preserves the input event's Workspace on valid events and leaves
+	// it empty on demoted events.
 	Workspace string
-	Logf      func(string)
+	// Logf receives the diagnostic message whenever Stamp demotes an invalid
+	// event. A nil function disables diagnostic logging.
+	Logf func(string)
 }
 
 // Stamp returns event with version/time/run/source/workspace applied. Invalid

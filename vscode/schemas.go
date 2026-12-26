@@ -14,10 +14,20 @@ var SchemaFS embed.FS
 type SchemaName string
 
 const (
-	SchemaDiscovery        SchemaName = "discovery"
-	SchemaDesiredState     SchemaName = "desired-state"
-	SchemaRunEvent         SchemaName = "run-event"
-	SchemaRunLock          SchemaName = "run-lock"
+	// SchemaDiscovery selects the embedded discovery JSON Schema
+	// (schemas/discovery.json).
+	SchemaDiscovery SchemaName = "discovery"
+	// SchemaDesiredState selects the embedded desired-state JSON Schema
+	// (schemas/desired-state.json).
+	SchemaDesiredState SchemaName = "desired-state"
+	// SchemaRunEvent selects the embedded run-event JSON Schema
+	// (schemas/run-event.json).
+	SchemaRunEvent SchemaName = "run-event"
+	// SchemaRunLock selects the embedded run-lock JSON Schema
+	// (schemas/run-lock.json).
+	SchemaRunLock SchemaName = "run-lock"
+	// SchemaTestBridgeConfig selects the embedded test-bridge configuration
+	// JSON Schema (schemas/test-bridge-config.json).
 	SchemaTestBridgeConfig SchemaName = "test-bridge-config"
 )
 

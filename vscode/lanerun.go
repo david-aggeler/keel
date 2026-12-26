@@ -20,10 +20,19 @@ var laneRunsDirParts = []string{".devtools", "vscode-runs"}
 //
 // DHF-REQ: keel/requirement-53, keel/requirement-138
 type LaneRun struct {
-	RunID      string
-	At         time.Time
+	// RunID is the run identifier from the matched run_started and
+	// run_finished events. An empty string indicates an unset record.
+	RunID string
+	// At is the start timestamp from the matched run_started event. The zero
+	// time indicates an unset record.
+	At time.Time
+	// DurationMS is the elapsed duration of the run in milliseconds, computed
+	// from run_started to run_finished. Zero represents a measured
+	// zero-millisecond run when the record is non-nil.
 	DurationMS int64
-	ExitCode   int
+	// ExitCode is the process exit code reported on the matched run_finished
+	// event. Zero indicates a passing exit code.
+	ExitCode int
 }
 
 // LatestLaneRun returns the newest persisted run stream under the workspace

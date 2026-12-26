@@ -11,17 +11,34 @@ import (
 
 // GoSelection is the parsed shape of a Go test item id selected in VS Code.
 type GoSelection struct {
-	Kind      string
-	Pkg       string
-	File      string
-	TestName  string
+	// Kind identifies the selection granularity: "root", "package", "file",
+	// or "test". An empty string means no parsed selection.
+	Kind string
+	// Pkg is the module-relative Go package path, or "..." for a root
+	// selection. An empty string means no package was resolved.
+	Pkg string
+	// File is the module-relative Go test file path when Kind is "file". An
+	// empty string means the selection is not scoped to a single file.
+	File string
+	// TestName is the exact Go test function name when Kind is "test". An
+	// empty string matches all tests in the selected scope.
+	TestName string
+	// TestNames lists the Go test function names belonging to a "file"
+	// selection. When empty, GoOutputBelongsToSelection and
+	// GoResultBelongsToSelection match no per-test events for a "file"
+	// selection.
 	TestNames []string
 }
 
 // VSIXSelection is the parsed shape of a VS Code VSIX test item id selected in
 // VS Code.
 type VSIXSelection struct {
+	// Kind identifies the selection granularity: "root" or "file". An empty
+	// string means no parsed selection.
 	Kind string
+	// File is the clean, forward-slashed relative path to a VSIX test file
+	// when Kind is "file". An empty string means the selection targets the
+	// root.
 	File string
 }
 
@@ -197,8 +214,13 @@ func ParseVitestItemID(id string) (string, bool) {
 // in VS Code.
 // DHF-REQ: keel/requirement-23
 type PlaywrightSelection struct {
+	// Project is the Playwright project name parsed from the item identifier.
+	// An empty string means no project was parsed.
 	Project string
-	File    string
+	// File is the Playwright spec file path parsed from a file or test item
+	// identifier. An empty string means the selection targets the whole
+	// project.
+	File string
 }
 
 // ParsePlaywrightItemID decodes a VS Code Playwright test item id into a

@@ -69,8 +69,10 @@ func StatusEventName(status string) RunEventKind {
 	}
 }
 
-// MergeStatusEvent folds two run-event verbs into the most severe of the two,
-// used to roll leaf results up into suite/file/project aggregates.
+// MergeStatusEvent combines two run-event kinds for suite, file, and project
+// rollups. It returns next when current is empty, otherwise prefers
+// RunEventKindFailed over RunEventKindPassed and falls back to
+// RunEventKindSkipped.
 //
 // DHF-REQ: keel/requirement-23
 func MergeStatusEvent(current, next RunEventKind) RunEventKind {

@@ -19,82 +19,155 @@ var playwrightListResultLinePattern = regexp.MustCompile(`^([✓✘×-])\s+[0-9]
 // PlaywrightJSONReport is the top-level shape of `playwright test --reporter=json`.
 // DHF-REQ: keel/requirement-23
 type PlaywrightJSONReport struct {
-	Stats  PlaywrightStats   `json:"stats"`
+	// Stats holds the run-level test outcome counts reported by Playwright. A
+	// zero value reports zero expected, skipped, unexpected, and flaky tests.
+	Stats PlaywrightStats `json:"stats"`
+	// Suites holds the top-level suite tree of executed specs. A nil or empty
+	// slice emits no per-test or per-file detail events.
 	Suites []PlaywrightSuite `json:"suites"`
+	// Errors holds top-level run errors such as global setup failures. A
+	// non-empty slice causes EmitPlaywrightReportResult and
+	// EmitPlaywrightReportDetails to emit a failed event.
 	Errors []PlaywrightError `json:"errors"`
 }
 
 // PlaywrightStats is the run-level tally in a Playwright report.
 // DHF-REQ: keel/requirement-23
 type PlaywrightStats struct {
-	Expected   int `json:"expected"`
-	Skipped    int `json:"skipped"`
+	// Expected is the count of tests that matched their expected outcome. Zero
+	// means no expected passes were reported.
+	Expected int `json:"expected"`
+	// Skipped is the count of skipped tests. When Skipped is positive and
+	// Expected, Unexpected, and Errors are zero, EmitPlaywrightReportResult
+	// emits a skipped event.
+	Skipped int `json:"skipped"`
+	// Unexpected is the count of failing tests whose outcome was unexpected. A
+	// non-zero value causes EmitPlaywrightReportResult to emit a failed event.
 	Unexpected int `json:"unexpected"`
-	Flaky      int `json:"flaky"`
+	// Flaky is the count of tests that failed initially and passed on retry.
+	// Zero means no flaky tests were reported.
+	Flaky int `json:"flaky"`
 }
 
 // PlaywrightSuite is a (possibly nested) suite node in a Playwright report.
 // DHF-REQ: keel/requirement-23
 type PlaywrightSuite struct {
-	Title  string            `json:"title"`
-	File   string            `json:"file"`
-	Specs  []PlaywrightSpec  `json:"specs"`
+	// Title is the suite label reported by Playwright. An empty string means
+	// the suite has no title.
+	Title string `json:"title"`
+	// File is the spec file path associated with the suite. An empty string
+	// inherits the enclosing suite's file path during projection.
+	File string `json:"file"`
+	// Specs lists the leaf specs directly inside this suite. A nil or empty
+	// slice contributes no direct spec events.
+	Specs []PlaywrightSpec `json:"specs"`
+	// Suites lists nested child suites traversed recursively during
+	// projection. A nil or empty slice ends recursion for this branch.
 	Suites []PlaywrightSuite `json:"suites"`
 }
 
 // PlaywrightSpec is a single spec (test title) within a suite.
 // DHF-REQ: keel/requirement-23
 type PlaywrightSpec struct {
-	Title string           `json:"title"`
+	// Title is the human-readable test title hashed through StableTitleSlug to
+	// build the VS Code test item identifier. An empty string slugs to
+	// "unnamed".
+	Title string `json:"title"`
+	// Tests lists the per-project executions of this spec. A nil or empty
+	// slice produces no test events.
 	Tests []PlaywrightTest `json:"tests"`
 }
 
 // PlaywrightTest is a per-project execution of a spec.
 // DHF-REQ: keel/requirement-23
 type PlaywrightTest struct {
-	ProjectName string             `json:"projectName"`
-	Status      string             `json:"status"`
-	Results     []PlaywrightResult `json:"results"`
+	// ProjectName names the Playwright project that ran this test. When
+	// non-empty and different from the target project, projectors skip this
+	// entry; an empty string matches any target project.
+	ProjectName string `json:"projectName"`
+	// Status is the Playwright aggregate test outcome string (for example
+	// "expected", "unexpected", "flaky", or "skipped"). An empty string means
+	// Playwright omitted the aggregate status.
+	Status string `json:"status"`
+	// Results lists the individual attempt results for this test. A nil or
+	// empty slice produces no result events for the test.
+	Results []PlaywrightResult `json:"results"`
 }
 
 // PlaywrightResult is a single attempt's result for a test.
 // DHF-REQ: keel/requirement-23
 type PlaywrightResult struct {
-	Status      string                  `json:"status"`
-	Duration    int64                   `json:"duration"`
-	Error       *PlaywrightError        `json:"error"`
-	Errors      []PlaywrightError       `json:"errors"`
-	Attachments []PlaywrightAttachment  `json:"attachments"`
-	Stdout      []PlaywrightOutputEntry `json:"stdout"`
-	Stderr      []PlaywrightOutputEntry `json:"stderr"`
+	// Status is the attempt outcome string mapped through StatusEventName (for
+	// example "passed", "failed", or "skipped"). An empty string maps to
+	// RunEventKindErrored.
+	Status string `json:"status"`
+	// Duration is the attempt execution time in milliseconds. Zero contributes
+	// zero milliseconds and falls back to wall-clock time when the summed
+	// result duration is non-positive.
+	Duration int64 `json:"duration"`
+	// Error is the primary failure diagnostic for the attempt. A nil pointer
+	// causes failure lookup to check Errors next.
+	Error *PlaywrightError `json:"error"`
+	// Errors lists all failure diagnostics recorded for the attempt. A nil or
+	// empty slice contributes no diagnostics when Error is also nil.
+	Errors []PlaywrightError `json:"errors"`
+	// Attachments lists files recorded during the attempt. A nil or empty
+	// slice emits no artifact events.
+	Attachments []PlaywrightAttachment `json:"attachments"`
+	// Stdout lists captured standard output chunks emitted as output events.
+	// A nil or empty slice emits no stdout events.
+	Stdout []PlaywrightOutputEntry `json:"stdout"`
+	// Stderr lists captured standard error chunks emitted as output events. A
+	// nil or empty slice emits no stderr events.
+	Stderr []PlaywrightOutputEntry `json:"stderr"`
 }
 
 // PlaywrightError is a Playwright error with an optional source location.
 // DHF-REQ: keel/requirement-23
 type PlaywrightError struct {
-	Message  string              `json:"message"`
+	// Message is the failure text reported by Playwright. An empty string is
+	// skipped when searching for a failure diagnostic.
+	Message string `json:"message"`
+	// Location is the optional source position where the error occurred. A nil
+	// pointer leaves RunEvent.Location nil.
 	Location *PlaywrightLocation `json:"location"`
 }
 
 // PlaywrightLocation is a source position reported by Playwright.
 // DHF-REQ: keel/requirement-23
 type PlaywrightLocation struct {
-	File   string `json:"file"`
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
+	// File is the source file path reported by Playwright; relative paths are
+	// joined against the repository root. An empty string leaves
+	// RunLocation.URI empty.
+	File string `json:"file"`
+	// Line is the 1-based source line number reported by Playwright. Values of
+	// 1 or less normalize to zero-based line 0.
+	Line int `json:"line"`
+	// Column is the 1-based source column number reported by Playwright.
+	// Values of 1 or less normalize to zero-based column 0.
+	Column int `json:"column"`
 }
 
 // PlaywrightAttachment is a run byproduct (trace, screenshot, video, report).
 // DHF-REQ: keel/requirement-23
 type PlaywrightAttachment struct {
-	Name        string `json:"name"`
+	// Name is the human-readable attachment label copied to RunArtifact.Name.
+	// An empty string emits an unnamed label if Path is set.
+	Name string `json:"name"`
+	// ContentType is the MIME media type used to classify the artifact kind as
+	// "trace", "screenshot", or "video". An empty string falls back to path
+	// suffix matching or "other".
 	ContentType string `json:"contentType"`
-	Path        string `json:"path"`
+	// Path is the attachment file path copied to RunArtifact.URI. Attachments
+	// with an empty Path are skipped by EmitPlaywrightReportResult.
+	Path string `json:"path"`
 }
 
 // PlaywrightOutputEntry is one captured stdout/stderr chunk.
 // DHF-REQ: keel/requirement-23
 type PlaywrightOutputEntry struct {
+	// Text is one captured output chunk. Entries containing only whitespace
+	// are skipped by EmitPlaywrightReportResult.
 	Text string `json:"text"`
 }
 
