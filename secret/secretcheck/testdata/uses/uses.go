@@ -4,7 +4,7 @@ package m
 import (
 	"net/http"
 
-	keelexec "github.com/david-aggeler/keel/exec"
+	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/secret"
@@ -41,7 +41,7 @@ func Uses() {
 
 // NonUses holds methods that only share a name, a net/http.Header setter and
 // keel functions that receive a carrier.
-func NonUses(req *http.Request, env *keelexec.Env, logger *logging.Logger) {
+func NonUses(req *http.Request, env *procexec.Env, logger *logging.Logger) {
 	_ = decoy{}.Use(none)
 	_ = decoy{}.Cleartext()
 	_ = s.ApplyBearer(req.Header)
