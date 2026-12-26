@@ -8,12 +8,15 @@
 // and ApplyBearer and ApplyBasic of Value, except a header application that
 // the check can trust. A reference is allowed only inside a place that the
 // allowed arguments name: a package, function, method or variable. An
-// allowed place that has no such reference is reported as stale, so the
-// allowlist cannot grow silently.
+// allowed place that names a package, function, method or variable of the
+// checked packages but has no such reference is reported as stale. An
+// allowed place that names nothing in the checked packages, such as a typo,
+// is accepted without a report.
 //
 // The check is static. It does not see a read through an interface or
-// through reflection. It runs "go env GOMOD" and "go list" from the module
-// root, so the go command must be on PATH, and it forwards the test binary's
+// through reflection. It runs "go env GOMOD" in the test's working directory
+// to find the module root, then runs "go list" from that root, so the go
+// command must be on PATH, and it forwards the test binary's
 // -tags, -race, -msan and -asan settings so it checks the same file set.
 // Every finding and every setup failure is a t.Errorf on the given
 // testing.TB; the functions return nothing. Setup failures carry the

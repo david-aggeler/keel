@@ -7,9 +7,11 @@
 // escaping, and the three base64 alignments. WriteVariants writes those
 // forms plus split, ANSI-colored and long-line forms of each value, as hostile
 // input for a writer under test. Sweep searches files for every variant of
-// every value and returns one Hit per non-overlapping match; a path ending in
-// ".gz" is searched in its decompressed content. CleanLines returns lines
-// that look like secrets but must not be redacted, for precision checks.
+// every value and returns one Hit per match that does not overlap an earlier
+// match of the same value; matches of two different values may overlap and
+// each yields a Hit. A path ending in ".gz" is searched in its decompressed
+// content. CleanLines returns lines that look like secrets but must not be
+// redacted, for precision checks.
 //
 // The package has no state and is safe for concurrent use. Sweep fails with a
 // "keel/redact/redacttest:" error when a file cannot be read; it does not wrap

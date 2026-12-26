@@ -163,16 +163,17 @@ type DiscoveryDocument struct {
 // them. It acts on ClearResultsTestIDs, ClearStateTestIDs and
 // ReconcileResults.
 type DiscoveryCapabilities struct {
-	// ClearResults reports whether the consumer should clear prior results
-	// globally on refresh. False leaves prior results intact unless targeted by
-	// ClearResultsTestIDs.
+	// ClearResults advertises that the producer wants prior results cleared
+	// globally on refresh. Advisory: the Keel Test Bridge VSIX does not read
+	// it; targeted clearing goes through ClearResultsTestIDs.
 	ClearResults bool `json:"clear_results"`
-	// RefreshInvalidatesResults reports whether a discovery refresh invalidates
-	// cached test results. False preserves cached results across refreshes.
+	// RefreshInvalidatesResults advertises that a discovery refresh
+	// invalidates cached test results. Advisory: the Keel Test Bridge VSIX
+	// does not read it.
 	RefreshInvalidatesResults bool `json:"refresh_invalidates_results"`
-	// NeutralParentRollups reports whether parent tree nodes stay visually
-	// neutral instead of rolling up child outcomes. False allows standard
-	// parent rollup styling.
+	// NeutralParentRollups advertises that parent tree nodes stay visually
+	// neutral instead of rolling up child outcomes. Advisory: the Keel Test
+	// Bridge VSIX does not read it.
 	NeutralParentRollups bool `json:"neutral_parent_rollups"`
 	// ClearResultsTestIDs lists the test item identifiers that act as a
 	// clear-results trigger. When a run reports passed for one of them, the
@@ -422,10 +423,13 @@ func (finding Finding) IsError() bool {
 //
 // DHF-REQ: keel/requirement-127
 type DesiredStateGroupFacts struct {
-	// MutuallyExclusive reports whether exactly one row in the desired-state
-	// group is active at a time; keel/testbridge rejects an exclusive group
-	// with zero or several active rows. False indicates rows in the group may
-	// be satisfied independently.
+	// MutuallyExclusive reports whether the desired-state group is exclusive:
+	// a valid desired-state document has exactly one active row in it. On
+	// discovery, keel/testbridge appends an Unknown State peer that is active
+	// when no concrete row is satisfied, and marks every satisfied row active
+	// when two or more are satisfied; only ValidateDocument on the
+	// desired-state verb rejects that case. False indicates rows in the group
+	// may be satisfied independently.
 	MutuallyExclusive bool `json:"mutually_exclusive"`
 }
 

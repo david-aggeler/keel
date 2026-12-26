@@ -24,9 +24,10 @@ type ConfigResult struct {
 	Changed bool
 	// FromVersion is the schema version read from the config file before the
 	// operation. Zero means one of three cases: InitConfig created a new
-	// file; InitConfig or UpgradeConfig read a file with version zero (also
-	// when UpgradeConfig then migrated it); or the operation returned an
-	// error.
+	// file; InitConfig read an existing file with version zero; or the
+	// operation returned an error. UpgradeConfig never migrates a version-0
+	// file: it returns an error, so for UpgradeConfig zero means only the
+	// error case.
 	FromVersion int
 	// ToVersion is the schema version of the config file after the operation.
 	// Zero occurs when the operation returns an error or when InitConfig reads

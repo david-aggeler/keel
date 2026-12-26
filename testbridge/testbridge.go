@@ -171,8 +171,8 @@ type DesiredStateGroup struct {
 	// sorts before positive values and is copied into the DesiredStateDocument
 	// as given.
 	Order int
-	// MutuallyExclusive marks a group where exactly one rendered row is
-	// active at a time. The bridge appends a synthesized Unknown State reset
+	// MutuallyExclusive marks a group where a valid desired-state document
+	// has exactly one active row. The bridge appends a synthesized Unknown State reset
 	// peer and keeps the group item itself not runnable. The active row is the
 	// one concrete row whose probe reports satisfied, or the Unknown State
 	// peer when no concrete row does. When two or more concrete rows report

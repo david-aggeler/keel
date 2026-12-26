@@ -74,10 +74,13 @@ type Options struct {
 	// Acquire creates Dir if it does not exist.
 	// An empty string is invalid and causes Acquire and AcquireSet to return an error with the "keel/lock:" prefix.
 	Dir string
-	// MaxWait bounds how long Acquire waits for a held lock. Every call makes
-	// at least one non-blocking attempt. Zero means exactly one attempt: the
-	// call returns a Handle when the lock is free, and a *WaitTimeoutError
-	// naming the holder at once when the lock is held. Negative is invalid.
+	// MaxWait bounds how long Acquire waits for a held lock. A call that
+	// reaches the lock file makes at least one non-blocking attempt; a call
+	// whose context is already done returns its error first, and a call that
+	// re-enters through a matching token makes no attempt. Zero means exactly
+	// one attempt: the call returns a Handle when the lock is free, and a
+	// *WaitTimeoutError naming the holder at once when the lock is held.
+	// Negative is invalid.
 	MaxWait time.Duration
 	// ReportInterval sets how often Acquire logs the current holder to Logger while waiting for a held lock, as a time.Duration.
 	// Zero disables periodic wait reports.
