@@ -391,13 +391,17 @@ Reviewed-by: agent:codex 2026-12-26 keel/change_request-385
       "name": "kubernetes",
       "mode": 420,
       "link": true,
-      "payload": "canary"
+      "payload": "canary",
+      "link_target": "..data/key",
+      "data_target": "..version"
     },
     {
       "name": "kubernetes-crlf",
       "mode": 420,
       "link": true,
-      "payload": "canary\r\n"
+      "payload": "canary\r\n",
+      "link_target": "..data/key",
+      "data_target": "..version"
     }
   ],
   "precision": [

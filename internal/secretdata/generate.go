@@ -22,10 +22,12 @@ const header = "Source: synthetic contract cases and .logs/*.jsonl URL shapes\nR
 // DHF-REQ: keel/requirement-216 keel/ac-1105
 // Mount describes payload bytes and the filesystem layout a test must create.
 type Mount struct {
-	Name    string `json:"name"`
-	Mode    uint32 `json:"mode"`
-	Link    bool   `json:"link"`
-	Payload string `json:"payload"`
+	Name       string `json:"name"`
+	Mode       uint32 `json:"mode"`
+	Link       bool   `json:"link"`
+	Payload    string `json:"payload"`
+	LinkTarget string `json:"link_target,omitempty"`
+	DataTarget string `json:"data_target,omitempty"`
 }
 
 // DHF-REQ: keel/requirement-216 keel/ac-1105
@@ -227,6 +229,14 @@ func validateSpec(spec specification) error {
 		return invalid()
 	}
 	for _, m := range spec.Mounts {
+		if m.Link {
+			if m.LinkTarget != "..data/key" || m.DataTarget != "..version" {
+				return invalid()
+			}
+		} else if m.LinkTarget != "" || m.DataTarget != "" {
+			return invalid()
+		}
+
 		if m.Name != "docker" && m.Name != "kubernetes" && m.Name != "kubernetes-crlf" {
 			return invalid()
 		}

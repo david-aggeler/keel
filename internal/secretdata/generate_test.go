@@ -17,6 +17,9 @@ func TestCommittedSecretFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Contains(committed, []byte(`"link_target": "..data/key"`)) {
+		t.Fatal("fixture does not describe the Kubernetes symlink target")
+	}
 	data, err := Read(committed)
 	if err != nil {
 		t.Fatal(err)

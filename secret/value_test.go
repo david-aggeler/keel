@@ -467,14 +467,14 @@ func TestLookupEnvAndReadFile(t *testing.T) {
 		base := t.TempDir()
 		target := base
 		if mount.Link {
-			target = filepath.Join(base, "..version")
+			target = filepath.Join(base, mount.DataTarget)
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink("..version", filepath.Join(base, "..data")); err != nil {
+			if err := os.Symlink(mount.DataTarget, filepath.Join(base, "..data")); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink("..data/key", filepath.Join(base, "key")); err != nil {
+			if err := os.Symlink(mount.LinkTarget, filepath.Join(base, "key")); err != nil {
 				t.Fatal(err)
 			}
 		}
