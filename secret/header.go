@@ -69,7 +69,9 @@ func (v Value) ApplyBasic(h HeaderSetter, user string) error {
 	if strings.ContainsAny(user, ":\r\n\x00") {
 		return errBasicUser
 	}
-	h.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString(append([]byte(user+":"), v.held()...)))
+	buf := append([]byte(user+":"), v.held()...)
+	defer clear(buf)
+	h.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString(buf))
 	return nil
 }
 

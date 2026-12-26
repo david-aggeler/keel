@@ -131,7 +131,8 @@ func (v Value) IsSet() bool { return v.held != nil }
 func (v Value) IsZero() bool { return v.held == nil }
 
 // Matches reports whether both values are set and hold equal bytes. Two unset
-// values do not match. The comparison is constant-time.
+// values do not match. The comparison is constant-time for equal lengths;
+// the length is not hidden.
 func (v Value) Matches(other Value) bool {
 	if !v.IsSet() || !other.IsSet() {
 		return false
