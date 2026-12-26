@@ -163,6 +163,43 @@ func TestTokenExchangerIsExperimentalWithDeclaredMethodSet(t *testing.T) {
 	}
 }
 
+// tokenExchangerImplementers type-checks one package from source and returns
+// every named concrete type T it defines, at package scope or inside a
+// function, for which T or *T implements secret.TokenExchanger. The
+// interface is the one of the checked package when it is keel/secret itself,
+// else the one of the imported keel/secret.
+func tokenExchangerImplementers(t *testing.T, imp types.Importer, importPath string, fset *token.FileSet, files []*ast.File) []string {
+	t.Helper()
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}}
+	pkg, err := (&types.Config{Importer: imp}).Check(importPath, fset, files, info)
+	if err != nil {
+		t.Fatalf("type-check %s: %v", importPath, err)
+	}
+	ifacePkg := pkg
+	if importPath != selfPath {
+		if ifacePkg, err = imp.Import(selfPath); err != nil {
+			t.Fatalf("import %s: %v", selfPath, err)
+		}
+	}
+	iface := ifacePkg.Scope().Lookup("TokenExchanger").Type().Underlying().(*types.Interface)
+	var found []string
+	for ident, obj := range info.Defs {
+		tn, ok := obj.(*types.TypeName)
+		if !ok || tn.IsAlias() {
+			continue
+		}
+		named, ok := tn.Type().(*types.Named)
+		if !ok || named.TypeParams().Len() > 0 || types.IsInterface(named) {
+			continue
+		}
+		if types.Implements(named, iface) || types.Implements(types.NewPointer(named), iface) {
+			found = append(found, importPath+"."+ident.Name)
+		}
+	}
+	slices.Sort(found)
+	return found
+}
+
 // DHF-TEST: keel/requirement-229, keel/ac-1099
 func TestNoKeelTypeImplementsTokenExchanger(t *testing.T) {
 	root := strings.TrimSpace(gitOutput(t, "rev-parse", "--show-toplevel"))
@@ -180,17 +217,31 @@ func TestNoKeelTypeImplementsTokenExchanger(t *testing.T) {
 		patterns = append(patterns, d)
 	}
 	slices.Sort(patterns)
-	args := append([]string{"list", "-e", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}\t{{if .Module}}{{.Module.Path}}{{end}}\t{{.DepOnly}}"}, patterns...)
+	// Dependencies are imported from export data; the module's own packages
+	// are type-checked from source, so unexported and function-local types
+	// are seen too (export data leaves them out).
+	args := append([]string{"list", "-e", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}\t{{if .Module}}{{.Module.Path}}{{end}}\t{{.DepOnly}}\t{{.Dir}}\t{{join .GoFiles \"\\x1f\"}}\t{{if .Error}}{{.Error}}{{end}}"}, patterns...)
+	type ownPkg struct {
+		path, dir string
+		files     []string
+	}
 	exports := map[string]string{}
-	var own []string
-	for _, line := range strings.Split(strings.TrimSpace(goTool(t, root, args...)), "\n") {
+	var own []ownPkg
+	for _, line := range strings.Split(strings.TrimRight(goTool(t, root, args...), "\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 4 || f[1] == "" {
+		if len(f) != 7 {
+			t.Fatalf("go list line has %d fields: %q", len(f), line)
+		}
+		isOwn := f[2] == modulePath && f[3] == "false"
+		if f[6] != "" || f[1] == "" {
+			if isOwn {
+				t.Fatalf("package %s did not build: %s", f[0], f[6])
+			}
 			continue
 		}
 		exports[f[0]] = f[1]
-		if f[2] == modulePath && f[3] == "false" {
-			own = append(own, f[0])
+		if isOwn {
+			own = append(own, ownPkg{f[0], f[4], strings.Split(f[5], "\x1f")})
 		}
 	}
 	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(p string) (io.ReadCloser, error) {
@@ -200,37 +251,61 @@ func TestNoKeelTypeImplementsTokenExchanger(t *testing.T) {
 		}
 		return os.Open(file)
 	})
-	secretPkg, err := imp.Import(selfPath)
+
+	// Positive control: an unexported package-scope type with the method and
+	// a function-local type that embeds the interface are both found.
+	controlSrc := `package control
+
+import (
+	"context"
+
+	"github.com/david-aggeler/keel/secret"
+)
+
+type hidden struct{}
+
+func (hidden) ExchangeToken(context.Context, secret.Value) (secret.Value, error) {
+	return secret.Value{}, nil
+}
+
+type notOne struct{}
+
+func f() any {
+	type local struct{ secret.TokenExchanger }
+	return local{}
+}
+`
+	cfset := token.NewFileSet()
+	cf, err := parser.ParseFile(cfset, "control.go", controlSrc, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	iface := secretPkg.Scope().Lookup("TokenExchanger").Type().Underlying().(*types.Interface)
-	// Positive control: the same machinery sees that Value is a Stringer.
-	stringer := types.NewInterfaceType([]*types.Func{types.NewFunc(token.NoPos, nil, "String", types.NewSignatureType(nil, nil, nil, nil, types.NewTuple(types.NewVar(token.NoPos, nil, "", types.Typ[types.String])), false))}, nil).Complete()
-	if !types.Implements(secretPkg.Scope().Lookup("Value").Type(), stringer) {
-		t.Fatal("positive control failed: Value does not implement String() string")
+	got := tokenExchangerImplementers(t, imp, "example.com/control", cfset, []*ast.File{cf})
+	if want := []string{"example.com/control.hidden", "example.com/control.local"}; !slices.Equal(got, want) {
+		t.Fatalf("positive control: implementers = %v, want %v", got, want)
 	}
+
 	if len(own) < 10 {
 		t.Fatalf("only %d keel packages type-checked: %v", len(own), own)
 	}
+	sawSelf := false
 	for _, p := range own {
-		pkg, err := imp.Import(p)
-		if err != nil {
-			t.Fatalf("import %s: %v", p, err)
+		sawSelf = sawSelf || p.path == selfPath
+		fset := token.NewFileSet()
+		var files []*ast.File
+		for _, name := range p.files {
+			file, err := parser.ParseFile(fset, filepath.Join(p.dir, name), nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files = append(files, file)
 		}
-		for _, name := range pkg.Scope().Names() {
-			tn, ok := pkg.Scope().Lookup(name).(*types.TypeName)
-			if !ok || tn.IsAlias() {
-				continue
-			}
-			named, ok := tn.Type().(*types.Named)
-			if !ok || named.TypeParams().Len() > 0 || types.IsInterface(named) {
-				continue
-			}
-			if types.Implements(named, iface) || types.Implements(types.NewPointer(named), iface) {
-				t.Errorf("%s.%s implements secret.TokenExchanger", p, name)
-			}
+		for _, name := range tokenExchangerImplementers(t, imp, p.path, fset, files) {
+			t.Errorf("%s implements secret.TokenExchanger", name)
 		}
+	}
+	if !sawSelf {
+		t.Errorf("%s was not type-checked", selfPath)
 	}
 }
 
