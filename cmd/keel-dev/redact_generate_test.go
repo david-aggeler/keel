@@ -192,20 +192,22 @@ func TestRedactGenerateURLBoundaries(t *testing.T) {
 		keys        string
 		userinfo    string
 		port        bool
+		count       int
 	}{
-		{"ipv6", `"https://[::1]"`, 0, "", "none", false},
-		{"path", `"https://h/a/)"`, 2, "", "none", false},
-		{"query", `"https://h/?token)"`, 0, "<key>", "none", false},
-		{"prose", `"connect (https://[::1])"`, 0, "", "none", false},
-		{"apostrophe-path", `"https://h/a/'/b"`, 3, "", "none", false},
-		{"apostrophe-query", `"https://h/?token'=v"`, 0, "<key>", "none", false},
-		{"apostrophe-userinfo", `"https://alice:pa'ss@example.com/a"`, 1, "", "user-password", false},
-		{"quoted-prose", `"connect 'https://h/a' now"`, 1, "", "none", false},
-		{"number", `{"url":"https://h/a","n":1e400}`, 1, "", "none", false},
-		{"prose-period", `"connect (https://example.com:8443)."`, 0, "", "none", true},
-		{"prose-comma", `"connect (https://example.com:8443), next"`, 0, "", "none", true},
-		{"unicode-space", `"https://h:443 next"`, 0, "", "none", true},
-		{"unicode-line", `"https://h:443 next"`, 0, "", "none", true},
+		{"ipv6", `"https://[::1]"`, 0, "", "none", false, 1},
+		{"path", `"https://h/a/)"`, 2, "", "none", false, 1},
+		{"query", `"https://h/?token)"`, 0, "<key>", "none", false, 1},
+		{"prose", `"connect (https://[::1])"`, 0, "", "none", false, 1},
+		{"apostrophe-path", `"https://h/a/'/b"`, 3, "", "none", false, 1},
+		{"apostrophe-query", `"https://h/?token'=v"`, 0, "<key>", "none", false, 1},
+		{"apostrophe-userinfo", `"https://alice:pa'ss@example.com/a"`, 1, "", "user-password", false, 1},
+		{"quoted-prose", `"connect 'https://h/a' now"`, 1, "", "none", false, 1},
+		{"number", `{"url":"https://h/a","n":1e400}`, 1, "", "none", false, 1},
+		{"prose-period", `"connect (https://example.com:8443)."`, 0, "", "none", true, 1},
+		{"prose-comma", `"connect (https://example.com:8443), next"`, 0, "", "none", true, 1},
+		{"unicode-space", `"https://h:443 next"`, 0, "", "none", true, 1},
+		{"unicode-line", `"https://h:443 next"`, 0, "", "none", true, 1},
+		{"unicode-two", `"https://h:443\u00a0https://h:443/a"`, 0, "", "none", true, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -237,8 +239,8 @@ func TestRedactGenerateURLBoundaries(t *testing.T) {
 			if err := json.Unmarshal(bytes.SplitN(data, []byte{'\n'}, 4)[3], &report); err != nil {
 				t.Fatal(err)
 			}
-			if len(report.URLs) != 1 {
-				t.Fatalf("want one URL shape: %s", data)
+			if len(report.URLs) != tc.count {
+				t.Fatalf("unexpected URL shape count: %s", data)
 			}
 			u := report.URLs[0]
 			if u.Scheme != "https" || u.Userinfo != tc.userinfo || u.Port != tc.port || u.Depth != tc.depth || strings.Join(u.Keys, ",") != tc.keys || u.Fragment {

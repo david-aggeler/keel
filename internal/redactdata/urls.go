@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"unicode"
 )
 
 // URLShape retains structure only, never source authority or value bytes.
@@ -20,7 +19,7 @@ type URLShape struct {
 	Fragment bool     `json:"fragment"`
 }
 
-var urlCandidate = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"\x60]+`)
+var urlCandidate = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\p{Z}\x{0085}\x{000B}<>"\x60]+`)
 
 func shapesIn(value any, words map[string]bool) []URLShape {
 	var shapes []URLShape
@@ -36,9 +35,6 @@ func shapesIn(value any, words map[string]bool) []URLShape {
 	case string:
 		for _, span := range urlCandidate.FindAllStringIndex(v, -1) {
 			candidate := v[span[0]:span[1]]
-			if end := strings.IndexFunc(candidate, unicode.IsSpace); end >= 0 {
-				candidate = candidate[:end]
-			}
 			// Only a matching prose wrapper supplies a delimiter. A URL-valued
 			// string retains all suffix bytes, including IPv6 brackets.
 			if span[0] > 0 {
