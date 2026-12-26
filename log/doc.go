@@ -36,9 +36,11 @@
 // Every [Config] field stays public for the consumer a profile does not fit,
 // and the zero value is usable. A nil Config.ConsoleWriter resolves to os.Stderr —
 // diagnostics never default onto stdout. Config.ConsoleWarnWriter splits the console
-// by severity; Config.Color is the explicit color
-// policy, which keel/term applies, and beat NO_COLOR; Config.ChildOutputLevel
-// sets the severity keel/exec gives a child process's output lines.
+// by severity; Config.Color sets the term.ColorPolicy for [ConsoleHuman], where
+// term.ColorAuto follows terminal detection and NO_COLOR, term.ColorAlways
+// forces color even when NO_COLOR is set, and term.ColorNever disables color;
+// Config.ChildOutputLevel sets the severity keel/exec gives a child process's
+// output lines.
 // Config.FileRetention is an opt-in construction-time age bound for this
 // service's daily text, daily JSONL, and
 // <service>-<UTC stamp>-<pid>.jsonl per-run files, including gzip-compressed
@@ -61,9 +63,11 @@
 // Callers can also attach extra slog handlers through Config.Handlers.
 //
 // [New] is the single public logger constructor. File sinks opened by [New] are
-// owned by the returned [Logger] and released by [Logger.Close]. All sinks share
-// one field schema — ts (RFC3339Nano), level (uppercase), msg, service — so the
-// JSON and human renderings of a record always agree.
+// owned by the returned [Logger] and released by [Logger.Close]. The verbose
+// JSON sinks ([ConsoleJSON] and JSONL files) share one field schema: ts
+// (RFC3339Nano), level (uppercase), msg, and service. [ConsoleAI] emits
+// {ts, level, event, message, fields}, and the human sinks render timestamped
+// text lines.
 //
 // The leveled methods — [Logger.Debug], [Logger.Info], [Logger.Warn],
 // [Logger.Error] and their *Context variants — take a message and alternating
@@ -82,21 +86,27 @@
 //
 // # Redaction at the boundary
 //
-// Every rendered string — messages, attr values, and error text — passes through
-// the same secret-scrubbing path before it reaches any sink: DSN passwords,
-// bearer tokens, and PATs in URLs or query params are masked, and attrs whose
-// key looks sensitive (token/password/secret/pat) are dropped wholesale.
-// Logger.Redactor().RedactString applies the family engine to rendered errors. Redaction is applied once,
-// at the log boundary, so callers never have to pre-scrub values they log.
+// Every log record passes through one redaction pass before it reaches any sink
+// or extra handler. The pass masks DSN passwords, bearer tokens, URL query
+// tokens, and family-registered secrets in messages, attribute values, and
+// rendered errors. String and Any attributes whose key names a credential
+// (such as token, password, secret, pat, or api_key) have their value replaced
+// with "[REDACTED]"; non-string scalar values and non-credential keys such as
+// token_kind survive. Any attribute holding a set secret.Cleartext is replaced
+// with "[REDACTED:cleartext]" (or "[REDACTED]" under a credential key) without
+// calling its methods. Logger.Redactor().RedactString applies the family engine
+// to rendered errors. Redaction runs once at the log boundary, so callers do
+// not need to pre-scrub values they log.
 //
 // # Beyond the sinks
 //
-// [OperationalError] is an error type that bundles an operation name, a
-// human-facing message, the underlying cause, task/log-file/line/exit-code/hint
-// diagnostics, and arbitrary structured metadata into one value. It implements
-// [log/slog.LogValuer], so its string content is redacted at the log boundary
-// like any other logged value; reach for it only where the same multi-field
-// failure context is logged repeatedly.
+// [OperationalError] separates a public error envelope (Code, CorrelationID,
+// Public) from private diagnostic context (cause, Op, Detail, Task, LogFile,
+// StartLine, ExitStatus, Hint, and Metadata). Its Error, Format, MarshalText,
+// and MarshalJSON methods emit only the public envelope. Its [log/slog.LogValuer]
+// implementation emits the public and diagnostic fields without the private
+// cause; [Logger.Failure] and [Logger.FailureContext] log the private cause as
+// root_cause on built-in host sinks only and return the public error.
 //
 // The remaining surface hangs off [Logger]. [Logger.Header] emits a banner-only
 // rule, [Logger.StartupBanner] emits a startup banner plus the structured build

@@ -21,7 +21,9 @@ func ResultOf(err error) (Result, bool) {
 	return Result{}, false
 }
 
-// WithResult attaches a child run to an error.
+// WithResult wraps err to attach r so [ResultOf] can read it from the error
+// chain. The returned error keeps err's message and unwraps to err.
+// WithResult returns nil when err is nil.
 func WithResult(err error, r Result) error {
 	if err == nil {
 		return nil

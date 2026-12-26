@@ -49,7 +49,10 @@ var ErrOutputLimitExceeded = errors.New("keel/exec: output limit exceeded")
 // Request describes a plain external command launch. Only Program is required;
 // the zero value of every other field is a usable default.
 type Request struct {
-	// Program is the binary to run, resolved via PATH when not an absolute path.
+	// Program is the binary to run. When Program contains no path separators,
+	// os/exec resolves it through PATH; otherwise os/exec runs it directly.
+	// An empty Program causes [Start] to fail with an error prefixed with
+	// "keel/exec:".
 	Program string
 	// Args are the command arguments (argv without the program name).
 	Args []string
@@ -102,13 +105,14 @@ type Request struct {
 	// before it starts — the escape hatch for setting a process group, custom
 	// Cancel, WaitDelay, or other fields keel/exec does not model directly.
 	Configure func(*exec.Cmd)
-	// Classify, when non-nil, is the per-process-type adapter (keel/requirement-2)
-	// for a child whose output format the caller knows. keel/exec calls it once
-	// per clean output line with the stream name ("stdout" or "stderr") and the
-	// retained raw line prefix, and applies the returned [LineClass]. For a line
-	// longer than the child-output log cap, the dropped suffix is not available
-	// to the classifier. Core keel/exec never reads a level out of the text
-	// itself; nil leaves every line unclassified.
+	// Classify is an optional per-process-type adapter (keel/requirement-2)
+	// for a child whose output format the caller knows. When Logger is non-nil,
+	// keel/exec calls Classify once per non-blank output line up to 65536 bytes
+	// with the stream name ("stdout" or "stderr") and the raw line (trailing
+	// carriage return removed), and applies the returned [LineClass]. Lines
+	// longer than 65536 bytes are logged as [REDACTED:overlong] without calling
+	// Classify. Core keel/exec never reads a level out of the text itself; nil
+	// leaves every line unclassified.
 	Classify func(stream, line string) LineClass
 	// FailureLevel is the severity of the END record and the replayed output
 	// tail when the child exits non-zero. Nil means Error. Set it for a child
@@ -443,11 +447,16 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 // Wait blocks until the process exits and returns its result. It may
 // be called more than once; the process is reaped, result assembled,
 // and "process end" lifecycle record emitted only on the first call.
+// On a nil Process or one that was not started, Wait returns ExitCode, StdoutBytes, and
+// StderrBytes set to -1 and an error with the "keel/exec:" prefix. Any error
+// returned for a started process carries the [Result] via [WithResult].
 //
-// The first output-writer error takes precedence over exit and context errors.
+// The first output failure (a caller writer error or [ErrOutputLimitExceeded]
+// from [Request.MaxOutputBytes]) takes precedence over exit and context errors.
 // A zero exit with no error ends at Info. Any other outcome, including -1 for
 // a child that never produced an exit status,
-// first replays the last [DefaultFailureTailLines] output lines at Error and then
+// first replays the last [DefaultFailureTailLines] output lines (or the
+// logger's configured FailureTailLines) at Error and then
 // ends at Error, so the reason for a failure is visible at the default console
 // floor without re-running at Debug. [Request.FailureLevel] replaces Error for
 // a child whose non-zero exit is not a failure. A tail record at Warn or higher
@@ -458,7 +467,8 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 // every "process start" attribute except event_type under the same key with the
 // same value (program, command_line, working_dir, process_id), adds started_at
 // (RFC 3339 with nanoseconds, UTC), and then exit_code and elapsed_ms, plus
-// output_tail_lines on a non-zero exit.
+// kill_reason when keel ended the child and output_tail_lines on any failed
+// outcome.
 //
 // DHF-REQ: keel/requirement-1, keel/requirement-24, keel/requirement-171, keel/requirement-183
 // DHF-REQ: keel/requirement-218

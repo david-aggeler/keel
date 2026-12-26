@@ -8,8 +8,9 @@ import (
 	"os"
 )
 
-// LockWriter is a no-op off Linux, where retention relies on name timestamps
-// and the plain-file window instead of kernel advisory locks.
+// LockWriter returns an error prefixed with "keel/log/retention:" when f is
+// nil. Off Linux, it does nothing for a non-nil file because retention relies
+// on file timestamps and CompressAfter instead of kernel advisory locks.
 func LockWriter(f *os.File) error {
 	if f == nil {
 		return errors.New("keel/log/retention: writer file is nil")

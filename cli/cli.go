@@ -189,8 +189,12 @@ type Config struct {
 	// — inheritRootConfig copies it over any value a descendant declares — so one
 	// tree names one program on every help page and every usage line.
 	Program string
-	// Version is the optional program version rendered as the first root-help
-	// line. Empty preserves the pre-version help shape.
+	// Version is the optional program version string. When non-empty,
+	// standalone help pages print "<Program> v<Version>" as the first line,
+	// --help-all uses it in the opening header banner, and --version prints
+	// Version. When empty, standalone help omits the version line,
+	// --help-all prints only "<Program>" in the header banner, and
+	// --version prints "unknown".
 	Version string
 	// RootSummary is the opening paragraph in root help.
 	RootSummary string
@@ -227,9 +231,11 @@ type Config struct {
 	helpStdout, helpStderr io.Writer
 }
 
-// Handler executes a matched command with the arguments left after command-tree
-// navigation. It receives only the command-specific remainder; global flags are
-// parsed by Start before Dispatch.
+// Handler executes a matched command during Dispatch. It receives the
+// positional arguments and any unbound declared flags left after Dispatch
+// strips the matched command path, bound command flags, and the first "--"
+// separator. When invoked as Config.RootHandler, it receives nil. Start parses
+// and strips global flags before Dispatch.
 type Handler func(context.Context, []string) error
 
 // CommandSpec is a node in the shared command tree. A root node holds Config
@@ -240,7 +246,10 @@ type Handler func(context.Context, []string) error
 type CommandSpec struct {
 	// Name is the command token used for tree navigation.
 	Name string
-	// UsageSuffix is the explicit usage suffix for this command.
+	// UsageSuffix overrides the text appended after Config.Program in the
+	// command's generated usage line. When empty, Usage falls back to
+	// Config.ErrorUsage on the root or builds the suffix from the command
+	// path plus Args or Subcommands on a child node.
 	UsageSuffix string
 	// Short is the one-line summary shown in command lists.
 	Short string
@@ -265,7 +274,11 @@ type CommandSpec struct {
 	ExitCodes []ExitCodeSpec
 	// Positionals describes the accepted positional operand arity.
 	Positionals []PositionalSpec
-	// Subcommands are this command's child command specs.
+	// Subcommands lists the direct child commands under this node in
+	// declaration order for dispatch, generated help, and --help-json. When
+	// empty, the node is a leaf command. ValidateTree rejects a node that
+	// sets both Subcommands and Handler and limits command paths to two
+	// tokens below the root.
 	Subcommands []*CommandSpec
 	// Handler executes this command when dispatched.
 	Handler Handler
@@ -285,7 +298,10 @@ type FlagSpec struct {
 	Placeholder string
 	// Default is the optional default value shown in help.
 	Default string
-	// Description is the flag description.
+	// Description is the operator-facing explanation rendered under the
+	// flag in generated help and in the --help-json description field. When
+	// empty, only any Default, Required, RequiredWhen, or ForbiddenWhen
+	// suffixes appear.
 	Description string
 	// Alias is an optional single-letter short flag without a leading dash.
 	Alias string
@@ -297,12 +313,13 @@ type FlagSpec struct {
 	// FlagCondition for when a condition holds and what ValidateTree demands
 	// of it. Required and RequiredWhen are mutually exclusive.
 	RequiredWhen []FlagCondition
-	// ForbiddenWhen refuses the flag, when it is supplied, while ANY condition
-	// holds. Conditions follow the FlagCondition rules. ValidateTree rejects a
-	// flag that sets both Required and ForbiddenWhen, and a flag whose
-	// RequiredWhen and ForbiddenWhen can hold at the same time: both name the
-	// same condition flag and either share an In value or are both presence
-	// conditions.
+	// ForbiddenWhen refuses the flag when it is supplied and any condition
+	// holds. When empty, no forbidden conditions apply. Conditions follow
+	// the FlagCondition rules. ValidateTree rejects a flag that sets both
+	// Required and ForbiddenWhen, and rejects a flag whose RequiredWhen and
+	// ForbiddenWhen can hold at the same time: both name the same condition
+	// flag and either share an In value or at least one is a presence
+	// condition.
 	ForbiddenWhen []FlagCondition
 	// Repeatable allows a string-list flag to be supplied more than once. A
 	// bound flag that is not Repeatable and occurs more than once is a

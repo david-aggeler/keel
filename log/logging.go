@@ -27,6 +27,8 @@ import (
 // Console selects the process console rendering for [New].
 type Console string
 
+// Console modes accepted by [Config.Console].
+//
 // DHF-REQ: keel/requirement-16
 const (
 	// ConsoleAI emits sparse JSON events used by agent-oriented runs.
@@ -85,9 +87,15 @@ type Config struct {
 	// whose path and line counter back RunLogPath and RunLogLine. When false,
 	// JSONLDir uses the daily rolling JSONL file.
 	PerRunJSONL bool
-	// SourceInFiles keeps automatic caller source enabled for text file sinks.
+	// SourceInFiles enables automatic caller source locations in text and JSONL
+	// file sinks. The zero value (false) omits caller source. Console sinks
+	// always omit caller source.
 	SourceInFiles bool
-	// Color selects the explicit console color policy.
+	// Color sets the ANSI color policy for [ConsoleHuman]. The zero value
+	// (term.ColorAuto) enables color only when ConsoleWriter is a terminal and
+	// the environment allows color. term.ColorAlways forces color even when
+	// NO_COLOR is set; term.ColorNever disables color. Non-human consoles and
+	// file sinks ignore this field.
 	Color term.ColorPolicy
 
 	// ConsoleOmitKeys suppresses selected attrs from the human console sink.

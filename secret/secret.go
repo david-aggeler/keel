@@ -97,7 +97,7 @@ func LookupEnv(name string) (Value, bool, error) {
 	return New(raw), true, nil
 }
 
-// ReadFile reads the file name and removes exactly one trailing line ending
+// ReadFile reads the file name and removes at most one trailing line ending
 // (\n or \r\n). It does not check the file mode and follows symbolic links,
 // so Docker and Kubernetes secret mounts load. An empty result gives the zero
 // Value and a nil error. A read error is wrapped with the prefix keel/secret:.

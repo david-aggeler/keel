@@ -14,7 +14,10 @@ import (
 	"time"
 )
 
-// Codec creates compressed files with a stable name suffix.
+// Codec encodes compressed data for retention passes and declares the filename
+// suffix used to name and recognize its archives. Suffix must return a
+// non-empty suffix without path separators. NewWriter wraps the given
+// io.Writer to write compressed bytes until closed.
 // DHF-REQ: keel/requirement-198
 type Codec interface {
 	Suffix() string
@@ -89,11 +92,16 @@ type SetReport struct {
 	BytesAfter int64
 	// Skipped counts files protected by a held writer lock.
 	Skipped int
-	// Failed counts file or directory operations that failed.
+	// Failed counts validation, lock, codec, and file or directory failures
+	// recorded for the set. Zero means no failures occurred.
 	Failed int
-	// Errors contains the corresponding operation failure messages.
+	// Errors lists one message for each failure counted in Failed, in the order
+	// they occurred. Nil or empty means no failures occurred.
 	Errors []string
-	// DirSkipped reports that another process held the directory pass lock.
+	// DirSkipped reports that the pass could not acquire the directory pass
+	// lock and left files in Dir unchanged. This occurs when another pass holds
+	// the lock or when lock acquisition fails. False means the directory was
+	// not skipped for a pass lock.
 	DirSkipped bool
 	// OverBudget reports that protected or failed files left the shared size
 	// bound unmet.
@@ -106,7 +114,10 @@ type SetReport struct {
 // Apply reports completed actions and counts.
 // DHF-REQ: keel/requirement-197, keel/requirement-201
 type Report struct {
-	// Sets contains one report for each input FileSet, in input order.
+	// Sets contains one report for each input FileSet, in input order. When
+	// the input slice is empty and Policy validation fails, Sets contains one
+	// unnamed SetReport holding the validation error. When the input slice is
+	// empty and Policy is valid, Sets is empty.
 	Sets []SetReport
 	// Incomplete reports that context cancellation stopped the pass before its
 	// next file operation.
@@ -173,7 +184,28 @@ var readDirectory = os.ReadDir
 var beforeFileOperation = func(string) {}
 var acquireDirectoryPassLock = acquirePassLock
 
-// Apply applies p to sets.
+// Apply enforces p on sets and returns a report of completed actions and
+// resulting totals. It validates sets and p first. Validation errors stop the
+// pass before touching files and appear in Report.Sets.
+//
+// On Linux, Apply acquires an exclusive pass lock for each unique canonical
+// directory without waiting and releases all locks before returning. When
+// another pass holds a directory lock, Apply leaves files in that directory
+// unchanged and sets DirSkipped. Concurrent calls on the same directory are
+// safe on Linux because contending passes skip the locked directory.
+//
+// In each unlocked directory, Apply removes stale temporary archives for codecs
+// in p.Codecs. It compresses eligible plain files older than CompressAfter with
+// the first codec in p.Codecs. It then deletes eligible files older than MaxAge
+// and deletes the oldest eligible files across all sets until total matched
+// bytes do not exceed MaxBytes. It protects the KeepNewest newest files in each
+// set and skips files held by a writer lock on Linux. Apply records individual
+// lock, codec, and file or directory errors in SetReport.Failed and
+// SetReport.Errors and continues remaining work.
+//
+// Apply checks ctx before directory locks, directory reads, and each file
+// operation. When ctx is canceled or its deadline expires, Apply stops before
+// the next operation, sets Report.Incomplete, and returns partial results.
 // DHF-REQ: keel/requirement-197
 func Apply(ctx context.Context, p Policy, sets []FileSet) Report {
 	return run(ctx, p, sets, mutateExecutor{})

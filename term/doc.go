@@ -26,13 +26,15 @@
 // # Precedence
 //
 // Explicit policy beats the environment, which beats detection. A
-// [ColorAlways] policy permits color even when NO_COLOR is set; a
-// [ColorNever] policy forbids it even on a terminal. [Config.NoInput] and
-// [Config.NoAnimation] only forbid: no policy forces prompting or animation
-// onto a stream that detection and the environment do not permit. Animation
-// is permitted only where color on stderr is permitted and stderr is a
-// terminal, so [ColorNever] and NO_COLOR also forbid animation, while
-// [ColorAlways] never grants it into a pipe.
+// [ColorAlways] policy permits color even when NO_COLOR is set, TERM is
+// unusable, or the stream is not a terminal. A [ColorNever] policy forbids
+// color even on a terminal. [Config.NoInput] and [Config.NoAnimation] only
+// forbid; neither forces prompting or animation onto a stream. Animation
+// requires a terminal stderr, a usable TERM, color permitted on stderr, and
+// [Config.NoAnimation] set to false. [ColorNever] and NO_COLOR under
+// [ColorAuto] forbid animation. [ColorAlways] overrides NO_COLOR when stderr
+// is a terminal and TERM is usable, but never grants animation when stderr is
+// not a terminal or TERM is unusable.
 //
 // # Read-only, live size
 //

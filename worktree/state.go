@@ -19,11 +19,11 @@ type State struct {
 	// Branch is the branch this repository has registered at the path. Empty
 	// when the path is unregistered or the checkout is detached.
 	Branch string
-	// Base is the ref the counts below were measured against. Empty when no
-	// base could be resolved.
+	// Base is the ref the counts below were measured against. Empty when Branch
+	// is empty or no base ref could be resolved.
 	Base string
-	// BaseSHA is the commit Base resolved to. Empty when no base could be
-	// resolved.
+	// BaseSHA is the commit Base resolved to. Empty when Branch is empty or
+	// Base could not be resolved to a commit.
 	BaseSHA string
 	// Exists reports whether anything is present at the path.
 	Exists bool

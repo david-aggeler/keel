@@ -43,9 +43,16 @@ type Entry struct {
 	Level string
 	// Service is the logger service name.
 	Service string
-	// Message is the redacted log message.
+	// Message is the log message from the record as received by Handle.
+	// Handler does not redact Message itself. Attached through
+	// log.Config.Handlers, it receives records that the logger has already
+	// redacted. It is empty when the record message is empty.
 	Message string
-	// Attrs contains redacted record attributes, excluding service.
+	// Attrs maps handler and record attribute keys to their string values,
+	// with active group prefixes applied. It excludes empty keys and the
+	// "service" key. Handler does not redact Attrs itself; attached through
+	// log.Config.Handlers, it receives already redacted records. It is nil when no
+	// retained attributes are present.
 	Attrs map[string]string
 }
 

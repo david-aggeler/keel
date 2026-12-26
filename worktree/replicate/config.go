@@ -13,6 +13,8 @@ import (
 // DHF-REQ: keel/requirement-157
 type Preset string
 
+// Preset values identify the built-in copy-only pattern sets supported by
+// [Config.Resolve].
 // DHF-REQ: keel/requirement-157
 const (
 	// PresetClaude expands to the local configuration used by Claude sessions.
@@ -26,8 +28,9 @@ const (
 type Config struct {
 	// Presets lists built-in pattern groups to expand.
 	Presets []Preset `yaml:"presets"`
-	// Custom lists caller-declared patterns. A YAML scalar short form is host
-	// decoder sugar for a Entry with Pattern set and Mode left empty.
+	// Custom lists caller-declared patterns. [Entry.UnmarshalYAML] decodes a YAML
+	// scalar string as an [Entry] with Pattern set and Mode left empty. A nil or
+	// empty slice adds no custom items.
 	Custom []Entry `yaml:"custom"`
 }
 

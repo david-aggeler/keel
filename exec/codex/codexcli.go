@@ -21,7 +21,14 @@ import (
 // Event is one decoded JSONL line from the codex event stream.
 // DHF-REQ: keel/requirement-7
 type Event struct {
-	// Type is the "type" field of the JSONL event line ("" if absent).
+	// Type is the semantic event type decoded from the JSONL line. For
+	// item.started, item.completed, and item.updated envelopes, Type uses
+	// item.type when non-empty. For event_msg, response_item, turn_context, and
+	// session_meta envelopes, when top-level type is empty, or when an item
+	// envelope has no item.type, Type falls back to payload.type, then
+	// msg.type, then the top-level type. Other top-level types pass through
+	// unchanged. An empty string means the line was not valid JSON or carried
+	// no type in those fields.
 	Type string
 	// Raw is the verbatim line as emitted (no trailing newline).
 	Raw json.RawMessage
@@ -111,19 +118,42 @@ type Request struct {
 	Logger procexec.Logger
 }
 
-// Run executes one `codex exec --json` call, streaming events as they arrive.
+// Run executes one headless `codex exec --json` process, streaming stdout
+// events to [Request.OnEvent] as they arrive. It blocks until the child exits
+// and stdout finishes draining.
 //
-// The outcome is not decided here: Run supplies the shared contract in
-// [procexec.DecideCLIOutcome] with codex's per-CLI facts — the child's exit
-// code, the terminal event's own verdict, and zero denied actions because codex
-// has no verified denial signal — and reports what it returns.
+// Run spawns [Request.Bin] (or "codex" on PATH) with stdin connected to
+// [os.DevNull], the working directory [Request.Dir], and the environment
+// [Request.Env] (or [NewEnv] when nil). It applies a timeout of
+// [Request.Timeout], defaulting to 10 minutes when non-positive, and configures
+// the child in its own process group with [procexec.KillProcessGroupOnCancel]
+// so cancellation or timeout terminates the child process tree. When
+// [Request.Logger] is non-nil, Run logs process lifecycle records, raw output
+// records, and curated "codex progress" records for non-result events; a nil
+// logger produces no log output. Run holds no shared mutable state and is safe
+// to call concurrently.
 //
-// A failed run whose stream was decodable returns the Result alongside the
-// error, so callers can still inspect ExitCode and the events. A failure with
-// zero parsed events returns only an error carrying stderr. A spawn failure
-// returns the error. A run killed at the output ceiling returns no Result and
-// an error satisfying errors.Is(err, [procexec.ErrOutputLimitExceeded]),
-// whatever the event stream held.
+// Outcome is decided by [procexec.DecideCLIOutcome] from three facts: the
+// child's exit code ([Result.Process].ExitCode), whether [Result.LastEvent]
+// reports failure (an "error" event or an is_error flag on the event or its
+// item), and zero denied actions because codex has no verified denial signal.
+//
+// All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt] or a
+// failure to open [os.DevNull] or start the child returns a nil [Result] and
+// the error. After the child starts, any returned error is redacted, includes
+// trimmed stderr, and attaches [Result.Process] via [procexec.WithResult]
+// (readable with [procexec.ResultOf]).
+//
+// Exceeding the output budget kills the child and returns a nil [Result] with
+// an error matching [procexec.ErrOutputLimitExceeded], regardless of collected
+// events. Context cancellation or timeout returns the partial [Result] with an
+// error wrapping [context.Canceled] or [context.DeadlineExceeded]. A stdout
+// read error, such as a line over 4 MiB wrapping [bufio.ErrTooLong], returns
+// the partial [Result] with the error. An outcome failure or a wait error
+// returns [Result] alongside the error when [Result.Events] is non-empty, and a
+// nil [Result] when [Result.Events] is empty. When an outcome failure occurs
+// and [Result.Limit].Reached is true, the error also wraps
+// [procexec.ErrLimitReached].
 //
 // DHF-REQ: keel/requirement-134, keel/requirement-7, openbrain/requirement-181, keel/requirement-2, keel/requirement-81
 func Run(ctx context.Context, req Request) (result *Result, runError error) {

@@ -59,16 +59,18 @@ func ValidateReplicateItems(repoRoot, worktreesDir string, items []ReplicateItem
 	return nil
 }
 
-// ValidateReplicateItem reports whether [Manager.Up] refuses item for a
-// manager built with these repository and worktrees directories. It is the rule
-// Up itself applies: an empty or absolute pattern, a pattern whose literal root
-// escapes the repository root, a worktrees directory that is the repository
-// root or outside it, and a pattern that reaches the worktrees directory are
-// refused before anything is copied. A refusal is an [*Error] with op "up" and
-// [CodeInvalidArgument] whose message quotes the item's original pattern.
+// ValidateReplicateItem validates item.Pattern for a manager built with
+// repoRoot and worktreesDir. It applies the same pattern and scope rule that
+// [Manager.Up] runs before copying: it refuses an empty or absolute pattern, a
+// pattern whose literal root escapes repoRoot, a worktreesDir equal to or
+// outside repoRoot, and a pattern that reaches worktreesDir. It does not
+// validate item.Mode.
 //
-// Both directories are canonicalized the way [New] does it. The function runs
-// no git command, reads no file, and logs nothing.
+// A refusal is an [*Error] with Op "up", [CodeInvalidArgument], and the
+// "keel/worktree:" prefix. Pattern and scope refusals quote item.Pattern,
+// except when item.Pattern is empty or worktreesDir cannot be made relative to
+// repoRoot. Both directories are canonicalized as in [New].
+// ValidateReplicateItem runs no git command, reads no file, and logs nothing.
 //
 // DHF-REQ: keel/requirement-181 (keel/ac-781)
 func ValidateReplicateItem(repoRoot, worktreesDir string, item ReplicateItem) error {
