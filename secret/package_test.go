@@ -275,12 +275,12 @@ func f() any {
 	return local{}
 }
 `
-	cfset := token.NewFileSet()
-	cf, err := parser.ParseFile(cfset, "control.go", controlSrc, 0)
+	controlFileSet := token.NewFileSet()
+	cf, err := parser.ParseFile(controlFileSet, "control.go", controlSrc, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := tokenExchangerImplementers(t, imp, "example.com/control", cfset, []*ast.File{cf})
+	got := tokenExchangerImplementers(t, imp, "example.com/control", controlFileSet, []*ast.File{cf})
 	if want := []string{"example.com/control.hidden", "example.com/control.local"}; !slices.Equal(got, want) {
 		t.Fatalf("positive control: implementers = %v, want %v", got, want)
 	}
