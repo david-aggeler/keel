@@ -52,6 +52,16 @@ func maskedURLs(t *testing.T) (u, m, d secret.URL) {
 	return u, m, m.WithMaskedQuery()
 }
 
+// assertTagAndKeyPublic checks the last atom of keel/ac-1101 on one engine:
+// AddSecretURL registers neither the public tag nor the alias key.
+func assertTagAndKeyPublic(t *testing.T, name string, e *redact.Engine) {
+	t.Helper()
+	const line = "tag=8e28c201 key=k-test-0123456789"
+	if got := e.RedactString(line); got != line {
+		t.Errorf("%s: tag or key registered: %q", name, got)
+	}
+}
+
 // DHF-TEST: keel/requirement-209, keel/ac-1101
 func TestAddSecretURLMaskedAuthority(t *testing.T) {
 	_, m, d := maskedURLs(t)
@@ -70,11 +80,12 @@ func TestAddSecretURLMaskedAuthority(t *testing.T) {
 			t.Errorf("%q -> %q", line, got)
 		}
 	}
-	for _, line := range []string{"query=sslmode=disable", "path=/orders_9c1", "tag=8e28c201 key=k-test-0123456789"} {
+	for _, line := range []string{"query=sslmode=disable", "path=/orders_9c1"} {
 		if got := e.RedactString(line); got != line {
 			t.Errorf("masked authority: %q -> %q, want unchanged", line, got)
 		}
 	}
+	assertTagAndKeyPublic(t, "m", e)
 	short, err := secret.ParseURL("https://db/x")
 	if err != nil {
 		t.Fatal(err)
@@ -100,6 +111,7 @@ func TestAddSecretURLMaskedAuthority(t *testing.T) {
 	if got := q.RedactString("path=/orders_9c1"); got != "path=/orders_9c1" {
 		t.Errorf("path registered: %q", got)
 	}
+	assertTagAndKeyPublic(t, "d", q)
 }
 
 // DHF-TEST: keel/requirement-209, keel/ac-1101
@@ -115,6 +127,7 @@ func TestAddSecretURLDefaultAndDeclared(t *testing.T) {
 	if got := e.RedactString("password pw-7f3a9c"); got != "password [REDACTED:db]" {
 		t.Errorf("password: %q", got)
 	}
+	assertTagAndKeyPublic(t, "u", e)
 	s, err := secret.ParseURL("https://api.example.com/v1?page=2&key=k-live-abcdef0123456789&sig=s-zyxwvu98765")
 	if err != nil {
 		t.Fatal(err)
@@ -142,6 +155,7 @@ func TestAddSecretURLDefaultAndDeclared(t *testing.T) {
 		if got := e.RedactString("echo s-zyxwvu98765"); got != tc.sigLines {
 			t.Errorf("%s: sig line %q, want %q", tc.name, got, tc.sigLines)
 		}
+		assertTagAndKeyPublic(t, tc.name, e)
 	}
 }
 
@@ -150,24 +164,33 @@ func TestAddConfigRegistersUnionOfURLCopies(t *testing.T) {
 	u, m, d := maskedURLs(t)
 	type forward struct{ U, M, D secret.URL }
 	type backward struct{ D, M, U secret.URL }
-	for name, cfg := range map[string]any{"u,m,d": &forward{u, m, d}, "d,m,u": &backward{d, m, u}} {
-		e, err := redact.NewBuilder().AddConfig(cfg).Build()
+	// Every copy holds one raw URL, so the union registers under the label
+	// of the first field walked.
+	for _, tc := range []struct {
+		name, label string
+		cfg         any
+	}{
+		{"u,m,d", "U", &forward{u, m, d}},
+		{"d,m,u", "D", &backward{d, m, u}},
+	} {
+		e, err := redact.NewBuilder().AddConfig(tc.cfg).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, line := range []string{
-			"password pw-7f3a9c",
-			"dial postgres://app:" + "pw-7f3a9c@db.internal:5432/orders_9c1?sslmode=disable failed",
-			"query=sslmode=disable",
+		marker := "[REDACTED:" + tc.label + "]"
+		for _, row := range []struct{ line, want string }{
+			{"password pw-7f3a9c", "password " + marker},
+			// The whole raw URL of m is one span: the password and the raw
+			// query alone leave the host and the path in the output.
+			{"dial postgres://app:" + "pw-7f3a9c@db.internal:5432/orders_9c1?sslmode=disable failed", "dial " + marker + " failed"},
+			{"query=sslmode=disable", "query=" + marker},
+			{"path=/orders_9c1", "path=/orders_9c1"},
 		} {
-			got := e.RedactString(line)
-			if strings.Contains(got, "pw-7f3a9c") || strings.Contains(got, "sslmode=disable") {
-				t.Errorf("%s: %q -> %q", name, line, got)
+			if got := e.RedactString(row.line); got != row.want {
+				t.Errorf("%s: %q -> %q, want %q", tc.name, row.line, got, row.want)
 			}
 		}
-		if got := e.RedactString("path=/orders_9c1"); got != "path=/orders_9c1" {
-			t.Errorf("%s: path registered: %q", name, got)
-		}
+		assertTagAndKeyPublic(t, tc.name, e)
 	}
 	s, err := secret.ParseURL("https://api.example.com/v1?page=2&key=k-live-abcdef0123456789&sig=s-zyxwvu98765")
 	if err != nil {
@@ -188,7 +211,5 @@ func TestAddConfigRegistersUnionOfURLCopies(t *testing.T) {
 	if got := e.RedactString("echo s-zyxwvu98765"); got != "echo s-zyxwvu98765" {
 		t.Errorf("undeclared value registered: %q", got)
 	}
-	if got := e.RedactString("tag=8e28c201 key=k-test-0123456789"); got != "tag=8e28c201 key=k-test-0123456789" {
-		t.Errorf("tag or key registered: %q", got)
-	}
+	assertTagAndKeyPublic(t, "u,d,sd", e)
 }

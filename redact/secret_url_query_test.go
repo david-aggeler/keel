@@ -123,3 +123,39 @@ func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
 		t.Errorf("skipped: %v", e.Skipped())
 	}
 }
+
+// keel/secret and keel/redact read one query grammar: the fragment ends the
+// URL before the query search, so a '?' inside the fragment starts no query
+// (keel/ac-1067).
+//
+// DHF-TEST: keel/requirement-209, keel/ac-1067
+func TestAddSecretURLFragmentHoldsNoQuery(t *testing.T) {
+	frag, err := secret.ParseURL("https://h.example/p#frag?" + qToken + "=hunter2secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := secret.ParseURL("https://h.example/p?" + qToken + "=hunter2secret#frag?x=frag-value-0451")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		u    secret.URL
+		line string
+		want string
+	}{
+		{"fragment only", frag, "echo hunter2secret", "echo hunter2secret"},
+		{"fragment only, masked query", frag.WithMaskedQuery(), "echo " + qToken + "=hunter2secret", "echo " + qToken + "=hunter2secret"},
+		{"query then fragment", real, "echo hunter2secret", "echo [REDACTED:u]"},
+		{"query then fragment, masked query", real.WithMaskedQuery(), "echo x=frag-value-0451", "echo x=frag-value-0451"},
+		{"query then fragment, masked query value", real.WithMaskedQuery(), "echo " + qToken + "=hunter2secret", "echo [REDACTED:u]"},
+	} {
+		e, err := redact.NewBuilder().AddSecretURL("u", tc.u).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.RedactString(tc.line); got != tc.want {
+			t.Errorf("%s: %q -> %q, want %q", tc.name, tc.line, got, tc.want)
+		}
+	}
+}

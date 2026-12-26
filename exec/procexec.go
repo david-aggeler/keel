@@ -227,9 +227,14 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
 	var stdinSecret *secretStdin
+	// The run reads the SecretStdin value once, here. The run engine masks
+	// this copy, so a later write to the caller's value changes nothing.
+	var stdinValue *secret.Value
 	if req.SecretStdin != nil {
+		v := *req.SecretStdin
+		stdinValue = &v
 		var err error
-		if stdinSecret, err = newSecretStdin(*req.SecretStdin); err == nil && req.Stdin != nil {
+		if stdinSecret, err = newSecretStdin(v); err == nil && req.Stdin != nil {
 			err = errors.New("keel/exec: SecretStdin and Stdin are exclusive")
 		}
 		if err != nil {
@@ -274,8 +279,8 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
-	if req.Env != nil || req.SecretStdin != nil {
-		logger = environmentLogger(logger, req.Env, cmd.Env, req.SecretStdin)
+	if req.Env != nil || stdinValue != nil {
+		logger = environmentLogger(logger, req.Env, cmd.Env, stdinValue)
 	}
 	workingDir := req.Dir
 	if workingDir == "" {

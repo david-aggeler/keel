@@ -189,17 +189,18 @@ func parseURLCredentials(raw string, declared []string) (urlCredentials, error) 
 			}
 		}
 	}
-	// The query runs from the first '?' after the authority to '#'.
-	q := strings.IndexByte(raw[authorityEnd:], '?')
+	// The fragment is cut first, as keel/secret does: the query runs from
+	// the first '?' after the authority to the first '#', and a '?' inside
+	// the fragment starts no query.
+	qEnd := len(raw)
+	if i := strings.IndexByte(raw[authorityEnd:], '#'); i >= 0 {
+		qEnd = authorityEnd + i
+	}
+	q := strings.IndexByte(raw[authorityEnd:qEnd], '?')
 	if q < 0 {
 		return c, nil
 	}
-	qStart := authorityEnd + q + 1
-	qEnd := len(raw)
-	if i := strings.IndexByte(raw[qStart:], '#'); i >= 0 {
-		qEnd = qStart + i
-	}
-	c.rawQuery = raw[qStart:qEnd]
+	c.rawQuery = raw[authorityEnd+q+1 : qEnd]
 	for _, p := range redaction.QueryPairs(c.rawQuery) {
 		if !p.HasValue || p.RawValue == "" || p.KeyErr != nil {
 			continue

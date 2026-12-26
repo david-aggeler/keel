@@ -3,7 +3,9 @@ package exec_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -14,6 +16,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/log/logtest"
 	"github.com/david-aggeler/keel/secret"
 )
 
@@ -79,11 +82,24 @@ func TestSecretStdinLargePayload(t *testing.T) {
 	if strings.Contains(records, payload[:4096]) {
 		t.Fatal("records hold the payload")
 	}
-	if !strings.Contains(records, `"process secret not masked"`) || !strings.Contains(records, `"label":"stdin"`) || !strings.Contains(records, `"reason":"too_long"`) {
-		t.Fatalf("missing Warn record with label stdin and reason too_long:\n%.2000s", records)
+	var warns, echoes []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(records), "\n") {
+		var r map[string]any
+		if err := json.Unmarshal([]byte(line), &r); err != nil {
+			t.Fatalf("record is not JSON: %v\n%.200s", err, line)
+		}
+		switch {
+		case r["msg"] == "process secret not masked":
+			warns = append(warns, r)
+		case r["msg"] == "process output" && r["stream"] == "stdout":
+			echoes = append(echoes, r)
+		}
 	}
-	if !strings.Contains(records, "[REDACTED:overlong]") {
-		t.Fatalf("echo line record is not [REDACTED:overlong]:\n%.2000s", records)
+	if len(warns) != 1 || warns[0]["level"] != "WARN" || warns[0]["label"] != "stdin" || warns[0]["reason"] != "too_long" {
+		t.Fatalf("want exactly one Warn record with label stdin and reason too_long, got %v", warns)
+	}
+	if len(echoes) != 1 || echoes[0]["data"] != "[REDACTED:overlong]" {
+		t.Fatalf("want one echo line record with data [REDACTED:overlong], got %.2000v", echoes)
 	}
 }
 
@@ -156,5 +172,54 @@ func TestEnvUnsetCarriersWrapErrUnset(t *testing.T) {
 		if p != nil || err == nil || err.Error() != tc.want || !errors.Is(err, secret.ErrUnset) {
 			t.Errorf("Start = %v, %v; want nil and %q wrapping secret.ErrUnset", p, err, tc.want)
 		}
+	}
+}
+
+// The run masks the SecretStdin value that Start received. A caller that
+// reassigns the pointed-to value during the run, followed by an engine
+// rebuild (a late family registration), changes nothing (keel/ac-1102).
+//
+// DHF-TEST: keel/requirement-211, keel/ac-1102
+func TestSecretStdinCopiedAtStart(t *testing.T) {
+	const first, second = "first-canary-7f3a9c", "second-canary-4b2d"
+	capture := logtest.NewCapture()
+	l, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: io.Discard, ConsoleLevel: slog.LevelDebug, Handlers: []slog.Handler{capture}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	gate := filepath.Join(t.TempDir(), "go")
+	ready := make(chan struct{}, 1)
+	s := secret.New(first)
+	// The child reads the whole secret, signals ready, waits for the gate
+	// file, then echoes the secret it read.
+	script := `v=$(cat); printf 'ready\n'; while [ ! -e "$1" ]; do sleep 0.01; done; printf '%s\n' "$v"`
+	p, err := procexec.Start(ctx, procexec.Request{Logger: l, Program: "/bin/sh", Args: []string{"-c", script, "stub", gate}, SecretStdin: &s, Stdout: readyWriter{ready: ready}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal("child did not reach the barrier")
+	}
+	s = secret.New(second)
+	if err = l.RegisterSecret("late", secret.New("late-canary-91e0")); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(capture.Records())
+	if strings.Contains(string(data), first) {
+		t.Fatalf("records hold the SecretStdin value given to Start:\n%s", data)
+	}
+	if !strings.Contains(string(data), "[REDACTED:stdin]") {
+		t.Fatalf("echo line record does not show [REDACTED:stdin]:\n%s", data)
 	}
 }
