@@ -421,11 +421,11 @@ func TestGoEnvWarning(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	goroot, modcache := query("GOROOT"), query("GOMODCACHE")
+	goroot, moduleCache := query("GOROOT"), query("GOMODCACHE")
 	dir := writeModule(t, "warning.test/m", map[string]string{
 		"m.go": "package m\nimport \"github.com/david-aggeler/keel/secret\"\nfunc Read() secret.Cleartext { return secret.New(\"fixture\").Cleartext() }\n",
 	})
-	t.Setenv("GOMODCACHE", modcache)
+	t.Setenv("GOMODCACHE", moduleCache)
 	t.Setenv("GOPATH", goroot)
 	probe := exec.Command("go", "env", "GOMOD")
 	probe.Dir = dir
