@@ -183,3 +183,57 @@ func TestRedactGenerateURLShapes(t *testing.T) {
 		})
 	}
 }
+
+// DHF-TEST: keel/requirement-216 keel/ac-1107
+func TestRedactGenerateURLBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		depth       int
+		keys        string
+	}{
+		{"ipv6", `"https://[::1]"`, 0, ""},
+		{"path", `"https://h/a/)"`, 2, ""},
+		{"query", `"https://h/?token)"`, 0, "<key>"},
+		{"prose", `"connect (https://[::1])"`, 0, ""},
+		{"number", `{"url":"https://h/a","n":1e400}`, 1, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, ".logs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			input := `{"service":"keel-dev","msg":"ok","nested":` + tc.value + "}"
+			if err := os.WriteFile(filepath.Join(root, ".logs", "runs.jsonl"), []byte(input), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var log bytes.Buffer
+			ctx := withRunState(context.Background(), slog.New(slog.NewTextHandler(&log, nil)), nil, root)
+			if err := dispatchKeelDev(ctx, commandTree(), []string{"testdata", "redact-generate"}); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join(root, "internal", "redactdata", "testdata", "templates.txt"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				URLs []struct {
+					Scheme, Userinfo string
+					Port             bool
+					Depth            int
+					Keys             []string
+					Fragment         bool
+				} `json:"url_shapes"`
+			}
+			if err := json.Unmarshal(bytes.SplitN(data, []byte{'\n'}, 4)[3], &report); err != nil {
+				t.Fatal(err)
+			}
+			if len(report.URLs) != 1 {
+				t.Fatalf("want one URL shape: %s", data)
+			}
+			u := report.URLs[0]
+			if u.Scheme != "https" || u.Userinfo != "none" || u.Port || u.Depth != tc.depth || strings.Join(u.Keys, ",") != tc.keys || u.Fragment {
+				t.Fatalf("incorrect shape: %+v", u)
+			}
+		})
+	}
+}

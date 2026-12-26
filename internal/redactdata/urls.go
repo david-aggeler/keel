@@ -33,8 +33,17 @@ func shapesIn(value any, words map[string]bool) []URLShape {
 			shapes = append(shapes, shapesIn(child, words)...)
 		}
 	case string:
-		for _, candidate := range urlCandidate.FindAllString(v, -1) {
-			u, err := url.Parse(strings.TrimRight(candidate, "),]}"))
+		for _, span := range urlCandidate.FindAllStringIndex(v, -1) {
+			candidate := v[span[0]:span[1]]
+			// Only a matching prose wrapper supplies a delimiter. A URL-valued
+			// string retains all suffix bytes, including IPv6 brackets.
+			if span[0] > 0 {
+				pairs := map[byte]byte{'(': ')', '[': ']', '{': '}'}
+				if close, ok := pairs[v[span[0]-1]]; ok && strings.HasSuffix(candidate, string(close)) {
+					candidate = strings.TrimSuffix(candidate, string(close))
+				}
+			}
+			u, err := url.Parse(candidate)
 			if err != nil || u.Opaque != "" {
 				continue
 			}

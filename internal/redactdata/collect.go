@@ -160,7 +160,9 @@ func collectRecord(raw []byte, record map[string]json.RawMessage, path string, l
 		*lengths = append(*lengths, len(bytes.TrimSuffix(bytes.TrimSuffix(raw, []byte{'\n'}), []byte{'\r'})))
 		for _, raw := range record {
 			var value any
-			if json.Unmarshal(raw, &value) == nil {
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			if decoder.Decode(&value) == nil {
 				report.URLs = append(report.URLs, shapesIn(value, words)...)
 			}
 		}
