@@ -39,11 +39,16 @@ func findings(out string) []string {
 	return got
 }
 
+// assertFindings requires exactly the use findings want and no other checker
+// line: a "cannot check" or "unused allowed place" line also fails it.
 func assertFindings(t *testing.T, out string, err error, want []string) {
 	t.Helper()
 	slices.Sort(want)
 	if got := findings(out); !slices.Equal(got, want) {
 		t.Fatalf("findings:\n got  %q\n want %q\nerr=%v output:\n%s", got, want, err, out)
+	}
+	if strings.Contains(out, "keel/secret/secretcheck:") || strings.Contains(out, "unused allowed place") {
+		t.Fatalf("output has a checker line other than the use findings: %s", out)
 	}
 	if len(want) > 0 && err == nil {
 		t.Fatalf("the fixture test must fail with %d findings, it passed: %s", len(want), out)
@@ -265,6 +270,7 @@ func TestPackageSubset(t *testing.T) {
 // DHF-TEST: keel/ac-1023
 // DHF-TEST: keel/ac-1104
 func TestDependencies(t *testing.T) {
+	t.Setenv("GOWORK", "off")
 	out, err := exec.Command("go", "list", "-deps", "-f", "{{.ImportPath}}", "github.com/david-aggeler/keel/secret/secretcheck").CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v: %s", err, out)
@@ -334,16 +340,119 @@ func TestCheck(t *testing.T) { secretcheck.NoCleartextAccess(t) }
 	}
 }
 
+// TestRaceBuild proves the check reads the file set of a -race test binary:
+// a use in a //go:build race file is reported under go test -race. The run
+// without -race is the positive control that the file is race-only.
+//
+// DHF-TEST: keel/requirement-219
+func TestRaceBuild(t *testing.T) {
+	offline(t)
+	requireGoProgram(t, "race detector", "package main\nfunc main() {}\n", "-race")
+	t.Chdir(writeModule(t, "race.test/m", map[string]string{
+		"m.go": "package m\n",
+		"race.go": `//go:build race
+
+package m
+
+import "github.com/david-aggeler/keel/secret"
+
+func none([]byte) error { return nil }
+
+func RaceOnly() { _ = secret.New("fixture").Use(none) }
+`,
+		"check_test.go": "package m\nimport (\"testing\"; \"github.com/david-aggeler/keel/secret/secretcheck\")\nfunc TestCheck(t *testing.T) { secretcheck.NoCleartextAccess(t) }\n",
+	}))
+	if out, err := goTest(t); err != nil {
+		t.Fatalf("positive control: without -race the race file is not compiled: %v: %s", err, out)
+	}
+	out, err := goTest(t, "-race")
+	assertFindings(t, out, err, []string{"race.go:9:23: race.test/m.RaceOnly references Value.Use outside the allowed places"})
+}
+
+// TestMultiNameInitializer proves a multi-value package-level initializer
+// belongs to every name it initializes: an allowed entry for either name
+// permits the use, and the entry is not reported as unused.
+//
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1021
+func TestMultiNameInitializer(t *testing.T) {
+	offline(t)
+	t.Chdir(writeModule(t, "multi.test/m", map[string]string{
+		"m.go": `package m
+
+import "github.com/david-aggeler/keel/secret"
+
+func none([]byte) error { return nil }
+
+var first, second = func() (error, error) { return nil, secret.New("fixture").Use(none) }()
+`,
+		"check_test.go": "package m\nimport (\"os\"; \"strings\"; \"testing\"; \"github.com/david-aggeler/keel/secret/secretcheck\")\nfunc TestCheck(t *testing.T) { secretcheck.NoCleartextAccess(t, strings.Split(os.Getenv(\"ALLOWED\"), \",\")...) }\n",
+	}))
+	for _, allowed := range []string{"multi.test/m.first", "multi.test/m.second", "multi.test/m.first,multi.test/m.second"} {
+		t.Setenv("ALLOWED", allowed)
+		if out, err := goTest(t); err != nil {
+			t.Errorf("allowed %s must permit the initializer: %v: %s", allowed, err, out)
+		}
+	}
+	t.Setenv("ALLOWED", "")
+	out, err := goTest(t)
+	if err == nil || strings.Count(out, "outside the allowed places") != 1 || !strings.Contains(out, "multi.test/m.first references Value.Use") {
+		t.Fatalf("without an entry the initializer must give one finding: %v: %s", err, out)
+	}
+}
+
+// TestGoEnvWarning proves a warning that go env writes on stderr does not
+// become part of the module root. With GOPATH equal to GOROOT, go env GOMOD
+// exits 0, prints the go.mod path on stdout and a warning on stderr.
+//
+// DHF-TEST: keel/requirement-219
+// DHF-TEST: keel/ac-1022
+func TestGoEnvWarning(t *testing.T) {
+	if os.Getenv("SECRETCHECK_WARNING_HELPER") == "1" {
+		secretcheck.NoCleartextAccessIn(t, []string{"./..."})
+		return
+	}
+	offline(t)
+	query := func(name string) string {
+		t.Helper()
+		out, err := exec.Command("go", "env", name).Output()
+		if err != nil {
+			t.Fatalf("go env %s: %v", name, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	goroot, modcache := query("GOROOT"), query("GOMODCACHE")
+	dir := writeModule(t, "warning.test/m", map[string]string{
+		"m.go": "package m\nimport \"github.com/david-aggeler/keel/secret\"\nfunc Read() secret.Cleartext { return secret.New(\"fixture\").Cleartext() }\n",
+	})
+	t.Setenv("GOMODCACHE", modcache)
+	t.Setenv("GOPATH", goroot)
+	probe := exec.Command("go", "env", "GOMOD")
+	probe.Dir = dir
+	var stderr strings.Builder
+	probe.Stderr = &stderr
+	if _, err := probe.Output(); err != nil || !strings.Contains(stderr.String(), "warning:") {
+		t.Fatalf("positive control: go env GOMOD must exit 0 with a warning on stderr: %v: %q", err, stderr.String())
+	}
+	t.Setenv("SECRETCHECK_WARNING_HELPER", "1")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestGoEnvWarning$")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err == nil || strings.Contains(string(out), "cannot check") || strings.Count(string(out), "warning.test/m.Read references Value.Cleartext outside the allowed places") != 1 {
+		t.Fatalf("want exactly the use finding and no cannot check: %v: %s", err, out)
+	}
+}
+
 // requireGoProgram checks optional host prerequisites independently of the
 // fixture, so a checker failure cannot be mistaken for an unavailable
-// prerequisite.
-func requireGoProgram(t *testing.T, prerequisite, source string) {
+// prerequisite. flags go to go run before the source file.
+func requireGoProgram(t *testing.T, prerequisite, source string, flags ...string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "main.go")
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("go", "run", path).CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", append(append([]string{"run"}, flags...), path)...).CombinedOutput(); err != nil {
 		t.Skipf("%s unavailable: %v: %s", prerequisite, err, out)
 	}
 }

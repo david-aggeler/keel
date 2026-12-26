@@ -11,7 +11,9 @@ import (
 // keelCleartextAccessAllowed is the written list of keel functions that may
 // reference Use, Cleartext, ApplyBearer or ApplyBasic of a keel/secret carrier
 // (keel/ac-1023). It holds no package entry. A new use outside it, or an entry
-// that no longer has a use, fails TestKeelCleartextAccessOnTrackedPackages.
+// whose function is still declared but no longer has a use, fails
+// TestKeelCleartextAccessOnTrackedPackages. An entry for a renamed or removed
+// function names no declared place and is not reported; remove it by hand.
 var keelCleartextAccessAllowed = []string{
 	// The builder reads each item's cleartext to assemble a composite value.
 	"github.com/david-aggeler/keel/secret.checkBuildItems",

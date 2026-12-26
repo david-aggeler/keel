@@ -1,4 +1,5 @@
-// Package secretcheck checks typed raw-secret access in a consumer module.
+// Package secretcheck checks typed cleartext access to keel/secret carriers
+// in a consumer module.
 package secretcheck
 
 import (
@@ -60,8 +61,10 @@ func cleanPattern(pattern string) string {
 
 // NoCleartextAccess checks the non-test files in the module containing the working
 // directory. Allowed entries name a package, function, method, or variable.
-// Declared entries with no raw use are errors; excluded declarations are ignored.
-// Interface and reflection reads are outside the check's scope.
+// Declared entries with no cleartext access are errors; excluded declarations are ignored.
+// Interface and reflection reads are outside the check's scope. A package-level
+// initializer belongs to the variables it initializes; every blank variable
+// "_" of a package shares the one place <package>._.
 //
 // DHF-REQ: keel/requirement-219
 func NoCleartextAccess(t testing.TB, allowed ...string) {
@@ -72,7 +75,7 @@ func NoCleartextAccess(t testing.TB, allowed ...string) {
 // NoCleartextAccessIn runs the NoCleartextAccess check over exactly the given package patterns
 // of the module containing the working directory. Patterns are resolved from
 // the module root, as go list takes them (for example "./cmd/tool" or
-// "./..."). A raw use or a package error in an unlisted package is not
+// "./..."). A cleartext access or a package error in an unlisted package is not
 // reported. An empty package list fails the test, and so does each pattern
 // that matches no package, also next to a pattern that matches one. Allowed
 // entries are checked for staleness only in the listed packages; an entry for
@@ -86,10 +89,14 @@ func NoCleartextAccessIn(t testing.TB, patterns []string, allowed ...string) {
 		t.Errorf("keel/secret/secretcheck: cannot check: the package list is empty")
 		return
 	}
+	// Only stdout holds the go.mod path: go env may exit 0 with a warning on
+	// stderr, which is kept for the error message.
 	cmd := exec.Command("go", "env", "GOMOD")
-	mod, err := cmd.CombinedOutput()
+	var envStderr bytes.Buffer
+	cmd.Stderr = &envStderr
+	mod, err := cmd.Output()
 	if err != nil {
-		t.Errorf("keel/secret/secretcheck: cannot check module: %s: %v", mod, err)
+		t.Errorf("keel/secret/secretcheck: cannot check module: %s: %v", envStderr.String(), err)
 		return
 	}
 	root := filepath.Dir(string(bytes.TrimSpace(mod)))
@@ -98,10 +105,18 @@ func NoCleartextAccessIn(t testing.TB, patterns []string, allowed ...string) {
 		return
 	}
 	args := []string{"list", "-e", "-deps", "-export", "-compiled", "-json"}
+	// The build settings that select files or build tags are forwarded, so
+	// go list sees the file set of the test binary: -tags, and -race, -msan
+	// and -asan, which set the race, msan and asan build tags.
 	if build, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range build.Settings {
-			if setting.Key == "-tags" {
+			switch setting.Key {
+			case "-tags":
 				args = append(args, "-tags="+setting.Value)
+			case "-race", "-msan", "-asan":
+				if setting.Value == "true" {
+					args = append(args, setting.Key)
+				}
 			}
 		}
 	}
@@ -212,7 +227,7 @@ func NoCleartextAccessIn(t testing.TB, patterns []string, allowed ...string) {
 					}
 					declared[place] = true
 					if d.Body != nil {
-						inspect(t, fset, d.Body, info, place, p.ImportPath, allow, used)
+						inspect(t, fset, d.Body, info, []string{place}, p.ImportPath, allow, used)
 					}
 				case *ast.GenDecl:
 					for _, spec := range d.Specs {
@@ -220,15 +235,19 @@ func NoCleartextAccessIn(t testing.TB, patterns []string, allowed ...string) {
 						if !ok {
 							continue
 						}
+						var names []string
 						for _, name := range v.Names {
+							names = append(names, p.ImportPath+"."+name.Name)
 							declared[p.ImportPath+"."+name.Name] = true
 						}
 						for i, value := range v.Values {
-							name := v.Names[0].Name
+							// One value per name belongs to that name; a
+							// multi-value initializer belongs to every name.
+							places := names
 							if len(v.Values) == len(v.Names) {
-								name = v.Names[i].Name
+								places = names[i : i+1]
 							}
-							inspect(t, fset, value, info, p.ImportPath+"."+name, p.ImportPath, allow, used)
+							inspect(t, fset, value, info, places, p.ImportPath, allow, used)
 						}
 					}
 				}
@@ -257,7 +276,10 @@ func receiverName(typ types.Type) string {
 	return ""
 }
 
-func inspect(t testing.TB, fset *token.FileSet, node ast.Node, info *types.Info, place, pkg string, allow, used map[string]bool) {
+// inspect reports the cleartext accesses in node. places are the declarations
+// node belongs to: an access counts as a use of every place, and an allowed
+// entry for any of them, or for pkg, permits it. A finding names places[0].
+func inspect(t testing.TB, fset *token.FileSet, node ast.Node, info *types.Info, places []string, pkg string, allow, used map[string]bool) {
 	if node == nil {
 		return
 	}
@@ -320,9 +342,14 @@ func inspect(t testing.TB, fset *token.FileSet, node ast.Node, info *types.Info,
 		if (fn.Name() == "ApplyBearer" || fn.Name() == "ApplyBasic") && trusted[sel] {
 			return true
 		}
-		used[place], used[pkg] = true, true
-		if !allow[place] && !allow[pkg] {
-			t.Errorf("%s: %s references %s.%s outside the allowed places", fset.Position(sel.Pos()), place, receiver, fn.Name())
+		used[pkg] = true
+		permitted := allow[pkg]
+		for _, place := range places {
+			used[place] = true
+			permitted = permitted || allow[place]
+		}
+		if !permitted {
+			t.Errorf("%s: %s references %s.%s outside the allowed places", fset.Position(sel.Pos()), places[0], receiver, fn.Name())
 		}
 		return true
 	})
