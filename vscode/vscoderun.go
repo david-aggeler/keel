@@ -165,7 +165,7 @@ type DiscoveryDocument struct {
 type DiscoveryCapabilities struct {
 	// ClearResults advertises that the producer wants prior results cleared
 	// globally on refresh. Advisory: the Keel Test Bridge VSIX does not read
-	// it; targeted clearing goes through ClearResultsTestIDs.
+	// it; a clear of all results is triggered through ClearResultsTestIDs.
 	ClearResults bool `json:"clear_results"`
 	// RefreshInvalidatesResults advertises that a discovery refresh
 	// invalidates cached test results. Advisory: the Keel Test Bridge VSIX

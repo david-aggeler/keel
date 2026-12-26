@@ -8,8 +8,9 @@
 // forms plus split, ANSI-colored and long-line forms of each value, as hostile
 // input for a writer under test. Sweep searches files for every variant of
 // every value and returns one Hit per match that does not overlap an earlier
-// match of the same value; matches of two different values may overlap and
-// each yields a Hit. A path ending in ".gz" is searched in its decompressed
+// Hit for the same value; "earlier" is search order (variant, then offset),
+// and the rule applies per index of values, so matches of two different
+// values may overlap and each yields a Hit. A path ending in ".gz" is searched in its decompressed
 // content. CleanLines returns lines that look like secrets but must not be
 // redacted, for precision checks.
 //
