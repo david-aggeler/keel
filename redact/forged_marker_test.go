@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-209, keel/ac-1073
 func TestForgedMarkerDoesNotHideARegisteredValue(t *testing.T) {
 	const v = "Qx7pLm2Vn9Rt"
-	e, err := redact.NewBuilder().AddSecret("push", redact.NewSecret(v)).Build()
+	e, err := redact.NewBuilder().AddSecret("push", secret.New(v)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,11 +52,11 @@ func TestForgedMarkerDoesNotHideARegisteredValue(t *testing.T) {
 // DHF-TEST: keel/requirement-209, keel/ac-1073
 func TestForeignMarkerInAChainStaysUnchanged(t *testing.T) {
 	const a = "chain-value-5d1e8f"
-	engineA, err := redact.NewBuilder().AddSecret("A_ONLY_LABEL", redact.NewSecret(a)).Build()
+	engineA, err := redact.NewBuilder().AddSecret("A_ONLY_LABEL", secret.New(a)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	engineB, err := redact.NewBuilder().AddSecret("b", redact.NewSecret("other-value-9c0b")).Build()
+	engineB, err := redact.NewBuilder().AddSecret("b", secret.New("other-value-9c0b")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +84,11 @@ func TestForeignMarkerInAChainStaysUnchanged(t *testing.T) {
 // DHF-TEST: keel/requirement-215, keel/ac-1074
 func TestBuildRefusesALabelThatHoldsARegisteredValue(t *testing.T) {
 	const v = "Label9Value7x"
-	held, err := redact.NewBuilder().AddSecret("held", redact.NewSecret(v)).Build()
+	held, err := redact.NewBuilder().AddSecret("held", secret.New(v)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	prefixed, err := redact.NewBuilder().AddSecret("pre"+v, redact.NewSecret("third-value-3")).Build()
+	prefixed, err := redact.NewBuilder().AddSecret("pre"+v, secret.New("third-value-3")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,11 +97,11 @@ func TestBuildRefusesALabelThatHoldsARegisteredValue(t *testing.T) {
 		b    *redact.Builder
 		want string
 	}{
-		{"label equals value", redact.NewBuilder().AddSecret("x", redact.NewSecret("first-value-1")).AddSecret(v, redact.NewSecret(v)), "keel/redact: label of registration 2 contains a registered value"},
-		{"label contains value", redact.NewBuilder().AddSecret("pre"+v+"post", redact.NewSecret(v)), "keel/redact: label of registration 1 contains a registered value"},
-		{"rule id contains value", redact.NewBuilder().AddSecret("ok", redact.NewSecret(v)).AddRule(redact.Rule{ID: "r_" + v, Pattern: "zzz[0-9]+", Trigger: "zzz"}), "keel/redact: id of rule 1 contains a registered value"},
-		{"extended engine", held.Extend().AddSecret(v, redact.NewSecret("second-value-2")), "keel/redact: label of registration 1 contains a registered value"},
-		{"inherited label", prefixed.Extend().AddSecret("y", redact.NewSecret(v)), "keel/redact: label of an inherited registration contains a registered value"},
+		{"label equals value", redact.NewBuilder().AddSecret("x", secret.New("first-value-1")).AddSecret(v, secret.New(v)), "keel/redact: label of registration 2 contains a registered value"},
+		{"label contains value", redact.NewBuilder().AddSecret("pre"+v+"post", secret.New(v)), "keel/redact: label of registration 1 contains a registered value"},
+		{"rule id contains value", redact.NewBuilder().AddSecret("ok", secret.New(v)).AddRule(redact.Rule{ID: "r_" + v, Pattern: "zzz[0-9]+", Trigger: "zzz"}), "keel/redact: id of rule 1 contains a registered value"},
+		{"extended engine", held.Extend().AddSecret(v, secret.New("second-value-2")), "keel/redact: label of registration 1 contains a registered value"},
+		{"inherited label", prefixed.Extend().AddSecret("y", secret.New(v)), "keel/redact: label of an inherited registration contains a registered value"},
 	} {
 		e, err := tc.b.Build()
 		if e != nil || err == nil || err.Error() != tc.want {
@@ -112,7 +113,7 @@ func TestBuildRefusesALabelThatHoldsARegisteredValue(t *testing.T) {
 		}
 	}
 	// A skipped value does not count.
-	if _, err := redact.NewBuilder().AddSecret("abc", redact.NewSecret("ab")).Build(); err != nil {
+	if _, err := redact.NewBuilder().AddSecret("abc", secret.New("ab")).Build(); err != nil {
 		t.Errorf("skipped value: %v", err)
 	}
 }

@@ -5,8 +5,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/david-aggeler/keel/redact"
-	"github.com/david-aggeler/keel/redact/redacttest"
 	"io"
 	"math/rand"
 	"os"
@@ -14,6 +12,10 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/redact/redacttest"
+	"github.com/david-aggeler/keel/secret"
 )
 
 type recorder struct{ writes [][]byte }
@@ -97,7 +99,7 @@ func TestGeneratedVariantsMasked(t *testing.T) {
 			}
 		}
 		values = append(values, value.String())
-		builder.AddSecret("test", redact.NewSecret(value.String()))
+		builder.AddSecret("test", secret.New(value.String()))
 	}
 	engine, err := builder.Build()
 	if err != nil {

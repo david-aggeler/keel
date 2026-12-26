@@ -14,7 +14,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/claude"
 	"github.com/david-aggeler/keel/exec/codex"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-995
@@ -47,7 +47,7 @@ func TestAdapterRuntimeErrorsMaskRunSecrets(t *testing.T) {
 				}
 				var records strings.Builder
 				logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
-				env := procexec.NewEnv().SetSecret("TOKEN", redact.NewSecret(raw))
+				env := procexec.NewEnv().SetSecret("TOKEN", secret.New(raw))
 				timeout := 5 * time.Second
 				var ceiling int
 				if mode == "ceiling" {

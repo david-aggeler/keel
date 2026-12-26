@@ -3,6 +3,8 @@ package redact
 import (
 	"strings"
 	"testing"
+
+	"github.com/david-aggeler/keel/secret"
 )
 
 // The credential keys are assembled at run time, so this source file itself
@@ -46,7 +48,7 @@ func maskedFormKeepRows() []string {
 
 // DHF-TEST: keel/requirement-213, keel/ac-1092
 func TestMaskedFormPassesByteIdentical(t *testing.T) {
-	configured, err := NewBuilder().AddSecret("c4c7e221", NewSecret("registered-value-01")).Build()
+	configured, err := NewBuilder().AddSecret("c4c7e221", secret.New("registered-value-01")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,7 @@ func TestJSONMemberRawSpaceAndEncodedSpace(t *testing.T) {
 
 // DHF-TEST: keel/requirement-213, keel/ac-1092
 func TestMarkerIndexClassifiesTheMaskedTag(t *testing.T) {
-	configured, err := NewBuilder().AddSecret("c4c7e221", NewSecret("registered-value-01")).Build()
+	configured, err := NewBuilder().AddSecret("c4c7e221", secret.New("registered-value-01")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

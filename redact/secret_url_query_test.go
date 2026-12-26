@@ -1,10 +1,10 @@
 package redact_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // Credential keys and the token value are joined at run time so the
@@ -22,82 +22,61 @@ const (
 	hexToken = "0123456789abcdef" + "0123456789abcdef" + "01234567"
 )
 
-// DHF-TEST: keel/requirement-207, keel/ac-957
-func TestSecretURLMasksCredentialQueryValuesAndOAuthUsers(t *testing.T) {
-	for _, tc := range []struct{ raw, want string }{
-		{"https://" + hexToken + ":" + oauth + "@git.example/r.git", "https://***:***@git.example/r.git"},
-		{"https://tok:X-OAuth" + "-Basic@git.example/r", "https://***:***@git.example/r"},
-		{"https://h.example/p?" + qToken + "=hunter2secret", "https://h.example/p?" + qToken + "=***"},
-		{"https://h.example/p?a=1&" + kUp + "=k1&" + kNo + "=k2&" + kDash + "=k3#f", "https://h.example/p?a=1&" + kUp + "=***&" + kNo + "=***&" + kDash + "=***#f"},
-		{"postgres://db/x?sslmode=disable&" + qPw + "=pw&ssl" + qPw + "=sp&access_" + qToken + "=at", "postgres://db/x?sslmode=disable&" + qPw + "=***&ssl" + qPw + "=***&access_" + qToken + "=***"},
-		{"https://h.example/p?%74oken=t1&" + qToken + "=&" + qToken + "s=3", "https://h.example/p?%74oken=***&" + qToken + "=&" + qToken + "s=3"},
-		{"https://app:" + "@db/x", "https://***:" + "@db/x"},
-		{"https://" + hexToken + ":" + "@git.example/r.git", "https://***:" + "@git.example/r.git"},
-		{"https://:" + "@db/x", "https://:" + "@db/x"},
+// DHF-TEST: keel/requirement-209, keel/ac-1067
+func TestAddSecretURLRegistersQueryValuesAndOAuthUser(t *testing.T) {
+	for _, tc := range []struct {
+		raw      string
+		declared []string
+		value    string
+	}{
+		{"https://h.example/p?" + qToken + "=hunter2secret", nil, "hunter2secret"},
+		{"https://h.example/p?a=1&" + qAPIKey + "=k3y%2Bv4lue", nil, "k3y+v4lue"},
+		{"https://h.example/p?a=1&" + qAPIKey + "=k3y%2bv4lue", nil, "k3y+v4lue"},
+		// The spelling the URL uses, not the QueryEscape form k3y%2Bv4lue.
+		{"https://h.example/p?a=1&" + qAPIKey + "=k3y%2bv4lue", nil, "k3y%2bv4lue"},
+		{"https://h.example/p?%74oken=hunter2secret&a+b=sp4ce-value01", []string{"a b"}, "hunter2secret"},
+		{"https://h.example/p?%74oken=hunter2secret&a+b=sp4ce-value01", []string{"a b"}, "sp4ce-value01"},
+		{"https://" + hexToken + ":" + oauth + "@git.example/r.git", nil, hexToken},
 	} {
-		u, err := redact.ParseSecretURL(tc.raw)
-		if err != nil {
-			t.Fatalf("%q: %v", tc.raw, err)
-		}
-		if got := u.String(); got != tc.want {
-			t.Errorf("%q: got %q, want %q", tc.raw, got, tc.want)
-		}
-		if u.Expose() != tc.raw {
-			t.Errorf("%q: Expose changed the URL", tc.raw)
-		}
-	}
-}
-
-// DHF-TEST: keel/requirement-207, keel/ac-1066
-func TestParseSecretURLRefusesNonHierarchicalInput(t *testing.T) {
-	for _, raw := range []string{
-		"user=app " + qPw + "=hunter2secret host=db",
-		"host=db " + qPw + "='a b'",
-		"db/x?" + qPw + "=hunter2secret",
-		"db:5432",
-		"mailto:app@example.com",
-		"//db/x",
-	} {
-		u, err := redact.ParseSecretURL(raw)
-		if err == nil || err.Error() != "keel/redact: invalid secret URL" || u.IsSet() {
-			t.Errorf("%q: err=%v set=%v, want keel/redact: invalid secret URL", raw, err, u.IsSet())
-		}
-		set, _ := redact.ParseSecretURL("https://h.example/x")
-		before := set.Expose()
-		if err := set.UnmarshalText([]byte(raw)); err == nil || set.Expose() != before {
-			t.Errorf("%q: UnmarshalText changed the receiver or accepted the input", raw)
-		}
-	}
-	if _, err := redact.ParseSecretURL("postgres:///x?host=/run/pg"); err != nil {
-		t.Errorf("empty authority refused: %v", err)
-	}
-}
-
-// DHF-TEST: keel/requirement-207, keel/requirement-209, keel/ac-1067
-func TestAddURLRegistersQueryValuesAndOAuthUser(t *testing.T) {
-	for _, tc := range []struct{ raw, value string }{
-		{"https://h.example/p?" + qToken + "=hunter2secret", "hunter2secret"},
-		{"https://h.example/p?a=1&" + qAPIKey + "=k3y%2Bv4lue", "k3y+v4lue"},
-		{"https://" + hexToken + ":" + oauth + "@git.example/r.git", hexToken},
-	} {
-		u, err := redact.ParseSecretURL(tc.raw)
+		u, err := secret.ParseURL(tc.raw)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if tc.declared != nil {
+			if u, err = u.WithSecretQueryKeys(tc.declared...); err != nil {
+				t.Fatal(err)
+			}
 		}
 		e, err := redact.NewBuilder().AddSecretURL("u", u).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if got := e.RedactString("echo " + tc.value); got != "echo [REDACTED:u]" {
-			t.Errorf("%q: got %q", tc.raw, got)
+			t.Errorf("%q %v: got %q", tc.raw, tc.declared, got)
 		}
 		if len(e.Skipped()) != 0 {
 			t.Errorf("%q: skipped %v", tc.raw, e.Skipped())
 		}
 	}
+	// Token matches the built-in key token without regard to case; sig is
+	// neither declared nor built in.
+	u, err := secret.ParseURL("https://h.example/p?To" + "ken=hunter2secret&sig=s-zyxwvu98765")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := redact.NewBuilder().AddSecretURL("u", u).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.RedactString("echo hunter2secret"); got != "echo [REDACTED:u]" {
+		t.Errorf("built-in key in other case: %q", got)
+	}
+	if got := e.RedactString("echo s-zyxwvu98765"); got != "echo s-zyxwvu98765" {
+		t.Errorf("undeclared key registered: %q", got)
+	}
 	// The constant password of the token form is public and stays readable.
-	u, _ := redact.ParseSecretURL("https://" + hexToken + ":" + oauth + "@git.example/r.git")
-	e, _ := redact.NewBuilder().AddSecretURL("u", u).Build()
+	o, _ := secret.ParseURL("https://" + hexToken + ":" + oauth + "@git.example/r.git")
+	e, _ = redact.NewBuilder().AddSecretURL("u", o).Build()
 	if got := e.RedactString("use " + oauth); got != "use "+oauth {
 		t.Errorf("constant registered: %q", got)
 	}
@@ -118,38 +97,7 @@ func TestDefaultMasksAPIKeyParamsAndOAuthUser(t *testing.T) {
 	}
 }
 
-// The class check of keel/issue-312: a SecretURL renders no byte span that the
-// default engine masks in the same URL.
-//
-// DHF-TEST: keel/requirement-207, keel/ac-957
-func TestSecretURLMasksAtLeastWhatDefaultMasks(t *testing.T) {
-	for _, raw := range []string{
-		"https://u:pw123456" + at + "h.example/x",
-		"https://ghp_" + strings.Repeat("a", 36) + ":x@github.com/r",
-		"https://sometoken" + at + "git.example/r",
-		"https://" + hexToken + ":" + oauth + "@git.example/r.git",
-		"https://h.example/p?" + qToken + "=t0ken-value&x=1",
-		"https://h.example/p?access_" + qToken + "=t0ken-value",
-		"https://h.example/p?" + qPw + "=pw-value&ssl" + qPw + "=pw2-value",
-		"https://h.example/p?" + qAPIKey + "=key-value&" + kDash + "=key2-value&" + kNo + "=key3-value",
-		"postgres://app:pw123456" + at + "db:5432/x?sslmode=disable&" + qPw + "=other-value",
-		"https://emptytoken:" + at + "git.example/r",
-	} {
-		u, err := redact.ParseSecretURL(raw)
-		if err != nil {
-			t.Fatalf("%q: %v", raw, err)
-		}
-		rendered := u.String()
-		for _, f := range redact.Default().Find([]byte(raw)) {
-			masked := raw[f.Offset : f.Offset+f.Length]
-			if strings.Contains(rendered, masked) {
-				t.Errorf("%q: SecretURL renders %q, which the default engine masks (%s)", raw, masked, f.Rule)
-			}
-		}
-	}
-}
-
-// DHF-TEST: keel/requirement-207, keel/requirement-209, keel/requirement-213, keel/ac-957
+// DHF-TEST: keel/requirement-209, keel/requirement-213
 func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
 	user := "empty" + "token42"
 	raw := "https://" + user + ":" + at + "git.example/r"
@@ -160,7 +108,7 @@ func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
 	if got := redact.Default().RedactString("https://:" + at + "db/x"); got != "https://:"+at+"db/x" {
 		t.Errorf("empty user changed: %q", got)
 	}
-	u, err := redact.ParseSecretURL(raw)
+	u, err := secret.ParseURL(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,5 +121,41 @@ func TestEmptyPasswordUserIsMaskedAndRegistered(t *testing.T) {
 	}
 	if len(e.Skipped()) != 0 {
 		t.Errorf("skipped: %v", e.Skipped())
+	}
+}
+
+// keel/secret and keel/redact read one query grammar: the fragment ends the
+// URL before the query search, so a '?' inside the fragment starts no query
+// (keel/ac-1067).
+//
+// DHF-TEST: keel/requirement-209, keel/ac-1067
+func TestAddSecretURLFragmentHoldsNoQuery(t *testing.T) {
+	frag, err := secret.ParseURL("https://h.example/p#frag?" + qToken + "=hunter2secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := secret.ParseURL("https://h.example/p?" + qToken + "=hunter2secret#frag?x=frag-value-0451")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		u    secret.URL
+		line string
+		want string
+	}{
+		{"fragment only", frag, "echo hunter2secret", "echo hunter2secret"},
+		{"fragment only, masked query", frag.WithMaskedQuery(), "echo " + qToken + "=hunter2secret", "echo " + qToken + "=hunter2secret"},
+		{"query then fragment", real, "echo hunter2secret", "echo [REDACTED:u]"},
+		{"query then fragment, masked query", real.WithMaskedQuery(), "echo x=frag-value-0451", "echo x=frag-value-0451"},
+		{"query then fragment, masked query value", real.WithMaskedQuery(), "echo " + qToken + "=hunter2secret", "echo [REDACTED:u]"},
+	} {
+		e, err := redact.NewBuilder().AddSecretURL("u", tc.u).Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := e.RedactString(tc.line); got != tc.want {
+			t.Errorf("%s: %q -> %q, want %q", tc.name, tc.line, got, tc.want)
+		}
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-967, keel/ac-968
@@ -26,7 +26,7 @@ func TestEnvExplicitChild(t *testing.T) {
 		{NewEnv(), []string{}},
 		{&Env{}, []string{}},
 		{NewEnv().SetEntries("A=1", "B=x=y", "A=2"), []string{"A=2", "B=x=y"}},
-		{NewEnv().SetSecret("TOKEN", redact.NewSecret("canary-7f3a9c")), []string{"TOKEN=canary-7f3a9c"}},
+		{NewEnv().SetSecret("TOKEN", secret.New("canary-7f3a9c")), []string{"TOKEN=canary-7f3a9c"}},
 	}
 	for _, tc := range cases {
 		entries, err := tc.env.resolve(3)
@@ -117,7 +117,7 @@ func TestEnvProfiles(t *testing.T) {
 func TestRunSecretMasking(t *testing.T) {
 	var records strings.Builder
 	logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	p, err := Start(context.Background(), Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$DB_PW\"; exit 3"}, Env: NewEnv().SetSecret("DB_PW", redact.NewSecret("canary-7f3a9c")), Logger: logger})
+	p, err := Start(context.Background(), Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$DB_PW\"; exit 3"}, Env: NewEnv().SetSecret("DB_PW", secret.New("canary-7f3a9c")), Logger: logger})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestEnvironmentLabelBoundary(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var records strings.Builder
 			logger := slog.New(slog.NewTextHandler(&records, &slog.HandlerOptions{Level: slog.LevelDebug}))
-			env := NewEnv().SetSecret(name, redact.NewSecret("boundary-canary-123")).SetSecret("OTHER", redact.NewSecret("second-canary-456"))
+			env := NewEnv().SetSecret(name, secret.New("boundary-canary-123")).SetSecret("OTHER", secret.New("second-canary-456"))
 			p, err := Start(context.Background(), Request{Program: "/usr/bin/env", Env: env, Logger: logger})
 			if err != nil {
 				t.Fatal(err)

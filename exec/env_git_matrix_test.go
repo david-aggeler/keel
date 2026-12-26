@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-997
@@ -31,7 +31,7 @@ func TestGitCredentialHostMatrix(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".gitconfig"), []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
-	env := procexec.NewEnv().Inherit("PATH").Set("HOME", home).Set("GIT_CONFIG_NOSYSTEM", "1").Set("GIT_TRACE", trace).SetGitCredential("https://a.example", "ua", redact.NewSecret("host-a-canary")).SetGitCredential("http://b.example:8443", "ub", redact.NewSecret("host-b-canary"))
+	env := procexec.NewEnv().Inherit("PATH").Set("HOME", home).Set("GIT_CONFIG_NOSYSTEM", "1").Set("GIT_TRACE", trace).SetGitCredential("https://a.example", "ua", secret.New("host-a-canary")).SetGitCredential("http://b.example:8443", "ub", secret.New("host-b-canary"))
 	run := func(op, input string) string {
 		out := procexec.NewCapture(4096)
 		p, err := procexec.Start(context.Background(), procexec.Request{Program: "git", Args: []string{"credential", op}, Env: env, Stdin: strings.NewReader(input), Stdout: out, Dir: home})
@@ -124,7 +124,7 @@ func TestGitCredentialHostMatrix(t *testing.T) {
 		t.Fatal("argv positive control failed")
 	}
 	for _, value := range []string{"0", "1"} {
-		e := procexec.NewEnv().SetGitCredential("https://h", "u", redact.NewSecret(planted))
+		e := procexec.NewEnv().SetGitCredential("https://h", "u", secret.New(planted))
 		if value == "1" {
 			e.Set("GIT_TERMINAL_PROMPT", value)
 		}

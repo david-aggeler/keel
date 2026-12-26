@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	redacted "github.com/david-aggeler/keel/internal/redact"
-	"github.com/david-aggeler/keel/redact"
 	"io"
 	"log/slog"
 	"os"
@@ -14,6 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	redacted "github.com/david-aggeler/keel/internal/redact"
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 type valueCapture struct{ values map[string]slog.Value }
@@ -133,7 +135,7 @@ func (verboseSecret) Format(state fmt.State, _ rune) {
 
 // DHF-TEST: keel/requirement-212, keel/ac-1025
 func TestRecordPassVerboseRendering(t *testing.T) {
-	engine, err := redact.NewBuilder().AddSecret("fixture", redact.NewSecret("canary-7f3a9c")).Build()
+	engine, err := redact.NewBuilder().AddSecret("fixture", secret.New("canary-7f3a9c")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

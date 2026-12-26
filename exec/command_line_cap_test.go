@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
+	"github.com/david-aggeler/keel/secret"
 )
 
 func runCommandLine(t *testing.T, req procexec.Request) (map[string]any, map[string]any, procexec.Result) {
@@ -152,17 +152,17 @@ func TestCommandLineCapDoesNotChangeExecutedArgv(t *testing.T) {
 
 // DHF-TEST: keel/requirement-191 (keel/ac-844)
 func TestCommandLineRedactionPrecedesCap(t *testing.T) {
-	secret := strings.Repeat("secret-value-", 200)
-	args := []string{strings.Repeat("a", 1900), secret, strings.Repeat("b", 300)}
+	raw := strings.Repeat("secret-value-", 200)
+	args := []string{strings.Repeat("a", 1900), raw, strings.Repeat("b", 300)}
 	start, _, _ := runCommandLine(t, procexec.Request{
 		Program: "true",
 		Args:    args,
-		Env:     procexec.NewEnv().SetSecret("MASK", redact.NewSecret(secret)),
+		Env:     procexec.NewEnv().SetSecret("MASK", secret.New(raw)),
 	})
 	got := start["command_line"].(string)
-	for i := 0; i+4 <= len(secret); i++ {
-		if strings.Contains(got, secret[i:i+4]) {
-			t.Fatalf("command_line contains secret substring %q: %q", secret[i:i+4], got)
+	for i := 0; i+4 <= len(raw); i++ {
+		if strings.Contains(got, raw[i:i+4]) {
+			t.Fatalf("command_line contains secret substring %q: %q", raw[i:i+4], got)
 		}
 	}
 }

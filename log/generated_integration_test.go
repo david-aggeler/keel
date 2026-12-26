@@ -21,6 +21,7 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/redact"
 	"github.com/david-aggeler/keel/redact/redacttest"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-216 keel/ac-1002 keel/ac-1006 keel/ac-1061
@@ -98,7 +99,7 @@ func TestGeneratedRealSinks(t *testing.T) {
 	}
 	b := redact.NewBuilder()
 	for _, v := range d.Registered {
-		b.AddSecret(v.Label, redact.NewSecret(v.Value))
+		b.AddSecret(v.Label, secret.New(v.Value))
 	}
 	e, err := b.Build()
 	if err != nil {

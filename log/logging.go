@@ -851,7 +851,20 @@ func (p *redactionPass) attr(a slog.Attr) (result slog.Attr) {
 		}
 	}()
 	v := a.Value
-	for depth := 0; v.Kind() == slog.KindLogValuer; depth++ {
+	// The Cleartext row runs before LogValue and again on the result of each
+	// resolution step, so the LogValue of a containing type never runs
+	// (keel/requirement-212). The credential-key row stays first.
+	for depth := 0; ; depth++ {
+		if marker, ok := cleartextValue(v); ok {
+			if isSensitiveAttrKey(a.Key) {
+				marker = slog.StringValue("[REDACTED]")
+			}
+			a.Value = marker
+			return a
+		}
+		if v.Kind() != slog.KindLogValuer {
+			break
+		}
 		if depth >= 100 {
 			panic("LogValue recursion")
 		}

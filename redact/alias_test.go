@@ -4,9 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
-	"github.com/david-aggeler/keel/redact"
 	"strings"
 	"testing"
+
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-214 keel/ac-978 keel/ac-1000
@@ -32,8 +34,9 @@ func TestAliasesAndPseudonym(t *testing.T) {
 			t.Fatalf("%q: got %q want %q", row[0], got, row[1])
 		}
 	}
-	key := redact.NewSecret("0123456789abcdef")
-	mac := hmac.New(sha256.New, []byte(key.Expose()))
+	const rawKey = "0123456789abcdef"
+	key := secret.New(rawKey)
+	mac := hmac.New(sha256.New, []byte(rawKey))
 	_, _ = mac.Write([]byte("user\x00alice"))
 	want := fmt.Sprintf("<user:%x>", mac.Sum(nil)[:6])
 	for i := 0; i < 2; i++ {
@@ -47,7 +50,7 @@ func TestAliasesAndPseudonym(t *testing.T) {
 		{"0123456789abcdef", "host", "alice"},
 		{"0123456789abcdef", "user", "bobby"},
 	} {
-		got, err := redact.Pseudonym(redact.NewSecret(row.key), row.kind, row.value)
+		got, err := redact.Pseudonym(secret.New(row.key), row.kind, row.value)
 		if err != nil || got == want {
 			t.Fatalf("variation: %q %v", got, err)
 		}
@@ -61,11 +64,11 @@ func TestAliasesAndPseudonym(t *testing.T) {
 	}
 
 	for _, v := range []struct {
-		k    redact.Secret
+		raw  string
 		kind string
-	}{{redact.Secret{}, "user"}, {redact.NewSecret("0123456789abcde"), "user"}, {key, ""}, {key, "User"}, {key, "a b"}} {
-		p, err := redact.Pseudonym(v.k, v.kind, "alice")
-		if p != "" || err == nil || !strings.HasPrefix(err.Error(), "keel/redact: ") || strings.Contains(err.Error(), "alice") || (v.k.Expose() != "" && strings.Contains(err.Error(), v.k.Expose())) {
+	}{{"", "user"}, {"0123456789abcde", "user"}, {rawKey, ""}, {rawKey, "User"}, {rawKey, "a b"}} {
+		p, err := redact.Pseudonym(secret.New(v.raw), v.kind, "alice")
+		if p != "" || err == nil || !strings.HasPrefix(err.Error(), "keel/redact: ") || strings.Contains(err.Error(), "alice") || (v.raw != "" && strings.Contains(err.Error(), v.raw)) {
 			t.Fatal("unsafe or missing validation", p, err)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // bestOfPair times small and large alternately, five rounds, and returns the
@@ -34,7 +35,7 @@ func TestRedactionTimeGrowsNearLinearlyWithHits(t *testing.T) {
 	}
 	// The scheme word is split so the committed source holds no default match.
 	hit := "bear" + "er abcdefg"
-	registered, err := redact.NewBuilder().AddSecret("reg", redact.NewSecret("registered1234")).Build()
+	registered, err := redact.NewBuilder().AddSecret("reg", secret.New("registered1234")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

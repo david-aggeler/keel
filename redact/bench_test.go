@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 var benchResult string
@@ -19,7 +20,7 @@ func BenchmarkRedaction(b *testing.B) {
 	}
 	builder := redact.NewBuilder()
 	for i := 0; i < 64; i++ {
-		builder.AddSecret("v", redact.NewSecret(fmt.Sprintf("registered-value-%04d", i)))
+		builder.AddSecret("v", secret.New(fmt.Sprintf("registered-value-%04d", i)))
 	}
 	registered, err := builder.Build()
 	if err != nil {

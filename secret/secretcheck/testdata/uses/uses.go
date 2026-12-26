@@ -45,6 +45,7 @@ func NonUses(req *http.Request, env *procexec.Env, logger *logging.Logger) {
 	_ = decoy{}.Use(none)
 	_ = decoy{}.Cleartext()
 	_ = s.ApplyBearer(req.Header)
-	env.SetSecretURL("URL", redact.SecretURL{})
-	_ = logger.RegisterSecretURL("url", redact.SecretURL{})
+	env.SetSecretURL("URL", secret.URL{})
+	_ = logger.RegisterSecretURL("url", secret.URL{})
+	_ = redact.NewBuilder().AddSecretURL("url", secret.URL{})
 }

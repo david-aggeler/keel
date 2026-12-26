@@ -1,19 +1,20 @@
 package exec
 
 import (
+	"bytes"
 	"fmt"
-	"github.com/david-aggeler/keel/redact"
-	"io"
 	"net"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/david-aggeler/keel/secret"
 )
 
 type gitCredential struct {
 	key, user string
-	secret    redact.Secret
+	secret    secret.Value
 }
 
 // SetGitCredential supplies one host credential to git. At each start the run
@@ -22,7 +23,7 @@ type gitCredential struct {
 // helper set through GIT_CONFIG_* variables reads it once. No variable holds
 // the credential. It needs git 2.31 or later, sh, cat and a unix platform.
 // DHF-REQ: keel/requirement-211
-func (e *Env) SetGitCredential(hostURL, user string, s redact.Secret) *Env {
+func (e *Env) SetGitCredential(hostURL, user string, s secret.Value) *Env {
 	u, err := url.Parse(hostURL)
 	if err != nil || u == nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(hostURL, "?#") || (u.Scheme != "http" && u.Scheme != "https") {
 		e.data().err = fmt.Errorf("keel/exec: invalid git credential URL")
@@ -59,11 +60,15 @@ func (e *Env) SetGitCredential(hostURL, user string, s redact.Secret) *Env {
 			return e
 		}
 	}
-	if !s.IsSet() {
-		e.data().err = fmt.Errorf("keel/exec: git credential for %s is not set", key)
+	invalid := false
+	if s.Use(func(c []byte) error {
+		invalid = strings.ContainsAny(user, "\r\n\x00") || bytes.ContainsAny(c, "\r\n\x00") || len(user)+len(c) > maxGitCredential
+		return nil
+	}) != nil {
+		e.data().err = &unsetError{msg: fmt.Sprintf("keel/exec: git credential for %s is not set", key)}
 		return e
 	}
-	if strings.ContainsAny(user+s.Expose(), "\r\n\x00") || len(user)+len(s.Expose()) > maxGitCredential {
+	if invalid {
 		e.data().err = fmt.Errorf("keel/exec: invalid git credential for %s", key)
 		return e
 	}
@@ -133,7 +138,14 @@ func (e *Env) gitPipes() ([]*os.File, error) {
 			closeFiles(files)
 			return nil, fmt.Errorf("keel/exec: git credential pipe: %w", err)
 		}
-		_, err = io.WriteString(w, "username="+g.user+"\npassword="+g.secret.Expose()+"\n")
+		err = g.secret.Use(func(c []byte) error {
+			answer := make([]byte, 0, len("username=\npassword=\n")+len(g.user)+len(c))
+			answer = append(append(append(append(answer, "username="...), g.user...), "\npassword="...), c...)
+			answer = append(answer, '\n')
+			defer clear(answer)
+			_, writeErr := w.Write(answer)
+			return writeErr
+		})
 		if closeErr := w.Close(); err == nil {
 			err = closeErr
 		}

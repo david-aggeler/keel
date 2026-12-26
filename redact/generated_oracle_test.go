@@ -6,6 +6,7 @@ import (
 
 	"github.com/david-aggeler/keel/internal/redactdata"
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-216 keel/ac-1008
@@ -16,7 +17,7 @@ func TestGeneratedSpanOracles(t *testing.T) {
 	}
 	b := redact.NewBuilder()
 	for _, v := range d.Registered {
-		b.AddSecret(v.Label, redact.NewSecret(v.Value))
+		b.AddSecret(v.Label, secret.New(v.Value))
 	}
 	e, err := b.Build()
 	if err != nil {

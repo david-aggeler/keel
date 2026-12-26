@@ -18,7 +18,7 @@ import (
 	"github.com/david-aggeler/keel/cli"
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 	"github.com/david-aggeler/keel/term"
 	"github.com/david-aggeler/keel/testbridge"
 	"github.com/david-aggeler/keel/vscode"
@@ -154,7 +154,7 @@ func TestWireVocabularyConstants(t *testing.T) {
 func TestPublicSourceInvariants(t *testing.T) {
 	consumer := regexp.MustCompile("(?i)open" + "brain")
 	recordRef := regexp.MustCompile("(?i)open" + "brain/[a-z_]+-[0-9]+")
-	for _, dir := range []string{".", "cli", "exec", "exec/claude", "exec/codex", "lock", "log", "log/logtest", "log/otel", "log/recent", "log/retention", "redact", "redact/redactcheck", "redact/redacttest", "secret", "term", "testbridge", "vscode", "worktree", "worktree/replicate"} {
+	for _, dir := range []string{".", "cli", "exec", "exec/claude", "exec/codex", "lock", "log", "log/logtest", "log/otel", "log/recent", "log/retention", "redact", "redact/redacttest", "secret", "secret/secretcheck", "term", "testbridge", "vscode", "worktree", "worktree/replicate"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
 			t.Fatal(err)
@@ -228,7 +228,7 @@ func TestLoggerRedactionAndColorContract(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			if err := logger.RegisterSecret("canary", redact.NewSecret("canary-api-0123456789")); err != nil {
+			if err := logger.RegisterSecret("canary", secret.New("canary-api-0123456789")); err != nil {
 				t.Fatal(err)
 			}
 			if got := logger.Redactor().RedactString("prefix canary-api-0123456789 suffix"); strings.Contains(got, "canary-api-0123456789") {

@@ -67,8 +67,8 @@ import (
 //     (keel/requirement-85, keel/ac-501).
 //
 //   - no-module-wide-raw-access-check: a tracked _test.go file outside testdata/
-//     must not call redactcheck.RawAccess, whose ./... reaches gitignored
-//     scratch; keel's tests call RawAccessIn with the tracked package set
+//     must not call secretcheck.NoCleartextAccess, whose ./... reaches gitignored
+//     scratch; keel's tests call NoCleartextAccessIn with the tracked package set
 //     (keel/requirement-85, keel/ac-1065).
 //
 // DHF-REQ: keel/requirement-164 (keel/ac-698)

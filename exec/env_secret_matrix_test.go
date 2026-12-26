@@ -15,7 +15,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/log/logtest"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-995
@@ -53,36 +53,37 @@ func TestEnvironmentSecretSources(t *testing.T) {
 			}
 			env := procexec.NewEnv()
 			label := source
-			var stdin io.Reader
+			var stdin *secret.Value
 			switch source {
 			case "DB_PW":
-				env.SetSecret(source, redact.NewSecret(raw))
+				env.SetSecret(source, secret.New(raw))
 			case "API_TOKEN":
 				env.Inherit(source)
 			case "git":
-				env.SetGitCredential("https://h", "u", redact.NewSecret(raw))
+				env.SetGitCredential("https://h", "u", secret.New(raw))
 				label = "KEEL_GIT_0_PASSWORD"
 			case "stdin":
-				stdin = redact.NewSecret(raw).Reader()
+				s := secret.New(raw)
+				stdin = &s
 			case "registered":
-				if err = l.RegisterSecret("db", redact.NewSecret(raw)); err != nil {
+				if err = l.RegisterSecret("db", secret.New(raw)); err != nil {
 					t.Fatal(err)
 				}
-				env.SetSecret("DB_PW", redact.NewSecret(raw))
+				env.SetSecret("DB_PW", secret.New(raw))
 				label = "db"
 			case "url":
-				u, e := redact.ParseSecretURL("postgres://app:" + url.PathEscape(raw) + "@h/x")
+				u, e := secret.ParseURL("postgres://app:" + url.PathEscape(raw) + "@h/x")
 				if e != nil {
 					t.Fatal(e)
 				}
 				env.SetSecretURL("DB_URL", u)
 				label = "DB_URL"
 			case "invalid":
-				env.SetSecret("A/B:c", redact.NewSecret(raw))
+				env.SetSecret("A/B:c", secret.New(raw))
 				label = "env"
 			}
 			engine := l.Redactor()
-			req := procexec.Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$@\"; printf '%s\\n' \"$@\" >&2; exit 3", "stub"}, Env: env, Stdin: stdin, Logger: l}
+			req := procexec.Request{Program: "/bin/sh", Args: []string{"-c", "printf '%s\\n' \"$@\"; printf '%s\\n' \"$@\" >&2; exit 3", "stub"}, Env: env, SecretStdin: stdin, Logger: l}
 			req.Args = append(req.Args, forms...)
 			if slogSurface {
 				req.Logger = l.Slog()

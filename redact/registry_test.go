@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-209, keel/ac-1028
@@ -36,9 +37,9 @@ func TestRegistryOpaqueWriter(t *testing.T) {
 // DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-961, keel/ac-962, keel/ac-987, keel/ac-988, keel/ac-963
 func TestRegistryContract(t *testing.T) {
 	type registry interface {
-		AddSecret(string, redact.Secret) *redact.Builder
-		AddBasicAuth(string, string, redact.Secret) *redact.Builder
-		AddSecretURL(string, redact.SecretURL) *redact.Builder
+		AddSecret(string, secret.Value) *redact.Builder
+		AddBasicAuth(string, string, secret.Value) *redact.Builder
+		AddSecretURL(string, secret.URL) *redact.Builder
 		ExcludePublicDefaults(...string) *redact.Builder
 	}
 	b := redact.NewBuilder()
@@ -46,8 +47,8 @@ func TestRegistryContract(t *testing.T) {
 	if !ok {
 		t.Fatal("Builder has no value registry")
 	}
-	r.AddSecret("db", redact.NewSecret("hunter2secret"))
-	r.AddSecret("t", redact.NewSecret("secret-tail99"))
+	r.AddSecret("db", secret.New("hunter2secret"))
+	r.AddSecret("t", secret.New("secret-tail99"))
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -68,9 +69,9 @@ func TestRegistryContract(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-961, keel/ac-987, keel/ac-988, keel/ac-963
 func TestRegistryEncodingsAndLifecycle(t *testing.T) {
-	secret := "p&s/\"<w> 9Zq"
-	b := redact.NewBuilder().AddSecret("db", redact.NewSecret(secret)).AddBasicAuth("basic", "app", redact.NewSecret(secret))
-	u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "A" + "b" + "3" + "d" + "E" + "5" + "g" + "H" + ":" + "x" + "-" + "o" + "a" + "u" + "t" + "h" + "-" + "b" + "a" + "s" + "i" + "c" + "@" + "h" + "/" + "r"))
+	raw := "p&s/\"<w> 9Zq"
+	b := redact.NewBuilder().AddSecret("db", secret.New(raw)).AddBasicAuth("basic", "app", secret.New(raw))
+	u, err := secret.ParseURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "g" + "h" + "p" + "_" + "A" + "b" + "3" + "d" + "E" + "5" + "g" + "H" + ":" + "x" + "-" + "o" + "a" + "u" + "t" + "h" + "-" + "b" + "a" + "s" + "i" + "c" + "@" + "h" + "/" + "r"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,34 +80,34 @@ func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forms := []string{secret, "p%26s%2F%22%3Cw%3E+9Zq", "p&s%2F%22%3Cw%3E%209Zq", `p&s/\"<w> 9Zq`, `p\u0026s/\"\u003cw\u003e 9Zq`}
+	forms := []string{raw, "p%26s%2F%22%3Cw%3E+9Zq", "p&s%2F%22%3Cw%3E%209Zq", `p&s/\"<w> 9Zq`, `p\u0026s/\"\u003cw\u003e 9Zq`}
 	for _, form := range forms {
 		if got := e.RedactString("before " + form + " after"); got != "before [REDACTED:db] after" {
 			t.Fatalf("encoding output %q", got)
 		}
 	}
 	for _, prefix := range []string{"", "X", "XY"} {
-		form := base64.StdEncoding.EncodeToString([]byte(prefix + secret + "ZZ"))
+		form := base64.StdEncoding.EncodeToString([]byte(prefix + raw + "ZZ"))
 		got := e.RedactString("before " + form + " after")
 		if !strings.Contains(got, "[REDACTED:db]") || !strings.HasPrefix(got, "before ") || !strings.HasSuffix(got, " after") {
 			t.Fatalf("base64 output %q", got)
 		}
 	}
-	basic := base64.StdEncoding.EncodeToString([]byte("app:" + secret))
+	basic := base64.StdEncoding.EncodeToString([]byte("app:" + raw))
 	if got := e.RedactString(basic); got != "[REDACTED:basic]" {
 		t.Fatalf("Basic output %q", got)
 	}
 	if got := e.RedactString("ghp_Ab3dE5gH"); got != "[REDACTED:gh]" {
 		t.Fatal(got)
 	}
-	f, err := e.Extend().AddSecret("new", redact.NewSecret("second-1b2c3d")).Build()
+	f, err := e.Extend().AddSecret("new", secret.New("second-1b2c3d")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if e.RedactString("second-1b2c3d") != "second-1b2c3d" || f.RedactString("second-1b2c3d") != "[REDACTED:new]" {
 		t.Fatal("extension mutated original")
 	}
-	skipped, err := redact.NewBuilder().AddSecret("a", redact.NewSecret("postgres")).AddSecret("b", redact.NewSecret("1234567")).AddSecret("c", redact.Secret{}).AddSecret("d", redact.NewSecret(strings.Repeat("x", 19)+"\n")).AddSecret("e", redact.NewSecret(strings.Repeat("x", 4097))).ExcludePublicDefaults("postgres").Build()
+	skipped, err := redact.NewBuilder().AddSecret("a", secret.New("postgres")).AddSecret("b", secret.New("1234567")).AddSecret("c", secret.Value{}).AddSecret("d", secret.New(strings.Repeat("x", 19)+"\n")).AddSecret("e", secret.New(strings.Repeat("x", 4097))).ExcludePublicDefaults("postgres").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +122,7 @@ func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 	}
 	b = redact.NewBuilder()
 	for i := 0; i < 64; i++ {
-		b.AddSecret("v", redact.NewSecret(fmt.Sprintf("registered-value-%04d", i)))
+		b.AddSecret("v", secret.New(fmt.Sprintf("registered-value-%04d", i)))
 	}
 	e, err = b.Build()
 	if err != nil {
@@ -137,7 +138,7 @@ func TestRegistryEncodingsAndLifecycle(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-961, keel/ac-987
 func TestRegistryBasicValidationAndExclusion(t *testing.T) {
-	e, err := redact.NewBuilder().AddBasicAuth("short", "a-very-long-user", redact.NewSecret("tiny")).AddBasicAuth("public", "app", redact.NewSecret("postgres")).ExcludePublicDefaults("postgres").Build()
+	e, err := redact.NewBuilder().AddBasicAuth("short", "a-very-long-user", secret.New("tiny")).AddBasicAuth("public", "app", secret.New("postgres")).ExcludePublicDefaults("postgres").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestRegistryBasicValidationAndExclusion(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-962
 func TestRegistryMarkerIdempotence(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("c", redact.NewSecret("REDACTED")).Build()
+	e, err := redact.NewBuilder().AddSecret("c", secret.New("REDACTED")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestRegistryMarkerIdempotence(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-1028
 func TestRegistryOpaqueRenderings(t *testing.T) {
-	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c"))
+	b := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c"))
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -210,8 +211,8 @@ func TestRegistryOpaqueRenderings(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-961, keel/ac-987, keel/ac-988
 func TestRegistryRotationAndBoundaries(t *testing.T) {
-	b := redact.NewBuilder().AddSecret("db", redact.NewSecret("old-value-123")).AddSecret("db", redact.NewSecret("new-value-123")).AddSecret("db", redact.NewSecret("new-value-123"))
-	b.AddSecret("min", redact.NewSecret("12345678")).AddSecret("max", redact.NewSecret(strings.Repeat("z", 4096)))
+	b := redact.NewBuilder().AddSecret("db", secret.New("old-value-123")).AddSecret("db", secret.New("new-value-123")).AddSecret("db", secret.New("new-value-123"))
+	b.AddSecret("min", secret.New("12345678")).AddSecret("max", secret.New(strings.Repeat("z", 4096)))
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +235,7 @@ func TestRegistryRotationAndBoundaries(t *testing.T) {
 		if before {
 			b.ExcludePublicDefaults("changeme")
 		}
-		b.AddSecret("db", redact.NewSecret("changeme"))
+		b.AddSecret("db", secret.New("changeme"))
 		if !before {
 			b.ExcludePublicDefaults("changeme")
 		}
@@ -250,7 +251,7 @@ func TestRegistryRotationAndBoundaries(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-962
 func TestRegistryCorpusIdempotence(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("db", redact.NewSecret("hunter2secret")).Build()
+	e, err := redact.NewBuilder().AddSecret("db", secret.New("hunter2secret")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +270,7 @@ func TestRegistryOnDemandPerformance(t *testing.T) {
 	}
 	b := redact.NewBuilder()
 	for i := 0; i < 64; i++ {
-		b.AddSecret("v", redact.NewSecret(fmt.Sprintf("registered-value-%04d", i)))
+		b.AddSecret("v", secret.New(fmt.Sprintf("registered-value-%04d", i)))
 	}
 	e, err := b.Build()
 	if err != nil {
@@ -295,7 +296,7 @@ func TestRegistryOnDemandPerformance(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-960
 func TestRegistryURLOriginalSpelling(t *testing.T) {
-	u, err := redact.ParseSecretURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "%" + "2" + "f" + "s" + "%" + "3" + "f" + "w" + "x" + "y" + "z" + "@" + "h"))
+	u, err := secret.ParseURL(("h" + "t" + "t" + "p" + "s" + ":" + "/" + "/" + "a" + "p" + "p" + ":" + "p" + "%" + "2" + "f" + "s" + "%" + "3" + "f" + "w" + "x" + "y" + "z" + "@" + "h"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +312,7 @@ func TestRegistryURLOriginalSpelling(t *testing.T) {
 // DHF-TEST: keel/requirement-209, keel/ac-962
 func TestRegistryMarkerGrammar(t *testing.T) {
 	// DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-962
-	e, err := redact.NewBuilder().AddSecret("db", redact.NewSecret("hunter2secret")).AddSecret("c", redact.NewSecret("REDACTED")).Build()
+	e, err := redact.NewBuilder().AddSecret("db", secret.New("hunter2secret")).AddSecret("c", secret.New("REDACTED")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestRegistryMarkerGrammar(t *testing.T) {
 // DHF-TEST: keel/requirement-209, keel/ac-962
 func TestRegistryRuleMarkerIdempotence(t *testing.T) {
 	for _, label := range []string{"ghp_" + strings.Repeat("A", 36), "consumer-canary"} {
-		e, err := redact.NewBuilder().AddSecret(label, redact.NewSecret("hunter2secret")).AddRule(redact.Rule{ID: "consumer", Trigger: "consumer", Pattern: "consumer-canary"}).Build()
+		e, err := redact.NewBuilder().AddSecret(label, secret.New("hunter2secret")).AddRule(redact.Rule{ID: "consumer", Trigger: "consumer", Pattern: "consumer-canary"}).Build()
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +345,7 @@ func TestRegistryRuleMarkerIdempotence(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209, keel/ac-960, keel/ac-962, keel/ac-988
 func TestRegistryReviewProof(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("db", redact.NewSecret("p&s/\"<w> 9Zq")).AddRule(redact.Rule{ID: "consumer", Trigger: "custom", Pattern: "custom-value"}).Build()
+	e, err := redact.NewBuilder().AddSecret("db", secret.New("p&s/\"<w> 9Zq")).AddRule(redact.Rule{ID: "consumer", Trigger: "custom", Pattern: "custom-value"}).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +370,7 @@ func TestRegistryReviewProof(t *testing.T) {
 			t.Fatalf("%q want %q", got, want)
 		}
 	}
-	f, err := e.Extend().AddSecret("d", redact.NewSecret("second-1b2c3d")).Build()
+	f, err := e.Extend().AddSecret("d", secret.New("second-1b2c3d")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -147,7 +147,7 @@ func (c sentinelChecker) Check([]byte) error { return c.err }
 func TestBuildRefusesFlaggedPlainKeysAndValues(t *testing.T) {
 	// The engine of the criterion registers the value; the builder on main
 	// takes the redact carrier.
-	e, err := redact.NewBuilder().AddSecret("api", redact.NewSecret(liveKey)).Build()
+	e, err := redact.NewBuilder().AddSecret("api", secret.New(liveKey)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestBuildRefusesFlaggedPlainKeysAndValues(t *testing.T) {
 	assertFlagged(t, "empty pairs", u, err, "keel/secret: query key at position 3 holds a secret")
 
 	plus := "k-live+abcdef0123456789"
-	e2, err := redact.NewBuilder().AddSecret("api", redact.NewSecret(plus)).Build()
+	e2, err := redact.NewBuilder().AddSecret("api", secret.New(plus)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

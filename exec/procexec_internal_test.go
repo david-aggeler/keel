@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // capturedLine is one record emitted by captureWriter, reduced to the fields
@@ -534,7 +536,7 @@ func (l *engineRecordingLogger) Redactor() *redact.Engine { return l.engine }
 
 // DHF-TEST: keel/requirement-210
 func TestExpandedRedactionRuneBoundary(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("x", redact.NewSecret("abcdefgh")).Build()
+	e, err := redact.NewBuilder().AddSecret("x", secret.New("abcdefgh")).Build()
 	if err != nil {
 		t.Fatal(err)
 	}

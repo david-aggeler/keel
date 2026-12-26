@@ -7,18 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/david-aggeler/keel/redact"
 	"io"
 	"log/slog"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-215 keel/ac-979 keel/ac-980 keel/ac-981 keel/ac-1001 keel/ac-1032
 func TestReports(t *testing.T) {
-	e, err := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice", "u1").Build()
+	e, err := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c")).AddAlias("alice", "u1").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +60,7 @@ func TestReports(t *testing.T) {
 	if e.Stats()["url_password"] != 1 || e.Stats()["bearer"] != 1 {
 		t.Fatal("default counts", e.Stats())
 	}
-	c, _ := redact.NewBuilder().AddSecret("internal_db", redact.NewSecret("canary-7f3a9c")).AddAlias("alice", "u1").Build()
+	c, _ := redact.NewBuilder().AddSecret("internal_db", secret.New("canary-7f3a9c")).AddAlias("alice", "u1").Build()
 	for _, s := range []string{"all fine", "by alice"} {
 		if c.Check([]byte(s)) != nil {
 			t.Fatal("nonsecret refused")
@@ -121,12 +123,12 @@ func TestReports(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209 keel/ac-988 keel/ac-1028
 func TestAliasExtensionAndOpacity(t *testing.T) {
-	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1").AddRule(redact.Rule{ID: "consumer", Pattern: "custom=([a-z]+)", Trigger: "custom="})
+	b := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c")).AddAlias("alice-example", "u1").AddRule(redact.Rule{ID: "consumer", Pattern: "custom=([a-z]+)", Trigger: "custom="})
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := e.Extend().AddSecret("d", redact.NewSecret("second-1b2c3d")).AddAlias("bobby", "u2").Build()
+	f, err := e.Extend().AddSecret("d", secret.New("second-1b2c3d")).AddAlias("bobby", "u2").Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +195,7 @@ func TestInvalidBuildRows(t *testing.T) {
 		}
 	}
 	r := redact.Rule{ID: "repeated", Pattern: "abc", Trigger: "abc"}
-	for _, b := range []*redact.Builder{redact.NewBuilder().AddRule(r).AddRule(r), redact.NewBuilder().AddSecret("bad label", redact.NewSecret("canary-7f3a9c"))} {
+	for _, b := range []*redact.Builder{redact.NewBuilder().AddRule(r).AddRule(r), redact.NewBuilder().AddSecret("bad label", secret.New("canary-7f3a9c"))} {
 		if e, err := b.Build(); e != nil || err == nil || strings.Contains(err.Error(), "canary-7f3a9c") {
 			t.Fatalf("invalid build: %v %v", e, err)
 		}
@@ -202,7 +204,7 @@ func TestInvalidBuildRows(t *testing.T) {
 
 // DHF-TEST: keel/requirement-209 keel/ac-1028
 func TestAliasSlogOpacity(t *testing.T) {
-	b := redact.NewBuilder().AddSecret("c", redact.NewSecret("canary-7f3a9c")).AddAlias("alice-example", "u1")
+	b := redact.NewBuilder().AddSecret("c", secret.New("canary-7f3a9c")).AddAlias("alice-example", "u1")
 	e, err := b.Build()
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +308,7 @@ func TestBuildErrorSafety(t *testing.T) {
 	rows = append(rows, struct {
 		b  *redact.Builder
 		id string
-	}{redact.NewBuilder().AddSecret("bad label", redact.NewSecret("canary-7f3a9c")), ""}, struct {
+	}{redact.NewBuilder().AddSecret("bad label", secret.New("canary-7f3a9c")), ""}, struct {
 		b  *redact.Builder
 		id string
 	}{redact.NewBuilder().AddAlias("xy", "replacement"), ""}, struct {
@@ -314,7 +316,7 @@ func TestBuildErrorSafety(t *testing.T) {
 		id string
 	}{redact.NewBuilder().AddAlias("duplicate-alias", "one").AddAlias("duplicate-alias", "two"), ""})
 	for i, row := range rows {
-		row.b.AddSecret("safe", redact.NewSecret("registered-canary-value")).AddAlias("private-alias-value", "replacement")
+		row.b.AddSecret("safe", secret.New("registered-canary-value")).AddAlias("private-alias-value", "replacement")
 		e, err := row.b.Build()
 		if e != nil || err == nil {
 			t.Fatalf("row %d: engine %v error %v", i, e, err)

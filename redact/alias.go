@@ -3,11 +3,14 @@ package redact
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/david-aggeler/keel/secret"
 )
 
 type alias struct{ value, replacement string }
@@ -21,15 +24,31 @@ func (b *Builder) AddAlias(value, replacement string) *Builder {
 
 var kindPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
-// Pseudonym derives a stable keyed replacement using HMAC-SHA-256.
+var errPseudonym = errors.New("keel/redact: invalid pseudonym key or kind")
+
+// Pseudonym derives a stable keyed replacement using HMAC-SHA-256 over kind,
+// one NUL byte and value. It reads the key through Use. An unset key, a key
+// under 16 bytes or an invalid kind is an error that holds neither key nor
+// value.
 // DHF-REQ: keel/requirement-214
-func Pseudonym(key Secret, kind, value string) (string, error) {
-	if len(key.Expose()) < 16 || !kindPattern.MatchString(kind) {
-		return "", fmt.Errorf("keel/redact: invalid pseudonym key or kind")
+func Pseudonym(key secret.Value, kind, value string) (string, error) {
+	if !kindPattern.MatchString(kind) {
+		return "", errPseudonym
 	}
-	mac := hmac.New(sha256.New, []byte(key.Expose()))
-	_, _ = mac.Write([]byte(kind + "\x00" + value))
-	return fmt.Sprintf("<%s:%x>", kind, mac.Sum(nil)[:6]), nil
+	var sum []byte
+	err := key.Use(func(k []byte) error {
+		if len(k) < 16 {
+			return errPseudonym
+		}
+		mac := hmac.New(sha256.New, k)
+		_, _ = mac.Write([]byte(kind + "\x00" + value))
+		sum = mac.Sum(nil)
+		return nil
+	})
+	if err != nil {
+		return "", errPseudonym
+	}
+	return fmt.Sprintf("<%s:%x>", kind, sum[:6]), nil
 }
 
 // aliasSpans walks s once. secrets is sorted by start and disjoint, so one

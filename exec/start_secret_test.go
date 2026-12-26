@@ -12,7 +12,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/claude"
 	"github.com/david-aggeler/keel/exec/codex"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-995
@@ -36,9 +36,10 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 					req := procexec.Request{Program: program, Dir: dir, Env: env, Logger: logger}
 					label := "TOKEN"
 					if source == "env" {
-						env.SetSecret(label, redact.NewSecret(raw))
+						env.SetSecret(label, secret.New(raw))
 					} else {
-						req.Stdin = redact.NewSecret(raw).Reader()
+						s := secret.New(raw)
+						req.SecretStdin = &s
 						label = "stdin"
 					}
 					var err error

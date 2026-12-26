@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-993
@@ -34,11 +34,11 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 			t.Fatalf("got %v want %s", err, want)
 		}
 		for _, before := range []bool{true, false} {
-			for _, secret := range []bool{true, false} {
+			for _, typed := range []bool{true, false} {
 				env := procexec.NewEnv()
 				set := func() {
-					if secret {
-						env.SetSecret(name, redact.NewSecret("http://u:other-1b2c3d@proxy:3128"))
+					if typed {
+						env.SetSecret(name, secret.New("http://u:other-1b2c3d@proxy:3128"))
 					} else {
 						env.Set(name, "http://proxy:3128")
 					}
@@ -55,7 +55,7 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 					t.Fatal(err)
 				}
 				value := "http://proxy:3128"
-				if secret {
+				if typed {
 					value = "http://u:other-1b2c3d@proxy:3128"
 				}
 				if out != name+"="+value+"\n" {
@@ -66,7 +66,7 @@ func TestEnvironmentCredentialMatrix(t *testing.T) {
 
 		if name == "HTTPS_PROXY" {
 			raw := "http://u:password-canary-987@proxy:3128"
-			u, err := redact.ParseSecretURL(raw)
+			u, err := secret.ParseURL(raw)
 			if err != nil {
 				t.Fatal(err)
 			}

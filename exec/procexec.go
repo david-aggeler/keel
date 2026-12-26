@@ -24,6 +24,7 @@ import (
 	redacted "github.com/david-aggeler/keel/internal/redact"
 	logging "github.com/david-aggeler/keel/log"
 	redaction "github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // Logger is the logging interface used by child processes and adapters.
@@ -63,6 +64,15 @@ type Request struct {
 	// for that copy. A caller holding an io.Pipe writer must close it or call
 	// Wait from another goroutine.
 	Stdin io.Reader
+	// SecretStdin, when non-nil, delivers a typed secret on the child's
+	// standard input: keel/exec reads the value through Use, writes it to the
+	// stdin pipe and closes the pipe. The run masks the value as
+	// [REDACTED:stdin]. It is exclusive with Stdin and with a Configure
+	// callback that sets cmd.Stdin. A pointer to an unset value fails the start
+	// with an error that errors.Is matches to secret.ErrUnset.
+	//
+	// DHF-REQ: keel/requirement-211
+	SecretStdin *secret.Value
 	// Stdout receives the child's stdout exactly once, verbatim. A nil writer
 	// discards the stream. The caller owns the writer's memory and liveness:
 	// a writer error ends the run; a writer that never returns blocks Wait.
@@ -216,11 +226,35 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	commandCtx, cancelCommand := context.WithCancel(ctx)
 	cmd := exec.CommandContext(commandCtx, req.Program, req.Args...)
 	cmd.Dir = req.Dir
+	var stdinSecret *secretStdin
+	// The run reads the SecretStdin value once, here. The run engine masks
+	// this copy, so a later write to the caller's value changes nothing.
+	var stdinValue *secret.Value
+	if req.SecretStdin != nil {
+		v := *req.SecretStdin
+		stdinValue = &v
+		var err error
+		if stdinSecret, err = newSecretStdin(v); err == nil && req.Stdin != nil {
+			err = errors.New("keel/exec: SecretStdin and Stdin are exclusive")
+		}
+		if err != nil {
+			cancelCommand()
+			return nil, err
+		}
+	}
 	if req.Stdin != nil {
 		cmd.Stdin = req.Stdin
 	}
 	if req.Configure != nil {
 		req.Configure(cmd)
+	}
+	if stdinSecret != nil {
+		if cmd.Stdin != nil {
+			cancelCommand()
+			stdinSecret.clear()
+			return nil, errors.New("keel/exec: Configure set cmd.Stdin while SecretStdin is set")
+		}
+		cmd.Stdin = stdinSecret
 	}
 	if req.Env != nil {
 		if cmd.Env != nil {
@@ -245,9 +279,8 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 		// DHF-REQ: keel/requirement-122
 		logger = logging.Discard()
 	}
-	_, secretStdin := req.Stdin.(interface{ RedactionSecret() redaction.Secret })
-	if req.Env != nil || secretStdin {
-		logger = environmentLogger(logger, req.Env, cmd.Env, req.Stdin)
+	if req.Env != nil || stdinValue != nil {
+		logger = environmentLogger(logger, req.Env, cmd.Env, stdinValue)
 	}
 	workingDir := req.Dir
 	if workingDir == "" {

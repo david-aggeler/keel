@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	redacted "github.com/david-aggeler/keel/internal/redact"
-	"github.com/david-aggeler/keel/internal/redactdata"
-	"github.com/david-aggeler/keel/redact"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	redacted "github.com/david-aggeler/keel/internal/redact"
+	"github.com/david-aggeler/keel/internal/redactdata"
+	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-212, keel/ac-970, keel/ac-973
@@ -24,7 +26,7 @@ func TestRecordPassGeneratorIntegration(t *testing.T) {
 	for _, line := range data.ChildLines {
 		if line.Kind != "" {
 			for _, span := range line.Spans {
-				builder.AddSecret("fixture", redact.NewSecret(span.Value))
+				builder.AddSecret("fixture", secret.New(span.Value))
 			}
 		}
 	}

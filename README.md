@@ -66,34 +66,39 @@ logging or spawning commands.
   Anthropic, OpenAI, AWS access key IDs, Google API keys, Slack, Stripe, npm,
   PyPI, Hugging Face, JWT, and bcrypt).
 - **Custom engines (`redact.NewBuilder`)**: register known secret values
-  (`AddSecret`, `AddURL`, `AddBasic`, `AddConfig`), stable name/path aliases
+  (`AddSecret`, `AddSecretURL`, `AddBasicAuth`, `AddConfig`), stable name/path aliases
   (`AddAlias`, often paired with stable keyed replacements from
   `redact.Pseudonym`), and consumer-defined `Rule` patterns (`AddRule`), then
   call `Build` to produce an immutable `*redact.Engine`.
 - **Stream redaction (`Engine.NewWriter`)**: wraps an `io.Writer` in a
   line-oriented `*redact.Writer` that masks complete lines before forwarding
   them (replacing unfinished lines over 64 KiB with `[REDACTED:overlong]`).
-- **Structured credentials**:
-  - `redact.Secret` (`NewSecret`, `ParseBearer`, `ApplyBearer`, `ApplyBasic`,
-    `Expose`, `Reader`) stores its value in a closure so `fmt`, `log/slog`,
-    text, and JSON encoders always render `[REDACTED]` (or empty when unset),
-    remaining opaque even to reflection-based printers.
-  - `redact.SecretURL` (`ParseSecretURL`, `Expose`) validates a URL with a
-    scheme and renders it with only its credentials masked, preserving scheme,
-    host, and path.
+- **Structured credentials (`keel/secret`)**:
+  - `secret.Value` (`New`, `LookupEnv`, `ReadFile`, `ParseBearer`, `Matches`,
+    `ApplyBearer`, `ApplyBasic`) holds one secret. Every `fmt`, `log/slog`,
+    text, and JSON rendering is `[REDACTED]` (or empty when unset), also to
+    reflection-based printers. The cleartext leaves a carrier only through
+    `Use`, which lends a copy that is cleared after the callback, or through the
+    write-only `Cleartext` form, which keel/log masks as `[REDACTED:cleartext]`.
+  - `secret.URL` (`ParseURL`, `WithSecretQueryKeys`, `WithMaskedQuery`,
+    `WithMaskedAuthority`, `Host`) renders a URL with its credentials masked,
+    preserving every other byte; `secret.NewURLBuilder` builds one from parts.
+    Every loader refuses input that contains a redaction marker.
   - `exec.Env` (`SetSecret`, `SetSecretURL`, `SetGitCredential`) passes typed
     secrets into child processes while masking them in logged command lines and
     output. `SetGitCredential` delivers a host credential to `git` over a
     one-shot pipe file descriptor via `GIT_CONFIG_*` helper variables — never in
     an environment variable or command-line argument (Unix only; requires
     `git` 2.31+, `sh`, and `cat`).
-- **Verification and testing**: `redact/redactcheck` (`RawAccess`,
-  `RawAccessIn`) proves in a single `go test` that `Secret.Expose`,
-  `Secret.Reader`, and `SecretURL.Expose` are called only at explicitly allowed
-  sites. `redact/redacttest` (`Variants`, `Emit`, `CleanLines`, `Sweep`) is an
-  independent canary test kit that emits multiple encodings of test values,
-  supplies precision baselines, and sweeps output files (including
-  gzip-compressed files) for leaks.
+  - `exec.Request.SecretStdin` writes a `secret.Value` to the child's stdin and
+    masks it in the run as `[REDACTED:stdin]`; it is exclusive with `Stdin`.
+- **Verification and testing**: `secret/secretcheck` (`NoCleartextAccess`,
+  `NoCleartextAccessIn`) proves in a single `go test` that `Use`, `Cleartext`,
+  `ApplyBearer`, and `ApplyBasic` of a carrier are referenced only at
+  explicitly allowed places. `redact/redacttest` (`Variants`, `WriteVariants`,
+  `CleanLines`, `Sweep`) is an independent canary test kit that writes multiple
+  encodings of test values, supplies precision baselines, and sweeps output
+  files (including gzip-compressed files) for leaks.
 
 ### CLI
 
@@ -164,10 +169,11 @@ Apache-2.0 — see [LICENSE](LICENSE).
 | `log/otel` | `github.com/david-aggeler/keel/log/otel` | Optional OpenTelemetry log exporter bridge (OTLP). Quarantined sibling: only importing it pulls in the OpenTelemetry SDK; core `log` stays dependency-free. |
 | `log/recent` | `github.com/david-aggeler/keel/log/recent` | Optional in-memory recent-log tail `slog.Handler` with level-based retention policy. |
 | `log/retention` | `github.com/david-aggeler/keel/log/retention` | Age, size, and compression retention policies (`Apply`, `Plan`, `Gzip`, writer locks) for sets of finished log files. |
-| `redact` | `github.com/david-aggeler/keel/redact` | High-performance redaction engine (`Default`, `NewBuilder`, `Engine`, line-oriented `Writer`, `Check`, `Find`), structured credentials (`Secret`, `SecretURL`), and keyed pseudonyms (`Pseudonym`). |
-| `redact/redactcheck` | `github.com/david-aggeler/keel/redact/redactcheck` | Test check (`RawAccess`, `RawAccessIn`) proving `Secret.Expose`, `Secret.Reader`, and `SecretURL.Expose` are called only at allowed sites in a consumer module. |
-| `redact/redacttest` | `github.com/david-aggeler/keel/redact/redacttest` | Independent redaction canary test kit (`Variants`, `Emit`, `CleanLines`, `Sweep`, including gzip-compressed files). |
-| `exec` | `github.com/david-aggeler/keel/exec` | `ProcessStart` — the single seam for launching subprocesses with uniform lifecycle observability (START, streamed output, failure tail, END), bounded capture, structured secret environments (`Env`), and `DecideCLIOutcome`. |
+| `secret` | `github.com/david-aggeler/keel/secret` | Opaque credential carriers (`Value`, `URL`, `URLBuilder`), the write-only `Cleartext` form, marker-refusing loaders (`New`, `LookupEnv`, `ReadFile`, `ParseURL`, `ParseBearer`), header setters, and the experimental `TokenExchanger` boundary. |
+| `secret/secretcheck` | `github.com/david-aggeler/keel/secret/secretcheck` | Test check (`NoCleartextAccess`, `NoCleartextAccessIn`) proving `Use`, `Cleartext`, `ApplyBearer`, and `ApplyBasic` of a carrier are referenced only at allowed places in a consumer module. |
+| `redact` | `github.com/david-aggeler/keel/redact` | High-performance redaction engine (`Default`, `NewBuilder`, `Engine`, line-oriented `Writer`, `Check`, `Find`), registration of `secret.Value` and `secret.URL` carriers (`AddSecret`, `AddSecretURL`, `AddConfig`), and keyed pseudonyms (`Pseudonym`). |
+| `redact/redacttest` | `github.com/david-aggeler/keel/redact/redacttest` | Independent redaction canary test kit (`Variants`, `WriteVariants`, `CleanLines`, `Sweep`, including gzip-compressed files). |
+| `exec` | `github.com/david-aggeler/keel/exec` | `Start` — the single seam for launching subprocesses with uniform lifecycle observability (START, streamed output, failure tail, END), bounded capture, structured secret environments (`Env`), secret stdin (`Request.SecretStdin`), and `DecideCLIOutcome`. |
 | `exec/claude` | `github.com/david-aggeler/keel/exec/claude` | Adapter for headless `claude -p` invocations: streaming JSON output, usage/cost/turn metrics, permission denials, stub-tested. |
 | `exec/codex` | `github.com/david-aggeler/keel/exec/codex` | Adapter for headless `codex exec --json` invocations: prompt in, streaming JSONL events out, thread id, determinate result/error contract, stub-tested. |
 | `cli` | `github.com/david-aggeler/keel/cli` | Shared command tree (`CommandSpec`), global flag parsing (`Start`), dispatch, generated help, and `UsageError` contract for first-party developer CLIs. |
@@ -182,19 +188,21 @@ Apache-2.0 — see [LICENSE](LICENSE).
 
 Direct import edges between public keel packages:
 
+- `redact` → `secret`
 - `log/retention` → `lock`
-- `log` → `redact`, `term`, `log/retention`
+- `log` → `redact`, `secret`, `term`, `log/retention`
 - `cli` → `log`, `term`
-- `exec` → `log`, `redact`
+- `exec` → `log`, `redact`, `secret`
 - `exec/claude`, `exec/codex` → `exec`, `log`
 - `worktree` → `exec`
 - `worktree/replicate` → `worktree`
 - `testbridge` → `cli`, `vscode`
 
-Standalone public packages (import no other keel package): root `keel`, `lock`,
-`term`, `log/logtest`, `log/recent`, `log/otel`, `redact/redactcheck`,
-`redact/redacttest`, and `vscode`. (`redact` imports no other public keel
-package — only the standard library and internal keel helpers.)
+Standalone public packages (import no other keel package): root `keel`,
+`secret`, `secret/secretcheck`, `lock`, `term`, `log/logtest`, `log/recent`,
+`log/otel`, `redact/redacttest`, and `vscode`. `secret` is the leaf below
+`redact`, `log`, and `exec`: it imports only the standard library and internal
+keel helpers.
 
 No external dependencies appear in any public package except `log/otel` (which
 pulls in the OpenTelemetry SDK), and the module has no `replace` directives.
@@ -242,6 +250,7 @@ import (
 
     logging "github.com/david-aggeler/keel/log"
     "github.com/david-aggeler/keel/redact"
+    "github.com/david-aggeler/keel/secret"
 )
 
 // Default masks built-in credential forms without modifying clean input.
@@ -249,8 +258,8 @@ masked := redact.Default().RedactString(rawLine)
 _ = masked
 
 // Register known secrets, keyed aliases, and consumer rules via NewBuilder.
-token := redact.NewSecret("example-token")
-key := redact.NewSecret("example-signing-key-0123456789")
+token := secret.New("example-token")
+key := secret.New("example-signing-key-0123456789")
 alias, err := redact.Pseudonym(key, "user", "alice")
 if err != nil {
     // handle
@@ -274,75 +283,86 @@ _ = rw.Close()
 logger, err := logging.New(logging.Config{Service: "demo", Redactor: engine})
 ```
 
-Structured credentials (`redact.Secret`, `redact.SecretURL`, and `exec.Env`
-including `SetGitCredential`):
+Structured credentials (`secret.Value`, `secret.URL`, `exec.Env` including
+`SetGitCredential`, and `Request.SecretStdin`):
 
 ```go
 import (
-    "context"
-    "io"
     "net/http"
 
     procexec "github.com/david-aggeler/keel/exec"
     "github.com/david-aggeler/keel/redact"
+    "github.com/david-aggeler/keel/secret"
 )
 
-// ParseBearer returns an opaque Secret; ApplyBearer/ApplyBasic populate headers
+// ParseBearer returns an opaque Value; ApplyBearer/ApplyBasic populate headers
 // without formatting the raw value into logs or JSON.
-tok, ok := redact.ParseBearer(authHeader)
+tok, ok := secret.ParseBearer(authHeader)
 if ok {
     req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.example.invalid", nil)
     _ = tok.ApplyBearer(req.Header)
     _ = tok.ApplyBasic(req.Header, "bot") // alternative Basic-auth header
-    raw := tok.Expose()                   // audited raw string escape hatch
-    r := tok.Reader()                     // opaque io.Reader for stream consumers
-    _, _ = io.Copy(io.Discard, r)
-    _ = raw
+    // Use lends the cleartext to one callback and clears the copy afterwards.
+    _ = tok.Use(func(cleartext []byte) error { return sign(cleartext) })
 }
 
-// ParseSecretURL keeps scheme, host, and path readable while masking credentials.
-dsn, err := redact.ParseSecretURL(rawDSN)
+// ParseURL keeps scheme, host, and path readable while masking credentials.
+dsn, err := secret.ParseURL(rawDSN)
+if err != nil {
+    // handle
+}
+
+// Register the carriers of a configuration value with the engine of a logger.
+engine, err := redact.NewBuilder().AddConfig(&cfg).Build()
 if err != nil {
     // handle
 }
 
 // Pass typed secrets to child processes. SetGitCredential feeds git over a
 // one-shot pipe file descriptor on Unix — never in env or argv.
-gitToken := redact.NewSecret("example-token")
+gitToken := secret.New("example-token")
 env := procexec.NewEnv().
     Inherit("PATH").
     SetSecret("API_TOKEN", tok).
     SetSecretURL("DATABASE_URL", dsn).
     SetGitCredential("https://git.example.invalid", "bot", gitToken)
 
-proc, err := procexec.ProcessStart(ctx, procexec.Request{
+proc, err := procexec.Start(ctx, procexec.Request{
     Program: "git",
     Args:    []string{"ls-remote", "https://git.example.invalid/org/repo.git"},
     Env:     env,
     Logger:  logger,
 })
+
+// SecretStdin writes the secret to the child's stdin and masks it in the run.
+password := secret.New("example-password")
+proc, err = procexec.Start(ctx, procexec.Request{
+    Program:     "psql",
+    SecretStdin: &password,
+    Logger:      logger,
+})
 ```
 
-Checking raw-secret access boundaries (`redact/redactcheck`) and running canary
+Checking cleartext access boundaries (`secret/secretcheck`) and running canary
 leak sweeps (`redact/redacttest`) in tests:
 
 ```go
 import (
     "testing"
 
-    "github.com/david-aggeler/keel/redact/redactcheck"
     "github.com/david-aggeler/keel/redact/redacttest"
+    "github.com/david-aggeler/keel/secret/secretcheck"
 )
 
-func TestRawSecretAccess(t *testing.T) {
-    // Fails if any non-test code outside the allowed entries calls
-    // Secret.Expose, Secret.Reader, or SecretURL.Expose.
-    redactcheck.RawAccess(t, "example.com/app/auth.SignRequest")
+func TestCleartextAccess(t *testing.T) {
+    // Fails if any non-test code outside the allowed entries references Use,
+    // Cleartext, ApplyBearer, or ApplyBasic of a keel/secret carrier.
+    secretcheck.NoCleartextAccess(t, "example.com/app/auth.SignRequest")
 }
 
 func TestRedactionCanary(t *testing.T) {
     canaries := []string{"example-canary-token"}
-    if err := redacttest.Emit(redactingWriter, canaries); err != nil {
+    if err := redacttest.WriteVariants(redactingWriter, canaries); err != nil {
         t.Fatal(err)
     }
     hits, err := redacttest.Sweep([]string{logPath}, canaries)
@@ -361,7 +381,7 @@ func TestRedactionCanary(t *testing.T) {
 import procexec "github.com/david-aggeler/keel/exec"
 
 output := procexec.NewCapture(1024 * 1024) // caller owns the retained bytes
-proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
+proc, err := procexec.Start(context.Background(), procexec.Request{
     Stdout:  output,
     Program: "echo",
     Args:    []string{"hello from keel/exec"},
@@ -370,7 +390,7 @@ proc, err := procexec.ProcessStart(context.Background(), procexec.Request{
 if err != nil {
     // handle
 }
-_, err = proc.Wait() // ProcessStart returns immediately; Wait blocks
+_, err = proc.Wait() // Start returns immediately; Wait blocks
 if err != nil {
     // handle
 }

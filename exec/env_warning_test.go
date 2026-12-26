@@ -12,6 +12,7 @@ import (
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/log/logtest"
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-211, keel/ac-996
@@ -32,11 +33,12 @@ func TestEnvironmentWarnings(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			req := procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", redact.NewSecret(tc.value))}
+			req := procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", secret.New(tc.value))}
 			label := "A"
 			if tc.stdin {
 				req.Env = procexec.NewEnv()
-				req.Stdin = redact.NewSecret(tc.value).Reader()
+				s := secret.New(tc.value)
+				req.SecretStdin = &s
 				label = "stdin"
 			}
 			if enabled {
@@ -81,7 +83,7 @@ func TestEnvironmentDebugNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer l.Close()
-	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", redact.NewSecret("canary-7f3a9c")), Logger: l})
+	p, err := procexec.Start(context.Background(), procexec.Request{Program: "/bin/true", Env: procexec.NewEnv().Set("B", "vb").SetSecret("A", secret.New("canary-7f3a9c")), Logger: l})
 	if err != nil {
 		t.Fatal(err)
 	}

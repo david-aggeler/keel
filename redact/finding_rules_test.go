@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/david-aggeler/keel/redact"
+	"github.com/david-aggeler/keel/secret"
 )
 
 // DHF-TEST: keel/requirement-215, keel/ac-1071
 func TestFindingRulesKeepARegisteredValueUnderAGrammarRule(t *testing.T) {
 	const v = "push-value-7f3a9c"
-	e, err := redact.NewBuilder().AddSecret("push", redact.NewSecret(v)).Build()
+	e, err := redact.NewBuilder().AddSecret("push", secret.New(v)).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
