@@ -32,11 +32,26 @@ type desiredStateReportKey struct{}
 // canonical test-bridge command is executing.
 // DHF-REQ: keel/requirement-58
 type Runtime struct {
-	Root     string
+	// Root is the workspace root directory used for config files, run locks,
+	// run streams, and provider requests. When empty, the bridge falls back to
+	// Workspace.Root from the Bridge.
+	Root string
+	// Protocol receives canonical protocol JSON documents and line-delimited
+	// JSON run events emitted by command handlers. When nil, protocol output
+	// is discarded through io.Discard.
 	Protocol io.Writer
-	Logger   *slog.Logger
-	Now      func() time.Time
-	RunID    func() string
+	// Logger receives structured diagnostic records for command dispatch,
+	// config outcomes, probe timeouts, stale lock recovery, and terminal run
+	// events. When nil, the bridge emits no log records.
+	Logger *slog.Logger
+	// Now returns the clock time used to stamp desired-state documents, run
+	// events, and generated run identifiers. When nil, time.Now is used.
+	Now func() time.Time
+	// RunID generates the identifier for each run invocation, which also names
+	// the run stream file and serves as the run lock token. When nil or when
+	// it returns an empty string, the bridge formats an identifier from the
+	// current timestamp using Now or time.Now.
+	RunID func() string
 	// ProbeDeadline bounds one desired-state probe execution. Zero selects
 	// DefaultDesiredStateProbeDeadline.
 	//
@@ -69,7 +84,8 @@ func WithRuntime(ctx context.Context, rt Runtime) context.Context {
 	return context.WithValue(ctx, runtimeKey{}, rt)
 }
 
-// RuntimeFrom returns the Runtime stored in ctx.
+// RuntimeFrom returns the Runtime stored in ctx by WithRuntime. It returns the
+// zero Runtime and false when ctx carries no Runtime.
 func RuntimeFrom(ctx context.Context) (Runtime, bool) {
 	rt, ok := ctx.Value(runtimeKey{}).(Runtime)
 	return rt, ok
@@ -88,8 +104,20 @@ func DesiredStateReportRequested(ctx context.Context) bool {
 
 // Workspace identifies the consumer workspace in protocol envelopes.
 type Workspace struct {
-	Root       string
-	Node       string
+	// Root is the consumer workspace root directory. The bridge uses it when
+	// Runtime.Root is empty; if both are empty, relative paths resolve against
+	// the current working directory.
+	Root string
+	// Node is the single-segment consumer identifier stamped onto protocol
+	// envelopes and used to build the desired-state anchor identifier. It must
+	// not contain "::", or command dispatch fails with
+	// ErrInvalidDesiredStateNode. When empty, desired-state derivation uses
+	// "testbridge" and envelopes fall back to the base name of Root or
+	// "unknown".
+	Node string
+	// ModulePath is the consumer module path carried alongside workspace
+	// metadata for discovery documents. An empty string has no effect on
+	// bridge dispatch.
 	ModulePath string
 }
 
@@ -110,16 +138,37 @@ type DesiredStateProvider interface {
 //
 // DHF-REQ: keel/requirement-77
 type DesiredStateDeclaration struct {
-	Groups         []DesiredStateGroup
+	// Groups lists the consumer-declared desired-state clusters to probe and
+	// render. When nil or empty, the bridge derives no desired-state groups or
+	// rows.
+	Groups []DesiredStateGroup
+	// TeardownPolicy describes how owned resources are cleaned up after a run,
+	// copied into the emitted DesiredStateDocument. When empty, no teardown
+	// policy text is reported.
 	TeardownPolicy string
 }
 
 // DesiredStateGroup is a consumer-declared desired-state row cluster.
 type DesiredStateGroup struct {
-	Label             string
-	Order             int
+	// Label is the human-readable group name and the source of the derived
+	// group identifier segment and ExclusiveGroupResetRequest.GroupLabel. An
+	// empty string fails ValidateDocument.
+	Label string
+	// Order is an integer sort key that orders derived groups in ascending
+	// order during discovery while preserving declaration order for ties. Zero
+	// sorts before positive values and is copied into the DesiredStateDocument
+	// as given.
+	Order int
+	// MutuallyExclusive marks a group where at most one concrete row may be
+	// active at a time, causing the bridge to synthesize an Unknown State
+	// reset peer and keep the group item itself not runnable. When false, each
+	// row is evaluated independently without a synthesized reset peer.
 	MutuallyExclusive bool
-	Rows              []DesiredStateRow
+	// Rows lists the consumer-declared resources in this group, evaluated in
+	// slice order. When nil or empty in a group that is not mutually
+	// exclusive, no row items are derived and DesiredStateDocument validation
+	// rejects the empty group.
+	Rows []DesiredStateRow
 }
 
 // DesiredStateRow is the consumer registration contract for one desired-state
@@ -131,14 +180,39 @@ type DesiredStateGroup struct {
 //
 // DHF-REQ: keel/requirement-75
 type DesiredStateRow struct {
-	RunID    string
+	// RunID is the test identifier used to run or reconcile this row, and must
+	// be unique across a DesiredStateDocument when non-empty. When empty, the
+	// row is informational only and cannot be run.
+	RunID string
+	// Resource names the dependency or environment resource this row
+	// represents and keys per-pass probe caching. An empty string fails
+	// ValidateDocument.
 	Resource string
-	Kind     string
-	Desired  string
-	Detail   string
+	// Kind classifies the resource using the desired-state schema vocabulary
+	// ("tool", "dependency", "binary", "host-port-set", "fixture-data",
+	// "credential", "service", or "unknown"). An empty or unrecognized value
+	// fails ValidateDocument.
+	Kind string
+	// Desired states the target condition expected for Resource and appears in
+	// the derived discovery label. An empty string fails ValidateDocument.
+	Desired string
+	// Detail holds optional supplementary text copied into the derived
+	// DesiredStateRow and used to distinguish anonymous row identifiers. When
+	// empty, no extra detail is attached.
+	Detail string
+	// Reusable reports whether an already satisfied resource may be reused
+	// across runs, copied into the derived DesiredStateRow. False marks the
+	// resource as not reusable.
 	Reusable bool
-	Owned    bool
-	Probe    DesiredStateProbe
+	// Owned reports whether the devtool owns the lifecycle and teardown of the
+	// resource, copied into the derived DesiredStateRow. False means the
+	// resource is externally managed.
+	Owned bool
+	// Probe inspects live state for this row and runs at most once per
+	// derivation pass under the pass deadline (and runs again after a handled
+	// reconcile). A nil Probe fails derivation with a "keel/testbridge:"
+	// error.
+	Probe DesiredStateProbe
 }
 
 // DesiredStateProbe derives the live state for one desired-state row.
@@ -148,15 +222,27 @@ type DesiredStateProbe func(context.Context, DesiredStateProbeRequest) DesiredSt
 // DesiredStateProbeRequest describes the row probe invocation.
 // DHF-REQ: keel/requirement-75, keel/requirement-129
 type DesiredStateProbeRequest struct {
+	// RunID is the RunID declared on the DesiredStateRow being probed. It is
+	// empty for informational rows that declare no RunID.
 	RunID string
-	Root  string
+	// Root is the resolved workspace root directory from Runtime.Root or
+	// Workspace.Root. It is empty only when neither source supplies a root.
+	Root string
 }
 
 // DesiredStateProbeResult is the state observed by a desired-state row probe.
 type DesiredStateProbeResult struct {
-	Current   string
+	// Current is the observed state of the resource returned by the probe.
+	// When empty, derivation substitutes "unknown".
+	Current string
+	// Satisfied reports whether Current satisfies the row's Desired state,
+	// deriving status "satisfied", action "reuse", and active true. When
+	// false, derivation produces status "reconcilable", action
+	// "reconcile_during_run", and active false.
 	Satisfied bool
-	Message   string
+	// Message explains the probe verdict for display and run events. When
+	// empty, derivation formats "<Resource> is <status>".
+	Message string
 }
 
 const (
@@ -343,20 +429,43 @@ type LaneFileProvider interface {
 
 // LaneFile is the bridge-written .vscode/test-lanes.json document.
 type LaneFile struct {
-	Version int         `json:"version"`
-	Lanes   []LaneEntry `json:"lanes"`
+	// Version is the schema version written to .vscode/test-lanes.json. When
+	// zero, detect-lanes defaults it to 1 before encoding.
+	Version int `json:"version"`
+	// Lanes holds the lane entries persisted to .vscode/test-lanes.json in
+	// emission order. When nil, detect-lanes normalizes it to an empty JSON
+	// array before encoding.
+	Lanes []LaneEntry `json:"lanes"`
 }
 
 // LaneEntry is one persisted lane row in a bridge-written lane file.
 // DHF-REQ: keel/requirement-51
 type LaneEntry struct {
-	ID                string              `json:"id"`
-	Label             string              `json:"label"`
-	Description       string              `json:"description"`
-	Framework         string              `json:"framework,omitempty"`
-	RequiredResources []string            `json:"required_resources,omitempty"`
-	Members           []map[string]string `json:"members"`
-	Prerequisites     []string            `json:"prerequisites"`
+	// ID is the lane identifier written to .vscode/test-lanes.json and
+	// reported in detect-lanes output events. An empty string is encoded as ""
+	// without defaulting.
+	ID string `json:"id"`
+	// Label is the display name for the lane in .vscode/test-lanes.json. An
+	// empty string is encoded as "" without defaulting.
+	Label string `json:"label"`
+	// Description summarizes what the lane runs for display in
+	// .vscode/test-lanes.json. An empty string is encoded as "".
+	Description string `json:"description"`
+	// Framework names the test framework that executes the lane. When empty,
+	// the field is omitted from the JSON output.
+	Framework string `json:"framework,omitempty"`
+	// RequiredResources lists the desired-state resource names the lane
+	// depends on. When nil or empty, the field is omitted from the JSON
+	// output.
+	RequiredResources []string `json:"required_resources,omitempty"`
+	// Members lists key-value descriptors identifying the test targets
+	// belonging to the lane. A nil slice is encoded as JSON null; use an empty
+	// slice to encode [].
+	Members []map[string]string `json:"members"`
+	// Prerequisites lists prerequisite names or lane identifiers required
+	// before running the lane. A nil slice is encoded as JSON null; use an
+	// empty slice to encode [].
+	Prerequisites []string `json:"prerequisites"`
 }
 
 type bridgeLanesFile struct {
@@ -388,9 +497,17 @@ type lockExemptRunner interface {
 
 // RunRequest is the package-owned runner invocation contract.
 type RunRequest struct {
-	IDs   []string
+	// IDs lists the resolved canonical test identifiers to execute in order.
+	// The bridge invokes Runner.Run and StateClearer.ClearState only with a
+	// non-empty slice; an empty slice means there is nothing to run.
+	IDs []string
+	// RunID is the identifier assigned to the enclosing run invocation,
+	// matching the run identifier stamped on emitted run events. It is empty
+	// only when constructed directly without a run identifier.
 	RunID string
-	Root  string
+	// Root is the resolved workspace root directory from Runtime.Root or
+	// Workspace.Root. It is empty only when neither source supplies a root.
+	Root string
 }
 
 // NewCommandSpec returns a dispatch root for the canonical protocol token:
@@ -1288,11 +1405,22 @@ func runDesiredStateSelections(ctx context.Context, bridge Bridge, requests []ru
 //
 // DHF-REQ: keel/requirement-75
 type DesiredStateReconcileRequest struct {
-	RunID    string
+	// RunID is the RunID of the DesiredStateRow being reconciled. The bridge
+	// only dispatches rows with a non-empty RunID; an empty string occurs only
+	// in a directly constructed request.
+	RunID string
+	// Resource is the Resource name copied from the DesiredStateRow being
+	// reconciled. It is empty only when the row declared no Resource.
 	Resource string
-	Kind     string
-	Desired  string
-	Root     string
+	// Kind is the resource classification copied from the DesiredStateRow
+	// being reconciled. It is empty only when the row declared no Kind.
+	Kind string
+	// Desired is the target condition copied from the DesiredStateRow being
+	// reconciled. It is empty only when the row declared no Desired value.
+	Desired string
+	// Root is the resolved workspace root directory from Runtime.Root or
+	// Workspace.Root. It is empty only when neither source supplies a root.
+	Root string
 }
 
 // DesiredStateRowReconciler is an optional consumer interface: perform the
@@ -1336,9 +1464,17 @@ func reconcileDesiredStateRow(ctx context.Context, bridge Bridge, root string, r
 // ExclusiveGroupResetRequest identifies the mutually-exclusive desired-state group
 // whose synthesized Unknown State reset peer was run.
 type ExclusiveGroupResetRequest struct {
+	// GroupLabel is the Label of the mutually exclusive DesiredStateGroup
+	// being reset. It is empty only when constructed directly without a group
+	// label.
 	GroupLabel string
-	RunID      string
-	Root       string
+	// RunID is the synthesized Unknown State test identifier that triggered
+	// the reset, used as TestID on output events emitted during reset. It is
+	// empty only when constructed directly without an identifier.
+	RunID string
+	// Root is the resolved workspace root directory from Runtime.Root or
+	// Workspace.Root. It is empty only when neither source supplies a root.
+	Root string
 }
 
 // ExclusiveGroupResetter is an optional consumer interface: deactivate
@@ -2509,7 +2645,10 @@ func boolPtr(v bool) *bool { return &v }
 // DHF-REQ: keel/requirement-33
 type RunError struct {
 	code int
-	Err  error
+	// Err is the underlying error that caused the run to fail, returned by
+	// Unwrap. When nil or when its message is empty, Error formats the exit
+	// code as "keel/testbridge: run exited N" instead.
+	Err error
 }
 
 // Error renders the run failure with exactly one keel/testbridge: prefix:

@@ -17,17 +17,47 @@ import (
 // Variant is one distinct encoding of a test value.
 // DHF-REQ: keel/requirement-216
 type Variant struct {
+	// Encoding names the encoding form of Bytes.
+	// Callers read Encoding to identify which encoded form a variant represents.
+	// Variants sets Encoding to "exact", "query", "path", "json_html", "json", "base64_0", "base64_1", or "base64_2".
+	// Variants never sets Encoding to the empty string.
+	// The empty string indicates an unset encoding.
 	Encoding string
-	Bytes    []byte
+
+	// Bytes holds the encoded sequence of bytes for Encoding.
+	// Callers search output or compare test data against Bytes.
+	// Variants never returns a nil or empty Bytes slice.
+	// A nil or empty slice represents no encoded bytes.
+	Bytes []byte
 }
 
 // Hit locates a value in a file, counting decompressed bytes for gzip files.
 // DHF-REQ: keel/requirement-216
 type Hit struct {
-	Path       string
-	Offset     int64
+	// Path is the file path where Sweep found the match.
+	// Sweep copies Path unchanged from its paths argument.
+	// Callers use Path to identify which searched file contains the match.
+	// Sweep never returns an empty Path.
+	// The empty string indicates an unset path.
+	Path string
+
+	// Offset is the zero-based position of the match in bytes from the start of the file content.
+	// For paths ending in ".gz", Offset counts bytes in the decompressed content.
+	// Callers use Offset to locate the matched bytes inside the file.
+	// Zero is a valid offset that locates a match at the first byte.
+	Offset int64
+
+	// ValueIndex is the zero-based index into the values slice passed to Sweep.
+	// Callers use ValueIndex to identify which input value matched.
+	// Zero is a valid index that refers to the first element of values.
 	ValueIndex int
-	Encoding   string
+
+	// Encoding names the matched form of the value.
+	// Sweep copies Encoding from the matched Variant.Encoding.
+	// Callers use Encoding to see which encoded representation appeared in the file.
+	// Sweep never returns an empty Encoding.
+	// The empty string indicates an unset encoding.
+	Encoding string
 }
 
 // Variants returns distinct encodings in matching precedence order.
