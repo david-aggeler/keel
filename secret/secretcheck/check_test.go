@@ -88,12 +88,12 @@ func TestSetterTypes(t *testing.T) {
 	t.Chdir(secretcheck.CopyFixture(t, "setters"))
 	out, err := goTest(t)
 	assertFindings(t, out, err, []string{
-		"setters.go:32:6: example.test/setters.Defined references Value.ApplyBearer outside the allowed places",
-		"setters.go:36:6: example.test/setters.Embedded references Value.ApplyBearer outside the allowed places",
-		"setters.go:45:6: example.test/setters.Interface references Value.ApplyBearer outside the allowed places",
-		"setters.go:49:6: example.test/setters.Custom references Value.ApplyBearer outside the allowed places",
-		"setters.go:53:6: example.test/setters.MethodValue references Value.ApplyBasic outside the allowed places",
-		"setters.go:57:6: example.test/setters.MethodExpression references Value.ApplyBearer outside the allowed places",
+		"setters.go:39:6: example.test/setters.Defined references Value.ApplyBearer outside the allowed places",
+		"setters.go:44:6: example.test/setters.Embedded references Value.ApplyBearer outside the allowed places",
+		"setters.go:55:6: example.test/setters.Interface references Value.ApplyBearer outside the allowed places",
+		"setters.go:60:6: example.test/setters.Custom references Value.ApplyBearer outside the allowed places",
+		"setters.go:65:6: example.test/setters.MethodValue references Value.ApplyBasic outside the allowed places",
+		"setters.go:70:6: example.test/setters.MethodExpression references Value.ApplyBearer outside the allowed places",
 	})
 }
 
