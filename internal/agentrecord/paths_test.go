@@ -346,7 +346,36 @@ exit 0
 		if err == nil {
 			t.Fatal("exchange with an exited child succeeded")
 		}
+		// Step 1 was answered before the exit; only a later step may fail.
+		if strings.Contains(err.Error(), "request 1") {
+			t.Fatalf("step 1 failed although the child answered it: %v", err)
+		}
+		if !strings.Contains(err.Error(), "write request") && !strings.Contains(err.Error(), "request 2") {
+			t.Fatalf("error does not name the step after the exit: %v", err)
+		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("Record blocked after the child exited")
+	}
+}
+
+// TestAwaitResponseReturnsQueuedResponseAfterExit: a CLI that answers the
+// awaited request and then exits leaves the id queued and done closed at
+// the same time. The queued answer wins every time.
+// DHF-TEST: keel/requirement-238
+func TestAwaitResponseReturnsQueuedResponseAfterExit(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	for i := 0; i < 500; i++ {
+		responses := make(chan string, 4)
+		responses <- "0"
+		responses <- "1"
+		if err := awaitResponse(responses, "1", done); err != nil {
+			t.Fatalf("run %d: %v", i, err)
+		}
+	}
+	responses := make(chan string, 4)
+	responses <- "0"
+	if err := awaitResponse(responses, "1", done); err == nil || !strings.Contains(err.Error(), "request 1") {
+		t.Fatalf("missing response after exit: err = %v, want the exited error naming request 1", err)
 	}
 }

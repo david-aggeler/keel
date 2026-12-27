@@ -2,6 +2,7 @@ package agentrecord
 
 import (
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -327,5 +328,38 @@ func TestBoxLiteralsSkipGenericTempDir(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("TMPDIR %q not kept as a literal", private)
+	}
+}
+
+// TestBoxLiteralsHoldProductionHostAndUser: the recorder's second pass
+// searches for the box host name and user name as whole-token literals
+// (ac-1160). The package TestMain stubs hostIdentity, so this test calls
+// boxLiterals directly.
+// DHF-TEST: keel/requirement-238
+func TestBoxLiteralsHoldProductionHostAndUser(t *testing.T) {
+	want := map[string]string{}
+	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
+		want["<host>"] = host
+	}
+	if u, err := user.Current(); err == nil && strings.TrimSpace(u.Username) != "" {
+		want["<user>"] = u.Username
+	}
+	if len(want) == 0 {
+		t.Skip("box reports no host name and no user name")
+	}
+	got := boxLiterals()
+	for placeholder, value := range want {
+		found := false
+		for _, l := range got {
+			if l.Placeholder == placeholder && l.Value == value {
+				found = true
+				if !l.Word {
+					t.Errorf("%s literal %q is not a whole-token literal", placeholder, value)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("boxLiterals() has no %s literal %q: %+v", placeholder, value, got)
+		}
 	}
 }

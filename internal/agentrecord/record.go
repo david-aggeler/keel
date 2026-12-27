@@ -551,7 +551,19 @@ func awaitResponse(responses <-chan string, id string, done <-chan struct{}) err
 				return nil
 			}
 		case <-done:
-			return fmt.Errorf("the CLI exited before the response to request %s", id)
+			// The run ends only after the stdout copy has queued every
+			// response, so a CLI that answered and then exited has its id
+			// in responses. Drain it before reporting the exit.
+			for {
+				select {
+				case got := <-responses:
+					if got == id {
+						return nil
+					}
+				default:
+					return fmt.Errorf("the CLI exited before the response to request %s", id)
+				}
+			}
 		case <-timeout:
 			return fmt.Errorf("no response to request %s within 90s", id)
 		}
