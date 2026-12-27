@@ -171,15 +171,23 @@ func writeString(out *bytes.Buffer, s string) {
 // hostIdentityKind is the finding kind for a host-identity literal.
 const hostIdentityKind = "host_identity"
 
+// recorderPlaceholders are the placeholder texts the recorder writes. They
+// are its own text, never host identity.
+var recorderPlaceholders = []string{
+	phString, phPath, phID, "<workdir>", "<config_home>", "<home>", "<host>", "<user>", "<tmp>",
+}
+
 // Findings is the second pass: the keel/redact default rule ids and
-// host_identity for each literal found in data. It never returns a value.
+// host_identity for each literal found in data. A literal inside a
+// placeholder the recorder writes is not a finding. It never returns a value.
 func Findings(data []byte, literals []Literal) []string {
 	kinds := map[string]bool{}
 	for _, f := range redact.Default().Find(data) {
 		kinds[f.Rule] = true
 	}
+	masked := maskPlaceholders(data, literals)
 	for _, l := range literals {
-		if strings.TrimSpace(l.Value) != "" && bytes.Contains(data, []byte(l.Value)) {
+		if strings.TrimSpace(l.Value) != "" && bytes.Contains(masked, []byte(l.Value)) {
 			kinds[hostIdentityKind] = true
 		}
 	}
@@ -188,5 +196,21 @@ func Findings(data []byte, literals []Literal) []string {
 		out = append(out, k)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// maskPlaceholders replaces each placeholder text in data with a NUL byte, so
+// a literal that is a substring of a placeholder (a user named "tmp") does not
+// match inside it.
+func maskPlaceholders(data []byte, literals []Literal) []byte {
+	out := data
+	for _, ph := range recorderPlaceholders {
+		out = bytes.ReplaceAll(out, []byte(ph), []byte{0})
+	}
+	for _, l := range literals {
+		if l.Placeholder != "" {
+			out = bytes.ReplaceAll(out, []byte(l.Placeholder), []byte{0})
+		}
+	}
 	return out
 }

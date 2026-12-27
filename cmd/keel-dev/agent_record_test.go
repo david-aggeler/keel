@@ -9,6 +9,8 @@ import (
 )
 
 // TestRecordedFixtureSet is the gate fixture check over the committed tree.
+// It runs with TMPDIR unset and with TMPDIR set to a box-specific directory:
+// the result must not depend on the TMPDIR of the box.
 //
 // DHF-TEST: keel/requirement-238 (keel/ac-1158, keel/ac-1159)
 func TestRecordedFixtureSet(t *testing.T) {
@@ -17,8 +19,13 @@ func TestRecordedFixtureSet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := agentrecord.CheckFiles(root, files); err != nil {
-		t.Fatal(err)
+	for name, tmpdir := range map[string]string{"TMPDIR unset": "", "TMPDIR set": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TMPDIR", tmpdir)
+			if err := agentrecord.CheckFiles(root, files); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 

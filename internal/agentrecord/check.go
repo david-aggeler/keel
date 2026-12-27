@@ -138,12 +138,19 @@ func hasLinePrefix(data []byte, prefix string) bool {
 	return false
 }
 
+// genericTempDirs are system temporary directories every box has. They
+// identify no host, so they are never a host-identity literal.
+var genericTempDirs = map[string]bool{"/": true, "/tmp": true, "/var/tmp": true, "/private/tmp": true, "/dev/shm": true}
+
 // boxLiterals are the home path, host name, user name and temporary
-// directory of the running box.
+// directory of the running box. The temporary directory counts only when it
+// is specific to this box: with TMPDIR unset or set to a generic system path
+// such as /tmp, the fixture check and the second pass give the same result.
 func boxLiterals() []Literal {
-	l := []Literal{{os.TempDir(), "<tmp>"}}
-	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
-		l = append(l, Literal{tmp, "<tmp>"})
+	tmp := os.TempDir()
+	l := appendTempLiteral(nil, tmp)
+	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
+		l = appendTempLiteral(l, resolved)
 	}
 	if home, err := os.UserHomeDir(); err == nil {
 		l = append(l, Literal{home, "<home>"})
@@ -155,4 +162,17 @@ func boxLiterals() []Literal {
 		l = append(l, Literal{u.Username, "<user>"})
 	}
 	return l
+}
+
+func appendTempLiteral(l []Literal, dir string) []Literal {
+	dir = filepath.Clean(dir)
+	if genericTempDirs[dir] {
+		return l
+	}
+	for _, have := range l {
+		if have.Value == dir {
+			return l
+		}
+	}
+	return append(l, Literal{dir, "<tmp>"})
 }

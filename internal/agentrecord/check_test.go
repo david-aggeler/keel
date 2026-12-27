@@ -129,3 +129,69 @@ func TestCheckFilesRefusesDefects(t *testing.T) {
 		})
 	}
 }
+
+// The fixture check does not depend on the TMPDIR of the box: a generic
+// system temp path such as /tmp is not host identity, and the recorder's own
+// placeholder text never counts as a finding. A temp dir specific to the box
+// still does.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1158)
+func TestCheckFilesIndependentOfTMPDIR(t *testing.T) {
+	private := t.TempDir()
+	for name, tmpdir := range map[string]string{"unset": "", "set": private} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("TMPDIR", tmpdir)
+			tree := completeTree()
+			dir := "testdata/recorded/codex/success/"
+			tree[dir+"manifest.json"] = strings.Replace(manifestJSON("codex", "success", KindRun),
+				`"env_profile":"base"`, `"env_profile":"base; HOME=<config_home>; TMPDIR=<tmp>/tmp"`, 1)
+			tree[dir+"stdout.jsonl"] = `{"type":"item","text":"wrote /tmp/out.txt and /var/tmp/x"}` + "\n"
+			root := t.TempDir()
+			if err := CheckFiles(root, writeTree(t, root, tree)); err != nil {
+				t.Fatalf("TMPDIR %s: tree refused: %v", name, err)
+			}
+			if tmpdir == "" {
+				return
+			}
+			// Positive control: the box-specific temp dir is still found.
+			tree[dir+"stderr.txt"] = "temp at " + private + "/x\n"
+			root = t.TempDir()
+			err := CheckFiles(root, writeTree(t, root, tree))
+			if err == nil || !strings.Contains(err.Error(), "codex/success/stderr.txt: redact.Default() finds host_identity") {
+				t.Fatalf("box-specific temp dir not found: %v", err)
+			}
+		})
+	}
+}
+
+// DHF-TEST: keel/requirement-238 (keel/ac-1160)
+func TestFindingsIgnorePlaceholderText(t *testing.T) {
+	literals := []Literal{{"tmp", "<user>"}, {"/srv/box", "<tmp>"}}
+	if got := Findings([]byte("TMPDIR=<tmp>/x; HOME=<config_home>; <string> <path> <id> <user>\n"), literals); len(got) != 0 {
+		t.Fatalf("placeholder text reported as %v", got)
+	}
+	if got := Findings([]byte("user tmp at /srv/box/x\n"), literals); len(got) != 1 || got[0] != hostIdentityKind {
+		t.Fatalf("Findings = %v, want [%s]", got, hostIdentityKind)
+	}
+}
+
+// DHF-TEST: keel/requirement-238 (keel/ac-1160)
+func TestBoxLiteralsSkipGenericTempDir(t *testing.T) {
+	for _, generic := range []string{"", "/tmp", "/var/tmp", "/tmp/"} {
+		t.Setenv("TMPDIR", generic)
+		for _, l := range boxLiterals() {
+			if l.Placeholder == "<tmp>" {
+				t.Errorf("TMPDIR %q: generic temp dir %q kept as a literal", generic, l.Value)
+			}
+		}
+	}
+	private := t.TempDir()
+	t.Setenv("TMPDIR", private)
+	found := false
+	for _, l := range boxLiterals() {
+		found = found || (l.Placeholder == "<tmp>" && l.Value == private)
+	}
+	if !found {
+		t.Errorf("TMPDIR %q not kept as a literal", private)
+	}
+}
