@@ -58,7 +58,7 @@ func TestAdapterRuntimeErrorsMaskRunSecrets(t *testing.T) {
 				}
 				var err error
 				if api == "claude" {
-					_, err = claude.Run(context.Background(), claude.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, OutputBudgetBytes: ceiling})
+					_, err = claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, OutputBudgetBytes: ceiling})
 				} else {
 					_, err = codex.Run(context.Background(), codex.Request{Bin: bin, Prompt: "x", Env: env, Logger: logger, Timeout: timeout, OutputBudgetBytes: ceiling})
 				}

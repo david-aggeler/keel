@@ -33,7 +33,7 @@ func sharedLimitType(r Result) procexec.LimitState { return r.Limit }
 func runClaudeStub(t *testing.T, lines []string, exitCode int) (*Result, error) {
 	t.Helper()
 	stub := writeStub(t, strings.Join(lines, "\n"), exitCode)
-	return Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	return Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 }
 
 // TestRun_ResultCarriesLastReportedLimit is keel/ac-677: a claude stream

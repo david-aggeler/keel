@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/codex"
@@ -57,7 +58,7 @@ func TestAdapterEnvironmentContract(t *testing.T) {
 			run := func(env *procexec.Env) string {
 				var err error
 				if adapter == "claude" {
-					_, err = Run(ctx, Request{Bin: stub, Prompt: "x", Env: env})
+					_, err = Run(ctx, Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 				} else {
 					_, err = codex.Run(ctx, codex.Request{Bin: stub, Prompt: "x", Env: env})
 				}

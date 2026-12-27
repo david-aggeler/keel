@@ -105,9 +105,12 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
 
 	_, err := Run(context.Background(), Request{
-		Prompt: "x",
-		Dir:    dir,
-		Bin:    stub,
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "x",
+		Dir:            dir,
+		Bin:            stub,
 		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request-before",
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
@@ -148,9 +151,12 @@ func TestRun_NilEnvLeavesParentEnvironmentIntact(t *testing.T) {
 	stub := writeEnvStub(t, fixtureResult, 0, envFile)
 
 	_, err := Run(context.Background(), Request{
-		Prompt: "x",
-		Dir:    dir,
-		Bin:    stub,
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "x",
+		Dir:            dir,
+		Bin:            stub,
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -191,9 +197,12 @@ func TestRun_EnvDoesNotMutateCallerEnvironment(t *testing.T) {
 	}
 
 	_, err := Run(context.Background(), Request{
-		Prompt: "x",
-		Dir:    dir,
-		Bin:    stub,
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "x",
+		Dir:            dir,
+		Bin:            stub,
 		Env: procexec.NewEnv().SetEntries(
 			"KEEL_CLAUDE_TEST_OVERRIDE=request",
 			"KEEL_CLAUDE_TEST_FRESH=fresh",
@@ -244,7 +253,7 @@ func containsEnvKey(env []string, key string) bool {
 func TestRun_ParsesResultEvent(t *testing.T) {
 	stub := writeStub(t, fixtureResult, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "greet me", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "greet me", Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -269,7 +278,7 @@ func TestRun_ParsesResultEvent(t *testing.T) {
 // TestRun_EmptyPrompt proves the wrapper rejects an empty prompt before
 // spawning anything.
 func TestRun_EmptyPrompt(t *testing.T) {
-	if _, err := Run(context.Background(), Request{}); err == nil {
+	if _, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute}); err == nil {
 		t.Fatal("expected error for empty prompt")
 	}
 }
@@ -279,7 +288,7 @@ func TestRun_EmptyPrompt(t *testing.T) {
 func TestRun_NonZeroExitEmptyStdout(t *testing.T) {
 	stub := writeStub(t, "", 3)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil {
 		t.Fatal("expected error for non-zero exit with empty stdout")
 	}
@@ -297,7 +306,7 @@ func TestRun_NonZeroExitEmptyStdout(t *testing.T) {
 func TestRun_ErrorResultParses(t *testing.T) {
 	stub := writeStub(t, `{"type":"result","is_error":true,"result":"Error: Reached max turns (3)","num_turns":3,"usage":{}}`, 1)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; a failing terminal event fails the run")
 	}
@@ -312,54 +321,23 @@ func TestRun_ErrorResultParses(t *testing.T) {
 	}
 }
 
+// TestRun_AllowedToolsPassedInOrder proves each AllowedTools entry reaches
+// argv as its own --allowedTools flag, in order, and that no permission-skip
+// flag is ever passed.
+//
 // DHF-TEST: openbrain/requirement-615
-func TestRun_SkipPermissionsOmitAllowedTools(t *testing.T) {
+func TestRun_AllowedToolsPassedInOrder(t *testing.T) {
 	dir := t.TempDir()
 	argvFile := filepath.Join(dir, "argv.txt")
 	stub := writeArgvStub(t, fixtureResult, 0, argvFile)
 
 	_, err := Run(context.Background(), Request{
-		Prompt:          "x",
-		Bin:             stub,
-		SkipPermissions: true,
-		AllowedTools:    []string{"Bash", "mcp__gold__get_change_request"},
-	})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	argvBytes, err := os.ReadFile(argvFile)
-	if err != nil {
-		t.Fatalf("read argv: %v", err)
-	}
-	argv := strings.Split(strings.TrimSpace(string(argvBytes)), "\n")
-	var skipCount, allowedCount int
-	for _, arg := range argv {
-		switch arg {
-		case "--dangerously-skip-permissions":
-			skipCount++
-		case "--allowedTools":
-			allowedCount++
-		}
-	}
-	if skipCount != 1 {
-		t.Fatalf("skip permissions flag count = %d, want 1; argv=%v", skipCount, argv)
-	}
-	if allowedCount != 0 {
-		t.Fatalf("--allowedTools flag count = %d, want 0 when skip mode is selected; argv=%v", allowedCount, argv)
-	}
-}
-
-// DHF-TEST: openbrain/requirement-615
-func TestRun_AllowedToolsPathPreservedWhenSkipDisabled(t *testing.T) {
-	dir := t.TempDir()
-	argvFile := filepath.Join(dir, "argv.txt")
-	stub := writeArgvStub(t, fixtureResult, 0, argvFile)
-
-	_, err := Run(context.Background(), Request{
-		Prompt:       "x",
-		Bin:          stub,
-		AllowedTools: []string{"Bash", "mcp__gold__get_change_request"},
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "x",
+		Bin:            stub,
+		AllowedTools:   []string{"Bash", "mcp__gold__get_change_request"},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -373,7 +351,7 @@ func TestRun_AllowedToolsPathPreservedWhenSkipDisabled(t *testing.T) {
 	var allowedFlags []string
 	for i, arg := range argv {
 		if arg == "--dangerously-skip-permissions" {
-			t.Fatalf("argv contains skip flag when SkipPermissions is false: %v", argv)
+			t.Fatalf("argv contains --dangerously-skip-permissions: %v", argv)
 		}
 		if arg == "--allowedTools" {
 			if i+1 >= len(argv) {
@@ -462,10 +440,13 @@ func TestRun_UsesStartWithClaudeStreamAdapterAndPreservesResult(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	res, err := Run(context.Background(), Request{
-		Prompt: "summarize the branch",
-		Dir:    dir,
-		Bin:    stub,
-		Logger: logger,
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "summarize the branch",
+		Dir:            dir,
+		Bin:            stub,
+		Logger:         logger,
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -529,6 +510,9 @@ func TestRun_OutputCapExceededAfterResultEventFailsTheRun(t *testing.T) {
 	stub := writeStub(t, stdout.String(), 1)
 
 	_, err := Run(context.Background(), Request{
+		PermissionMode:    PermissionModeDontAsk,
+		MaxTurns:          4,
+		Timeout:           time.Minute,
 		Prompt:            "x",
 		Bin:               stub,
 		OutputBudgetBytes: 4096,

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 )
@@ -24,7 +25,7 @@ var successStream = strings.Join([]string{
 func TestRun_PermissionDenialFailsAndStaysInspectable(t *testing.T) {
 	stub := writeStub(t, `{"type":"result","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{"command":"touch probe.txt"}}]}`, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil || !strings.Contains(err.Error(), "1 denied action") {
 		t.Fatalf("Run err = %v, want denied-action failure", err)
 	}
@@ -50,7 +51,7 @@ func TestRun_EmptyOrAbsentPermissionDenialsSucceeds(t *testing.T) {
 		"absent": `{"type":"result","is_error":false,"result":"done"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			res, err := Run(context.Background(), Request{Prompt: "x", Bin: writeStub(t, result, 0)})
+			res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: writeStub(t, result, 0)})
 			if err != nil {
 				t.Fatalf("Run: %v", err)
 			}
@@ -68,7 +69,7 @@ func TestRun_EmptyOrAbsentPermissionDenialsSucceeds(t *testing.T) {
 func TestRun_PermissionDenialAndResultFailureReportBothFacts(t *testing.T) {
 	stub := writeStub(t, `{"type":"result","is_error":true,"result":"blocked","permission_denials":[{"tool_name":"Bash","tool_use_id":"tool-use-123","tool_input":{}}]}`, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil || !strings.Contains(err.Error(), "terminal event reported failure") || !strings.Contains(err.Error(), "1 denied action") {
 		t.Fatalf("Run err = %v, want terminal-event and denied-action failures", err)
 	}
@@ -86,7 +87,7 @@ func TestRun_PermissionDenialAndResultFailureReportBothFacts(t *testing.T) {
 func TestRun_NonZeroExitFailsTheRunDespiteASuccessfulResultEvent(t *testing.T) {
 	stub := writeStub(t, successStream, 3)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for a non-zero exit whatever the result event reported")
 	}
@@ -107,7 +108,7 @@ func TestRun_NonZeroExitFailsTheRunDespiteASuccessfulResultEvent(t *testing.T) {
 func TestRun_FailingResultEventFailsTheRunOnAZeroExit(t *testing.T) {
 	stub := writeStub(t, `{"type":"result","is_error":true,"result":"Error: Reached max turns (3)","num_turns":3,"usage":{}}`, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for a result event reporting failure")
 	}
@@ -131,7 +132,7 @@ func TestRun_FailingResultEventFailsTheRunOnAZeroExit(t *testing.T) {
 func TestRun_ResultCarriesExitCodeEventsAndTerminalEventPointer(t *testing.T) {
 	stub := writeStub(t, successStream, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -165,7 +166,7 @@ func TestRun_OutputCeilingStillReturnsNoResult(t *testing.T) {
 	}
 	stub := writeStub(t, stdout.String(), 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub, OutputBudgetBytes: 4096})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub, OutputBudgetBytes: 4096})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)
 	}

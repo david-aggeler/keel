@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	claude "github.com/david-aggeler/keel/exec/claude"
 )
@@ -38,8 +39,11 @@ func TestRunWithNilLoggerWritesNothingToTheDefaultSink(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	res, err := claude.Run(context.Background(), claude.Request{
-		Prompt: "greet me",
-		Bin:    writeProgressStub(t),
+		PermissionMode: claude.PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "greet me",
+		Bin:            writeProgressStub(t),
 	})
 	if err != nil {
 		t.Fatalf("Run returned error: %v", err)
@@ -62,9 +66,12 @@ func TestRunWithTypedNilLoggerIsSilentAndDoesNotPanic(t *testing.T) {
 
 	var nilLogger *slog.Logger
 	if _, err := claude.Run(context.Background(), claude.Request{
-		Prompt: "greet me",
-		Bin:    writeProgressStub(t),
-		Logger: nilLogger,
+		PermissionMode: claude.PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Prompt:         "greet me",
+		Bin:            writeProgressStub(t),
+		Logger:         nilLogger,
 	}); err != nil {
 		t.Fatalf("Run returned error: %v", err)
 	}

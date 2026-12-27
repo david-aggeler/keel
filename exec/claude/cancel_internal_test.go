@@ -33,7 +33,7 @@ func TestCancelLeavesNoDescendant(t *testing.T) {
 			return func() { cancelGrace = saved }
 		},
 		Run: func(ctx context.Context, bin string, logger *logging.Logger) error {
-			_, err := Run(ctx, Request{Bin: bin, Prompt: "p", Logger: logger})
+			_, err := Run(ctx, Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: bin, Prompt: "p", Logger: logger})
 			return err
 		},
 	})
