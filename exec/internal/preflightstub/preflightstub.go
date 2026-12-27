@@ -1,4 +1,4 @@
-// Package preflightstub renders the shell prelude a stub claude or codex
+// Package preflightstub renders the shell prelude a stub claude, codex or agy
 // binary needs to answer the token-free Preflight every native Run performs
 // before it spawns the run. A test prepends the prelude to its run body: the
 // prelude answers `--version` and the Preflight session and exits; any other
@@ -13,11 +13,12 @@ import (
 )
 
 // Verified versions the default stubs print. They equal the VerifiedVersion
-// constants of keel/exec/claude and keel/exec/codex; a test in each package
-// pins the equality.
+// constants of keel/exec/claude, keel/exec/codex and keel/exec/agy; a test in
+// each package pins the equality.
 const (
 	ClaudeVersion = "2.1.352"
 	CodexVersion  = "0.179.0"
+	AgyVersion    = "1.6.4"
 )
 
 // Read is the step that reads one stdin line (and records it when the stub
@@ -41,7 +42,7 @@ const Drain = "cat > /dev/null"
 
 // Stub configures the prelude of one stub binary.
 type Stub struct {
-	// CLI is "claude", "codex" or "both".
+	// CLI is "claude", "codex", "agy" or "both" (every CLI).
 	CLI string
 	// VersionLine is what `--version` prints.
 	VersionLine string
@@ -52,6 +53,9 @@ type Stub struct {
 	Steps []string
 	// PostRun answers the codex post-run read, after its initialize line.
 	PostRun []string
+	// AgyUsage answers `agy usage --json`; AgyModels answers `agy models`.
+	// Each branch exits 0 after its steps unless a step exits first.
+	AgyUsage, AgyModels []string
 	// Invocations, when set, is a file that gets one line per invocation:
 	// the argv joined by spaces.
 	Invocations string
@@ -82,6 +86,7 @@ func (s Stub) Prelude() string {
 		claude.Received, codex.Received = s.Received, s.Received
 		claude.writeSession(&b)
 		codex.writeSession(&b)
+		Agy().writeSession(&b)
 		return b.String()
 	}
 	s.writeSession(&b)
@@ -103,6 +108,13 @@ func (s Stub) writeSession(b *strings.Builder) {
 		b.WriteString(s.drain() + "\nexit 0;;\nesac\n")
 		s.steps(b, s.Steps)
 		b.WriteString(s.drain() + "\nexit 0\nfi\n")
+	case "agy":
+		b.WriteString("if [ \"$1\" = \"usage\" ]; then\n")
+		s.steps(b, s.AgyUsage)
+		b.WriteString("exit 0\nfi\n")
+		b.WriteString("if [ \"$1\" = \"models\" ]; then\n")
+		s.steps(b, s.AgyModels)
+		b.WriteString("exit 0\nfi\n")
 	}
 }
 
@@ -183,7 +195,29 @@ func CodexPostRun(rateLimits string) []string {
 	return []string{Write(CodexInit), Read, Read, Write(rateLimits)}
 }
 
-// Both returns a stub that answers the Preflight of either CLI. Its
+// AgyUsage is the default `agy usage --json` answer of agy 1.6.4: both groups
+// well below their limits. Each group description lists its model families.
+const AgyUsage = `{"conversation_id":"","status":"SUCCESS","response":"","duration_seconds":0,"num_turns":0,"command":{"name":"usage","data":{"description":"Within each group, models share a weekly limit and a 5-hour limit.","groups":[` +
+	`{"name":"Gemini Models","description":"Models within this group: Gemini Neon, Gemini Carbon, Gemini Helium, Gemini Hydrogen, Orchestrator (Neon), Orchestrator (Carbon)","buckets":[{"id":"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":0.9,"reset_time":"2027-01-03T10:12:12Z"},{"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.8,"reset_time":"2026-12-27T17:15:01Z"}]},` +
+	`{"name":"Claude and GPT models","description":"Models within this group: Claude Opus 5.5, Claude Sonnet 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1},{"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":1}]}]}}}`
+
+// AgyModels is the default `agy models` answer: one id and label per line.
+const AgyModels = "gemini-4-neon-high\tGemini Neon (High)\ngemini-4-hydrogen-low\tGemini Hydrogen (Low)\norchestrator-neon\tOrchestrator (Neon)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)"
+
+// AgySignedOut is the `agy usage --json` answer of a signed-out agy 1.6.4:
+// the stderr line and exit 1.
+var AgySignedOut = []string{"printf '%s\\n' 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.' >&2", Exit(1)}
+
+// Agy returns the default agy stub: the verified version, a valid login and a
+// catalog of four models.
+func Agy() Stub {
+	return Stub{CLI: "agy", VersionLine: AgyVersion, AgyUsage: []string{Write(AgyUsage)}, AgyModels: []string{Write(AgyModels)}}
+}
+
+// AgyPrelude is the default agy prelude.
+func AgyPrelude() string { return Agy().Prelude() }
+
+// Both returns a stub that answers the Preflight of any CLI. Its
 // --version prints the claude version, so a codex Run through it logs
 // cli_version_unverified.
 func Both() Stub {
