@@ -1,0 +1,21 @@
+{
+  "cli": "agy",
+  "cli_version": "1.6.4",
+  "case": "auth_failure_run",
+  "kind": "run",
+  "recorded_at": "2026-12-27T17:13:42Z",
+  "argv": [
+    "agy",
+    "-p",
+    "Reply with exactly: OK",
+    "--output-format",
+    "stream-json",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--disable-slash-commands"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; signed out (no credential file)",
+  "source": "real run of the installed agy CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> agy auth_failure_run",
+  "reviewed_by": "agent:claude (CR-395 dev)"
+}

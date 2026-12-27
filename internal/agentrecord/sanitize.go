@@ -153,8 +153,18 @@ func (s *Sanitizer) Text(t string) string {
 		t = replaceLiteral(t, l)
 	}
 	t = uuidPattern.ReplaceAllString(t, phID)
+	t = oauthParameterPattern.ReplaceAllString(t, "${1}"+phString)
 	return redact.Default().RedactString(t)
 }
+
+// oauthParameterPattern matches the value of a per-login OAuth parameter in a
+// URL query: the client, the PKCE challenge or verifier, the state, the nonce
+// and an authorization code. A signed-out CLI prints such a URL as its login
+// prompt (agy 1.6.4). The parameter name is kept; a value that is already the
+// placeholder does not match.
+//
+// DHF-REQ: keel/requirement-238
+var oauthParameterPattern = regexp.MustCompile(`([?&](?:client_id|code_challenge|code_verifier|state|nonce|code)=)([^&\s"'<]+)`)
 
 // walkJSON re-encodes one JSON value with key order and number text kept,
 // replacing every string value outside the allow-list.
@@ -220,6 +230,11 @@ func writeString(out *bytes.Buffer, s string) {
 // hostIdentityKind is the finding kind for a host-identity literal.
 const hostIdentityKind = "host_identity"
 
+// oauthParameterKind is the finding kind for a per-login OAuth URL parameter
+// value, such as the state and code challenge a signed-out CLI prints in its
+// login URL.
+const oauthParameterKind = "oauth_parameter"
+
 // recorderPlaceholders are the placeholder texts the recorder writes. They
 // are its own text, never host identity.
 var recorderPlaceholders = []string{
@@ -243,6 +258,9 @@ func Findings(data []byte, literals []Literal) []string {
 	}
 	if homePathPattern.Match(masked) {
 		kinds[hostIdentityKind] = true
+	}
+	if oauthParameterPattern.Match(data) {
+		kinds[oauthParameterKind] = true
 	}
 	out := make([]string, 0, len(kinds))
 	for k := range kinds {

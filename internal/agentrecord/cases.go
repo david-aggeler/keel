@@ -169,6 +169,10 @@ var cases = []Case{
 	{CLI: "agy", Name: "success", Kind: KindRun, Prompt: promptOK, Args: agyRun(promptOK, agyModel)},
 	{CLI: "agy", Name: "denied_action", Kind: KindRun, Prompt: promptAgyDenied, Args: agyRun(promptAgyDenied, agyModel, "--mode", "accept-edits")},
 	{CLI: "agy", Name: "auth_failure", Kind: KindCommands, Commands: agyPreflight, SignedOut: true},
+	// A signed-out -p run: agy waits for a login it cannot get and ends the
+	// run with status ERROR (about 60 s). It needs no login and spends no
+	// tokens (keel/exploration-4 probe p08).
+	{CLI: "agy", Name: "auth_failure_run", Kind: KindRun, Prompt: promptOK, Args: agyRun(promptOK, agyModel), SignedOut: true},
 	{CLI: "agy", Name: "quota_exhausted", Kind: KindCommands, DerivedFrom: "preflight"},
 	{CLI: "agy", Name: "model_not_listed", Kind: KindRun, Prompt: promptOK, Args: agyRun(promptOK, unlistedModel)},
 	{CLI: "agy", Name: "upstream_http_400", Kind: KindRun, DerivedFrom: "success"},

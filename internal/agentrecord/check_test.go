@@ -67,7 +67,7 @@ func TestCheckFilesAcceptsCompleteTree(t *testing.T) {
 
 // DHF-TEST: keel/requirement-238 (keel/ac-1159)
 func TestPlantedCaseCounts(t *testing.T) {
-	want := map[string]int{"claude": 7, "codex": 9, "agy": 9}
+	want := map[string]int{"claude": 7, "codex": 9, "agy": 10}
 	got := map[string]int{}
 	for _, c := range Cases() {
 		got[c.CLI]++
@@ -80,7 +80,7 @@ func TestPlantedCaseCounts(t *testing.T) {
 }
 
 // plantedCaseNames is the planted-case table of keel/ac-1159 (claude 7,
-// codex 9, agy 9), written out by hand: it is the oracle the recorder's
+// codex 9, agy 10), written out by hand: it is the oracle the recorder's
 // table is checked against, never derived from it.
 var plantedCaseNames = []string{
 	"claude/success", "claude/denied_action", "claude/auth_failure", "claude/quota_exhausted",
@@ -89,7 +89,7 @@ var plantedCaseNames = []string{
 	"codex/model_not_listed", "codex/interrupt", "codex/preflight",
 	"codex/auth_failure_dead_token", "codex/preflight_dead_token",
 	"agy/success", "agy/denied_action", "agy/auth_failure", "agy/quota_exhausted", "agy/model_not_listed",
-	"agy/upstream_http_400", "agy/interrupt", "agy/preflight", "agy/session",
+	"agy/upstream_http_400", "agy/interrupt", "agy/preflight", "agy/session", "agy/auth_failure_run",
 }
 
 // DHF-TEST: keel/requirement-238 (keel/ac-1159)

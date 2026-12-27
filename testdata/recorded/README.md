@@ -12,4 +12,4 @@ refuses. That file is never committed.
 
 Source: real runs of the installed claude, codex and agy CLIs on the operator box, through the recorder
 Regeneration command: go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> <cli> <case>
-Reviewed-by: agent:claude (CR-393 dev)
+Reviewed-by: agent:claude (CR-395 dev)
