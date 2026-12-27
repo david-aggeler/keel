@@ -190,10 +190,10 @@ func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.
 		return res, facts, &procexec.PreflightError{Reason: reason, CLIVersion: res.CLIVersion, Duration: time.Since(start), Detail: f.detail}
 	}
 
-	version, verr := preflight.Version(ctx, bin, req.Dir, env, req.Logger)
+	version, versionErr := preflight.Version(ctx, bin, req.Dir, env, req.Logger)
 	res.CLIVersion = version
-	if verr != nil && ctx.Err() != nil {
-		return fail(&pfFail{procexec.PreflightFailureReasonTimeout, "--version: " + verr.Error()})
+	if versionErr != nil && ctx.Err() != nil {
+		return fail(&pfFail{procexec.PreflightFailureReasonTimeout, "--version: " + versionErr.Error()})
 	}
 
 	s, err := preflight.StartSession(ctx, procexec.Request{

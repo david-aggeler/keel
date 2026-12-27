@@ -345,11 +345,11 @@ func TestPreflight_NeverExposesEmail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, perr := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second, Logger: logger})
+	res, preflightErr := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second, Logger: logger})
 	_ = logger.Close()
 	_ = console.Close()
-	if perr != nil {
-		t.Fatalf("Preflight: %v", perr)
+	if preflightErr != nil {
+		t.Fatalf("Preflight: %v", preflightErr)
 	}
 	for _, field := range []string{res.AuthDetail, res.Model, res.CLIVersion} {
 		if strings.Contains(field, canary) {

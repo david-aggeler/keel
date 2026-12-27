@@ -211,7 +211,7 @@ func TestSession_EdgeCases(t *testing.T) {
 			t.Error("StartSession of a missing program succeeded")
 		}
 	})
-	t.Run("unencodable request", func(t *testing.T) {
+	t.Run("request that cannot be encoded", func(t *testing.T) {
 		s, err := StartSession(ctx, procexec.Request{Program: script(t, "cat > /dev/null\n")})
 		if err != nil {
 			t.Fatal(err)

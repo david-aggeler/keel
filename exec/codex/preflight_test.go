@@ -352,11 +352,11 @@ func TestPreflight_NeverExposesEmail(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, perr := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second, Logger: logger})
+			res, preflightErr := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second, Logger: logger})
 			_ = logger.Close()
 			_ = console.Close()
-			if perr != nil {
-				t.Fatalf("Preflight: %v", perr)
+			if preflightErr != nil {
+				t.Fatalf("Preflight: %v", preflightErr)
 			}
 			for _, field := range []string{res.AuthDetail, res.Model, res.CLIVersion} {
 				if strings.Contains(field, canary) {
@@ -380,7 +380,7 @@ func TestPreflight_NeverExposesEmail(t *testing.T) {
 	}
 }
 
-// nonVerdictCases are the four Preflights with no verdict of keel/ac-1163,
+// nonVerdictCases are the four Preflight runs with no verdict of keel/ac-1163,
 // in its order.
 func nonVerdictCases() []struct {
 	name   string
