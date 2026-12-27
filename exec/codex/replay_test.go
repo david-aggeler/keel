@@ -148,8 +148,11 @@ func TestReplay_AuthFailureDeadToken(t *testing.T) {
 			if err == nil {
 				t.Fatal("Run returned nil error for a turn.failed stream")
 			}
-			if !errors.Is(err, procexec.ErrAuthFailed) || !strings.Contains(err.Error(), message) {
-				t.Errorf("err = %v, want ErrAuthFailed carrying %q", err, message)
+			// The "— codex: <message> —" segment comes from the turn.failed
+			// event; the recorded stderr also repeats the text, so a bare
+			// Contains would pass without the event decode.
+			if !errors.Is(err, procexec.ErrAuthFailed) || !strings.Contains(err.Error(), "— codex: "+message+" —") {
+				t.Errorf("err = %v, want ErrAuthFailed carrying the turn.failed segment %q", err, "— codex: "+message+" —")
 			}
 			if res == nil || res.LastEvent == nil || res.LastEvent.Type != "turn.failed" {
 				t.Fatalf("LastEvent = %+v, want the turn.failed event", res)
@@ -160,16 +163,30 @@ func TestReplay_AuthFailureDeadToken(t *testing.T) {
 			}
 		})
 	}
-	// Leg 2 of keel/ac-1182 over the recorded shape: drop the error event
-	// and replace the auth text; the run still fails, without ErrAuthFailed.
+	// Leg 2 of keel/ac-1182 over the recorded stdout: drop the error event
+	// and replace the auth text in turn.failed; the run still fails, without
+	// ErrAuthFailed. The recorded stderr is left out: it repeats the refresh
+	// text in background log lines (reading question keel/action_item-68).
+	recorded, err := os.ReadFile(filepath.Join(recordedCase(t, "auth_failure_dead_token"), "stdout.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const other = "stream disconnected before completion"
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(string(recorded)), "\n") {
+		if strings.HasPrefix(line, `{"type":"error"`) {
+			continue
+		}
+		lines = append(lines, strings.ReplaceAll(line, message, other))
+	}
+	if len(lines) != 3 || !strings.Contains(lines[2], `"turn.failed"`) || !strings.Contains(lines[2], other) {
+		t.Fatalf("edited recorded stream = %q; want thread.started, turn.started, turn.failed carrying %q", lines, other)
+	}
 	dir := t.TempDir()
-	stub := writeStreamStub(t, filepath.Join(dir, "argv"), filepath.Join(dir, "stdin"), []string{
-		`{"type":"thread.started","thread_id":"<id>"}`, `{"type":"turn.started"}`,
-		`{"type":"turn.failed","error":{"message":"stream disconnected before completion"}}`,
-	}, 0)
-	_, err := Run(context.Background(), Request{Prompt: "x", Bin: stub, Dir: dir, Timeout: time.Minute})
-	if err == nil || errors.Is(err, procexec.ErrAuthFailed) {
-		t.Errorf("err = %v, want a failure that is not ErrAuthFailed", err)
+	stub := writeStreamStub(t, filepath.Join(dir, "argv"), filepath.Join(dir, "stdin"), lines, 0)
+	_, err = Run(context.Background(), Request{Prompt: "x", Bin: stub, Dir: dir, Timeout: time.Minute})
+	if err == nil || errors.Is(err, procexec.ErrAuthFailed) || !strings.Contains(err.Error(), "— codex: "+other+" —") {
+		t.Errorf("err = %v, want a failure carrying the turn.failed message that is not ErrAuthFailed", err)
 	}
 }
 
