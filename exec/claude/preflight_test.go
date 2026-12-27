@@ -14,6 +14,7 @@ import (
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
+	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/redact/redacttest"
@@ -124,8 +125,13 @@ func recordedRPCSteps(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A missing recording fails the test; it never falls back to a stub.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("recorded fixture: %v", err)
+	}
 	var steps []string
-	for _, line := range fileLines(t, path) {
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		var msg struct {
 			Type string `json:"type"`
 		}
@@ -356,6 +362,11 @@ func TestPreflight_NeverExposesEmail(t *testing.T) {
 			t.Errorf("PreflightResult field %q carries the canary", field)
 		}
 	}
+	for _, w := range res.Windows {
+		if strings.Contains(w.Name+w.Scope, canary) {
+			t.Errorf("window %+v carries the canary", w)
+		}
+	}
 	paths, err := filepath.Glob(filepath.Join(dir, "*"))
 	if err != nil || len(paths) < 3 {
 		t.Fatalf("sink files = %v, %v; want console, text and JSONL", paths, err)
@@ -368,9 +379,7 @@ func TestPreflight_NeverExposesEmail(t *testing.T) {
 
 func shortenPreflightTimeout(t *testing.T, d time.Duration) {
 	t.Helper()
-	old := preflightTimeout
-	preflightTimeout = d
-	t.Cleanup(func() { preflightTimeout = old })
+	t.Cleanup(preflight.ShortenRunTimeout(d))
 }
 
 func nonVerdictCases() []struct {
@@ -418,6 +427,19 @@ func TestRun_NonVerdictRefusesWithClosedReason(t *testing.T) {
 		s := newPFStub(t, preflightstub.Claude(), runOK)
 		if _, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin}); err == nil || len(fileLines(t, s.invocations)) != 0 {
 			t.Fatalf("err = %v; want a Timeout error and no process", err)
+		}
+	})
+	t.Run("direct unknown_shape", func(t *testing.T) {
+		st := preflightstub.Claude()
+		st.Steps = nonVerdictCases()[3].steps
+		s := newPFStub(t, st, runOK)
+		_, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+		var pe *procexec.PreflightError
+		if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonUnknownShape || pe.CLIVersion != VerifiedVersion || pe.Duration <= 0 {
+			t.Fatalf("err = %v; want the unknown_shape PreflightError with version %s and a non-zero duration", err, VerifiedVersion)
+		}
+		if s.runStarts(t) != 0 {
+			t.Errorf("run starts = %d, want 0", s.runStarts(t))
 		}
 	})
 	t.Run("direct timeout 200ms", func(t *testing.T) {
@@ -485,12 +507,13 @@ func TestRun_InapplicableFullWindowStarts(t *testing.T) {
 	scoped := usageAnswer(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":30},"extra_usage":{"is_enabled":false},"limits":[{"kind":"weekly_model","percent":100,"scope":{"model":{"display_name":"Fable"}}},{"kind":"weekly","percent":30,"scope":null}]}}`)
 	overage := usageAnswer(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":100},"extra_usage":{"is_enabled":true},"limits":[]}}`)
 	for name, tc := range map[string]struct {
-		usage, model string
-		reached      bool
+		usage, model    string
+		fullName, scope string
+		reached         bool
 	}{
-		"b scoped window, other model": {scoped, "haiku", false},
-		"c overage":                    {overage, "haiku", true},
-		"scoped window, no model":      {scoped, "", false},
+		"b scoped window, other model": {scoped, "haiku", "weekly_model", "Fable", false},
+		"c overage":                    {overage, "haiku", "seven_day", "", true},
+		"scoped window, no model":      {scoped, "", "weekly_model", "Fable", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := newPFStub(t, claudeStub(init, tc.usage), runOK)
@@ -498,14 +521,17 @@ func TestRun_InapplicableFullWindowStarts(t *testing.T) {
 			if err != nil || s.runStarts(t) != 1 {
 				t.Fatalf("Run err = %v, run starts %d; want nil and 1", err, s.runStarts(t))
 			}
-			full := false
+			full := 0
 			for _, w := range res.Preflight.Windows {
 				if w.UsedFraction >= 1 {
-					full = true
+					full++
+					if w.Name != tc.fullName || w.Scope != tc.scope {
+						t.Errorf("full window %+v; want name %q with scope %q", w, tc.fullName, tc.scope)
+					}
 				}
 			}
-			if !full || res.Preflight.Limit.Reached() != tc.reached {
-				t.Errorf("Windows %+v, Limit %+v; want the full window listed and Reached %v", res.Preflight.Windows, res.Preflight.Limit, tc.reached)
+			if full != 1 || res.Preflight.Limit.Reached() != tc.reached {
+				t.Errorf("Windows %+v, Limit %+v; want one full window listed and Reached %v", res.Preflight.Windows, res.Preflight.Limit, tc.reached)
 			}
 		})
 	}
@@ -561,5 +587,73 @@ func TestRun_UnverifiedVersionSkipsCatalogRefusal(t *testing.T) {
 	control := newPFStub(t, preflightstub.Claude(), runOK)
 	if _, err := run(t, control, Request{Model: "fable"}); !errors.Is(err, procexec.ErrModelNotListed) || control.runStarts(t) != 0 {
 		t.Fatalf("verified version: err = %v, run starts %d; want ErrModelNotListed and 0", err, control.runStarts(t))
+	}
+}
+
+// TestRun_EmptyCatalogRefusesNamedModel: an initialize answer with an empty
+// models list is a read catalog. A named model is not in it.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1136)
+func TestRun_EmptyCatalogRefusesNamedModel(t *testing.T) {
+	init := initAnswer(`{"models":[],"account":{"apiProvider":"firstParty"}}`)
+	s := newPFStub(t, claudeStub(init, ""), runOK)
+	res, err := run(t, s, Request{Model: "opus"})
+	if !errors.Is(err, procexec.ErrModelNotListed) || res != nil || s.runStarts(t) != 0 {
+		t.Fatalf("Run = %v, %v, run starts %d; want nil Result, ErrModelNotListed and 0", res, err, s.runStarts(t))
+	}
+	// No model: nothing to refuse.
+	if _, err := run(t, s, Request{}); err != nil || s.runStarts(t) != 1 {
+		t.Fatalf("no model: err = %v, run starts %d; want nil and 1", err, s.runStarts(t))
+	}
+}
+
+// TestRun_ScopedWindowAppliesThroughAlias: the recorded catalog lists
+// `default` and `opus`, both resolved to claude-opus-5-5. A window scoped to
+// "Opus" applies to every name of that model.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1135, keel/ac-1168)
+func TestRun_ScopedWindowAppliesThroughAlias(t *testing.T) {
+	opusFull := usageAnswer(`{"rate_limits_available":true,"rate_limits":{"seven_day":{"utilization":30},"extra_usage":{"is_enabled":false},"limits":[{"kind":"weekly_model","percent":100,"scope":{"model":{"display_name":"Opus"}}}]}}`)
+	for _, model := range []string{"default", "opus", "claude-opus-5-5"} {
+		t.Run(model, func(t *testing.T) {
+			s := newPFStub(t, claudeStub("", opusFull), runOK)
+			if _, err := run(t, s, Request{Model: model}); !errors.Is(err, procexec.ErrLimitReached) || s.runStarts(t) != 0 {
+				t.Fatalf("err = %v, run starts %d; want ErrLimitReached and 0", err, s.runStarts(t))
+			}
+		})
+	}
+	// Control: another model of the same catalog starts.
+	s := newPFStub(t, claudeStub("", opusFull), runOK)
+	if _, err := run(t, s, Request{Model: "haiku"}); err != nil || s.runStarts(t) != 1 {
+		t.Fatalf("haiku: err = %v, run starts %d; want nil and 1", err, s.runStarts(t))
+	}
+}
+
+// TestRun_CallerCancelDuringPreflightIsNotANonVerdict: a caller that cancels
+// ctx while the Preflight waits gets its context error back, also with the
+// opt-out set, and no run starts.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1163, keel/ac-1164)
+func TestRun_CallerCancelDuringPreflightIsNotANonVerdict(t *testing.T) {
+	st := preflightstub.Claude()
+	st.Steps = []string{preflightstub.Sleep("5")}
+	s := newPFStub(t, st, runOK)
+	cancelSoon := func() context.Context {
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(300*time.Millisecond, cancel)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	_, err := Preflight(cancelSoon(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+	var pe *procexec.PreflightError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &pe) {
+		t.Fatalf("Preflight err = %v; want context.Canceled and no *PreflightError", err)
+	}
+	res, err := Run(cancelSoon(), Request{Bin: s.bin, Prompt: "x", MaxTurns: 3, Timeout: time.Minute, PermissionMode: PermissionModeDontAsk, AllowInconclusivePreflight: true})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, procexec.ErrPreflightFailed) || res != nil {
+		t.Fatalf("Run = %v, %v; want nil Result and context.Canceled, not ErrPreflightFailed", res, err)
+	}
+	if s.runStarts(t) != 0 {
+		t.Errorf("run starts = %d, want 0", s.runStarts(t))
 	}
 }

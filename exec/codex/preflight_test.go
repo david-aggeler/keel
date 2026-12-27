@@ -14,6 +14,7 @@ import (
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
+	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	logging "github.com/david-aggeler/keel/log"
 	"github.com/david-aggeler/keel/redact/redacttest"
@@ -128,9 +129,14 @@ func recordedRPCSteps(t *testing.T, name string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A missing recording fails the test; it never falls back to a stub.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("recorded fixture %s: %v", name, err)
+	}
 	var steps []string
 	first := true
-	for _, line := range fileLines(t, path) {
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
 		var msg map[string]any
 		if err := json.Unmarshal([]byte(line), &msg); err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -293,10 +299,22 @@ func TestRun_CarriesPreflightSnapshotAndStartAttrs(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-235 (keel/ac-1138)
 func TestRun_InRunLoginFailureIsErrAuthFailed(t *testing.T) {
-	for name, want := range map[string]string{"auth_failure": "Not logged in", "auth_failure_dead_token": "access token could not be refreshed"} {
+	for name, tc := range map[string]struct {
+		dir, want  string
+		withStderr bool
+	}{
+		"auth_failure":                        {"auth_failure", "Not logged in", true},
+		"auth_failure_dead_token":             {"auth_failure_dead_token", "access token could not be refreshed", true},
+		"auth_failure_dead_token turn.failed": {"auth_failure_dead_token", "access token could not be refreshed", false},
+	} {
+		want := tc.want
 		t.Run(name, func(t *testing.T) {
-			caseDir := recordedCase(t, name)
-			body := "cat > /dev/null\ncat " + shquote(filepath.Join(caseDir, "stdout.jsonl")) + "\ncat " + shquote(filepath.Join(caseDir, "stderr.txt")) + " >&2\nexit 1\n"
+			caseDir := recordedCase(t, tc.dir)
+			body := "cat > /dev/null\ncat " + shquote(filepath.Join(caseDir, "stdout.jsonl")) + "\n"
+			if tc.withStderr {
+				body += "cat " + shquote(filepath.Join(caseDir, "stderr.txt")) + " >&2\n"
+			}
+			body += "exit 1\n"
 			s := newPFStub(t, codexStub(), body)
 			c := newCapture(t)
 			_, err := run(t, s, Request{Logger: c.logger})
@@ -401,9 +419,7 @@ func nonVerdictCases() []struct {
 
 func shortenPreflightTimeout(t *testing.T, d time.Duration) {
 	t.Helper()
-	old := preflightTimeout
-	preflightTimeout = d
-	t.Cleanup(func() { preflightTimeout = old })
+	t.Cleanup(preflight.ShortenRunTimeout(d))
 }
 
 // TestRun_NonVerdictRefusesWithClosedReason runs the four non-verdicts
@@ -544,13 +560,24 @@ func TestPreflight_HandshakeNotificationsAndPages(t *testing.T) {
 	}
 
 	t.Run("more than 20 pages", func(t *testing.T) {
-		loop := `n=3; while :; do IFS= read -r _keel_line || exit 0; printf '{"id":%d,"result":{"data":[{"id":"m%d"}],"nextCursor":"c%d"}}\n' $n $n $n; n=$((n+1)); done`
-		steps := []string{preflightstub.Write(preflightstub.CodexInit), preflightstub.Read, preflightstub.Read, preflightstub.Write(preflightstub.CodexRateLimits), loop}
+		page := `printf '{"id":%d,"result":{"data":[{"id":"m%d"}],"nextCursor":"c%d"}}\n' $n $n $n`
+		loop := []string{"n=3", "while :; do", preflightstub.Read, `[ -n "$_keel_line" ] || exit 0`, page, "n=$((n+1))", "done"}
+		steps := append([]string{preflightstub.Write(preflightstub.CodexInit), preflightstub.Read, preflightstub.Read, preflightstub.Write(preflightstub.CodexRateLimits)}, loop...)
 		s := newPFStub(t, codexStub(steps...), runOK)
 		_, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
 		var pe *procexec.PreflightError
 		if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonUnknownShape {
 			t.Fatalf("err = %v; want an unknown_shape PreflightError", err)
+		}
+		// Every page request the client wrote is in Received.
+		pages := 0
+		for _, line := range fileLines(t, s.received) {
+			if strings.Contains(line, `"method":"model/list"`) {
+				pages++
+			}
+		}
+		if pages != 20 {
+			t.Errorf("model/list requests = %d, want 20", pages)
 		}
 	})
 }
@@ -626,5 +653,107 @@ func TestRun_FailedPostRunReadKeepsVerdict(t *testing.T) {
 	}
 	if n := countMsg(c.records(t), "WARN", "post-run limit read failed"); n != 1 {
 		t.Errorf("post-run Warn records = %d, want 1", n)
+	}
+}
+
+// TestRun_EmptyCatalogRefusesNamedModel: a model/list answer with an empty
+// data list and a null cursor is a read catalog. A named model is not in it.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1136)
+func TestRun_EmptyCatalogRefusesNamedModel(t *testing.T) {
+	empty := `{"id":3,"result":{"data":[],"nextCursor":null}}`
+	s := newPFStub(t, codexStub(preflightstub.CodexSteps(preflightstub.CodexRateLimits, empty)...), runOK)
+	res, err := run(t, s, Request{Model: "gpt-6.3-astra"})
+	if !errors.Is(err, procexec.ErrModelNotListed) || res != nil || s.runStarts(t) != 0 {
+		t.Fatalf("Run = %v, %v, run starts %d; want nil Result, ErrModelNotListed and 0", res, err, s.runStarts(t))
+	}
+	if _, err := run(t, s, Request{}); err != nil || s.runStarts(t) != 1 {
+		t.Fatalf("no model: err = %v, run starts %d; want nil and 1", err, s.runStarts(t))
+	}
+}
+
+// TestRun_CallerCancelDuringPreflightIsNotANonVerdict: a caller that cancels
+// ctx while the Preflight waits gets its context error back, also with the
+// opt-out set, and no run starts.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1163, keel/ac-1164)
+func TestRun_CallerCancelDuringPreflightIsNotANonVerdict(t *testing.T) {
+	s := newPFStub(t, codexStub(preflightstub.Sleep("5")), runOK)
+	cancelSoon := func() context.Context {
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(300*time.Millisecond, cancel)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	_, err := Preflight(cancelSoon(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+	var pe *procexec.PreflightError
+	if !errors.Is(err, context.Canceled) || errors.As(err, &pe) {
+		t.Fatalf("Preflight err = %v; want context.Canceled and no *PreflightError", err)
+	}
+	res, err := Run(cancelSoon(), Request{Bin: s.bin, Prompt: "x", Dir: t.TempDir(), Timeout: time.Minute, AllowInconclusivePreflight: true})
+	if !errors.Is(err, context.Canceled) || errors.Is(err, procexec.ErrPreflightFailed) || res != nil {
+		t.Fatalf("Run = %v, %v; want nil Result and context.Canceled, not ErrPreflightFailed", res, err)
+	}
+	if s.runStarts(t) != 0 {
+		t.Errorf("run starts = %d, want 0", s.runStarts(t))
+	}
+}
+
+// TestPreflight_UnauthorizedStatusIsAToken: the -32603 auth row needs the
+// backend status 401 as a token, not the digits inside a longer number.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1134)
+func TestPreflight_UnauthorizedStatusIsAToken(t *testing.T) {
+	for msg, want := range map[string]procexec.AuthState{
+		"GET https://example.invalid/usage failed: 401 Unauthorized; body=x": procexec.AuthStateFailed,
+		"backend answered status 401":                                        procexec.AuthStateFailed,
+		"upstream timeout after 4012ms":                                      procexec.AuthStateUnknown,
+		"request req-4011 failed":                                            procexec.AuthStateUnknown,
+	} {
+		t.Run(msg, func(t *testing.T) {
+			answer := `{"id":2,"error":{"code":-32603,"message":"` + msg + `"}}`
+			s := newPFStub(t, codexStub(preflightstub.CodexSteps(answer, preflightstub.CodexModels)...), runOK)
+			res, _ := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+			if res.Auth != want {
+				t.Errorf("Auth = %s, want %s", res.Auth, want)
+			}
+		})
+	}
+}
+
+// TestPreflight_NullIDErrorIsUnknownShape: a JSON-RPC error with a null id
+// answers no request; Preflight ends at once with unknown_shape instead of
+// waiting out its Timeout.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1163)
+func TestPreflight_NullIDErrorIsUnknownShape(t *testing.T) {
+	steps := []string{preflightstub.Write(`{"id":null,"error":{"code":-32700,"message":"parse error"}}`), preflightstub.Sleep("5")}
+	s := newPFStub(t, codexStub(steps...), runOK)
+	start := time.Now()
+	_, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+	var pe *procexec.PreflightError
+	if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonUnknownShape {
+		t.Fatalf("err = %v; want an unknown_shape PreflightError", err)
+	}
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Errorf("Preflight took %s; want it to end before the stub's sleep", elapsed)
+	}
+}
+
+// TestRun_EmptyPostRunReadKeepsStreamLimit: the post-run read succeeds with
+// no window. Result.Limit keeps what the event stream reported.
+//
+// DHF-TEST: keel/requirement-7 (keel/ac-1154)
+func TestRun_EmptyPostRunReadKeepsStreamLimit(t *testing.T) {
+	st := codexStub()
+	st.PostRun = preflightstub.CodexPostRun(`{"id":2,"result":{"rateLimits":{"primary":null,"secondary":null}}}`)
+	body := "cat > /dev/null\nprintf '%s\\n' " + shquote(`{"type":"thread.started","thread_id":"t"}`) + " " + shquote(codexTokenCount(41, 10080, 1788859000, "")) + " " + shquote(`{"type":"turn.completed"}`) + "\n"
+	s := newPFStub(t, st, body)
+	res, err := run(t, s, Request{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.Limit.Reported || res.Limit.UsedFraction != 0.41 {
+		t.Errorf("Limit = %+v; want the stream state at 0.41", res.Limit)
 	}
 }

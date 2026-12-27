@@ -49,12 +49,13 @@ func TestGateDecide_RefusalOrder(t *testing.T) {
 		want  error
 	}{
 		{"auth before window", failed, Facts{Exhausted: []procexec.LimitWindow{full}}, nonVerdict, true, procexec.ErrAuthFailed},
-		{"window before model", unlisted, Facts{Exhausted: []procexec.LimitWindow{full}, Catalog: []string{"a"}}, nil, false, procexec.ErrLimitReached},
-		{"model before non-verdict", unlisted, Facts{Catalog: []string{"a", "b"}}, nonVerdict, true, procexec.ErrModelNotListed},
+		{"window before model", unlisted, Facts{Exhausted: []procexec.LimitWindow{full}, Catalog: []string{"a"}, CatalogRead: true}, nil, false, procexec.ErrLimitReached},
+		{"model before non-verdict", unlisted, Facts{Catalog: []string{"a", "b"}, CatalogRead: true}, nonVerdict, true, procexec.ErrModelNotListed},
 		{"non-verdict refuses", ok, Facts{}, nonVerdict, false, procexec.ErrPreflightFailed},
 		{"opt-out starts", ok, Facts{}, nonVerdict, true, nil},
-		{"verdict ok", ok, Facts{Catalog: []string{"a"}}, nil, false, nil},
+		{"verdict ok", ok, Facts{Catalog: []string{"a"}, CatalogRead: true}, nil, false, nil},
 		{"unlisted but catalog unread", unlisted, Facts{}, nil, false, nil},
+		{"unlisted in an empty read catalog", unlisted, Facts{CatalogRead: true}, nil, false, procexec.ErrModelNotListed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := Gate{Prefix: "keel/exec/test", VerifiedVersion: "1.0", AllowInconclusive: tc.allow}
@@ -73,6 +74,43 @@ func TestGateDecide_RefusalOrder(t *testing.T) {
 	}
 }
 
+// TestGateDecide_RefusalLogsOneError: every refusal writes one Error record
+// naming its reason; a start that may proceed writes none.
+//
+// DHF-TEST: keel/requirement-235
+func TestGateDecide_RefusalLogsOneError(t *testing.T) {
+	ok := procexec.PreflightResult{Auth: procexec.AuthStateOK, CLIVersion: "1.0", ModelListed: true}
+	failed := ok
+	failed.Auth = procexec.AuthStateFailed
+	unlisted := ok
+	unlisted.Model, unlisted.ModelListed = "m", false
+	for _, tc := range []struct {
+		reason string
+		res    procexec.PreflightResult
+		facts  Facts
+		err    error
+	}{
+		{"auth_failed", failed, Facts{}, nil},
+		{"limit_reached", ok, Facts{Exhausted: []procexec.LimitWindow{{Name: "primary", UsedFraction: 1}}}, nil},
+		{"model_not_listed", unlisted, Facts{CatalogRead: true}, nil},
+		{"decode", ok, Facts{}, &procexec.PreflightError{Reason: procexec.PreflightFailureReasonDecode}},
+		{"", ok, Facts{}, nil},
+	} {
+		t.Run("reason "+tc.reason, func(t *testing.T) {
+			l, buf := capture(t)
+			_ = Gate{Prefix: "keel/exec/test", VerifiedVersion: "1.0", Logger: l}.Decide(tc.res, tc.facts, tc.err)
+			got := strings.Count(buf.String(), `"msg":"preflight refused the run"`)
+			want := 1
+			if tc.reason == "" {
+				want = 0
+			}
+			if got != want || tc.reason != "" && !strings.Contains(buf.String(), `"reason":"`+tc.reason+`"`) {
+				t.Errorf("refusal records = %d, want %d naming %q: %s", got, want, tc.reason, buf.String())
+			}
+		})
+	}
+}
+
 // TestGateDecide_WarnRecords: the opt-out Warn names the reason, and an
 // unverified version names both versions.
 //
@@ -81,7 +119,7 @@ func TestGateDecide_WarnRecords(t *testing.T) {
 	logger, buf := capture(t)
 	g := Gate{Prefix: "p", VerifiedVersion: "1.0", AllowInconclusive: true, Logger: logger}
 	res := procexec.PreflightResult{Auth: procexec.AuthStateUnknown, CLIVersion: "2.0", Model: "m"}
-	if err := g.Decide(res, Facts{Catalog: []string{"a"}}, &procexec.PreflightError{Reason: procexec.PreflightFailureReasonTimeout}); err != nil {
+	if err := g.Decide(res, Facts{Catalog: []string{"a"}, CatalogRead: true}, &procexec.PreflightError{Reason: procexec.PreflightFailureReasonTimeout}); err != nil {
 		t.Fatalf("Decide: %v", err)
 	}
 	out := buf.String()
