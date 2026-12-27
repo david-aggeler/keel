@@ -101,7 +101,9 @@ func readRec(t *testing.T, rec, name string) string {
 // DHF-TEST: keel/requirement-236 (keel/ac-1140)
 func TestInferenceProber_AdaptersImplementAgentDoesNotEmbed(t *testing.T) {
 	for _, a := range []agent.Agent{agent.NewClaude(agent.Config{}), agent.NewCodex(agent.Config{}), agent.NewAgy(agent.Config{})} {
-		var _ agent.InferenceProber = a.(agent.InferenceProber)
+		if _, ok := a.(agent.InferenceProber); !ok {
+			t.Errorf("%s agent does not implement agent.InferenceProber", a.Name())
+		}
 	}
 	at := reflect.TypeFor[agent.Agent]()
 	if _, has := at.MethodByName("ProbeInference"); has {

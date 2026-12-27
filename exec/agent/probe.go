@@ -43,6 +43,12 @@ type InferenceProber interface {
 	ProbeInference(ctx context.Context) (InferenceProbeResult, error)
 }
 
+// The one agent type behind NewClaude, NewCodex and NewAgy implements
+// InferenceProber (compile-time check).
+//
+// DHF-REQ: keel/requirement-236 (keel/ac-1140)
+var _ InferenceProber = (*cliAgent)(nil)
+
 // InferenceProbeResult is the result of one ProbeInference call.
 //
 // DHF-REQ: keel/requirement-236
