@@ -27,7 +27,8 @@ const DefaultCancelGrace = 5 * time.Second
 //
 // DHF-REQ: keel/requirement-237
 type CancelPolicy struct {
-	// Signal is the first signal sent on cancel. Nil is refused by [Start].
+	// Signal is the first signal sent on cancel. Nil, signal 0 and, on unix,
+	// a value that is not a syscall.Signal are refused by [Start].
 	Signal os.Signal
 	// Grace is the time between Signal and SIGKILL. A value of 0 or less is
 	// refused by [Start].
@@ -47,8 +48,16 @@ func validateCancelPolicy(policy *CancelPolicy) error {
 	if policy.Grace <= 0 {
 		return errors.New("keel/exec: Cancel.Grace must be positive")
 	}
-	return nil
+	return validateSignal(policy.Signal)
 }
+
+// Reasons of the possible-orphan Warn record, one per way the group SIGKILL
+// can follow a context cancel.
+const (
+	orphanReasonGraceExpired = "cancel grace expired; SIGKILL sent to the process group; a descendant outside the group may survive"
+	orphanReasonOutputStop   = "output stop during the cancel grace; SIGKILL sent to the process group; a descendant outside the group may survive"
+	orphanReasonNoGroups     = "no process groups on this platform; the child was killed at once without a signal; a descendant may survive"
+)
 
 // cancelRun is the per-process state of one [CancelPolicy].
 //
@@ -58,10 +67,14 @@ type cancelRun struct {
 	// exited is closed when cmd.Wait returns; it stops the grace timer.
 	exited chan struct{}
 
-	mu          sync.Mutex
-	used        bool
+	mu sync.Mutex
+	// used is set when a context cancel started the policy.
+	used bool
+	// killed is set when an output stop sent the immediate group SIGKILL.
+	killed      bool
 	signalName  string
 	forceKilled bool
+	forceReason string
 }
 
 func newCancelRun(policy *CancelPolicy) *cancelRun {
@@ -82,17 +95,27 @@ func (r *cancelRun) configure(cmd *exec.Cmd) {
 }
 
 // graceful is the context-cancel path: the policy signal, then SIGKILL to
-// the group when the child has not exited within Grace.
+// the group when the child has not exited within Grace. It does nothing after
+// an output stop already killed the group, or on a second call.
 func (r *cancelRun) graceful(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
+	r.mu.Lock()
+	if r.used || r.killed {
+		r.mu.Unlock()
+		return nil
+	}
+	r.used = true
+	r.mu.Unlock()
 	pid := cmd.Process.Pid
 	name, sent, err := signalGroup(pid, r.policy.Signal)
 	r.mu.Lock()
-	r.used = true
 	r.signalName = name
-	r.forceKilled = !sent
+	if !sent && err == nil {
+		r.forceKilled = true
+		r.forceReason = orphanReasonNoGroups
+	}
 	r.mu.Unlock()
 	if !sent {
 		return err
@@ -103,31 +126,58 @@ func (r *cancelRun) graceful(cmd *exec.Cmd) error {
 		select {
 		case <-r.exited:
 		case <-timer.C:
-			r.mu.Lock()
-			r.forceKilled = true
-			r.mu.Unlock()
-			_ = killGroup(pid)
+			_ = r.forceKill(pid, orphanReasonGraceExpired)
 		}
 	}()
 	return err
 }
 
 // immediate is the writer-failure and output-limit path: group SIGKILL with
-// no signal first (keel/requirement-203).
+// no signal first (keel/requirement-203). It also applies while a cancel
+// grace is running, so an output stop never waits for the grace.
 func (r *cancelRun) immediate(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
-	return killGroup(cmd.Process.Pid)
+	r.mu.Lock()
+	graceRunning := r.used
+	r.killed = true
+	r.mu.Unlock()
+	if !graceRunning {
+		return killGroup(cmd.Process.Pid)
+	}
+	return r.forceKill(cmd.Process.Pid, orphanReasonOutputStop)
+}
+
+// forceKill sends the group SIGKILL after a policy signal. It records the
+// force kill only when the kill reached the group: ESRCH means the group was
+// already gone, for example when a descendant outside it holds the pipe.
+func (r *cancelRun) forceKill(pid int, reason string) error {
+	err := killGroup(pid)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil && !r.forceKilled {
+		r.forceKilled = true
+		r.forceReason = reason
+	}
+	return err
+}
+
+// cancelOutcome is what one context cancel under a policy did.
+type cancelOutcome struct {
+	used        bool
+	signal      string
+	forceKilled bool
+	reason      string
 }
 
 // outcome reports whether a context cancel used the policy, the signal name,
-// and whether the SIGKILL fallback fired.
-func (r *cancelRun) outcome() (used bool, signal string, forceKilled bool) {
+// whether a group SIGKILL followed the signal, and why.
+func (r *cancelRun) outcome() cancelOutcome {
 	if r == nil {
-		return false, "", false
+		return cancelOutcome{}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.used, r.signalName, r.forceKilled
+	return cancelOutcome{used: r.used, signal: r.signalName, forceKilled: r.forceKilled, reason: r.forceReason}
 }

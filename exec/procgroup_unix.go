@@ -44,15 +44,28 @@ func setProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr.Pgid = 0
 }
 
+// validateSignal refuses a Cancel.Signal kill(2) cannot send: a value that is
+// not a syscall.Signal, and signal 0, which only probes the process.
+//
+// DHF-REQ: keel/requirement-237
+func validateSignal(sig os.Signal) error {
+	s, ok := sig.(syscall.Signal)
+	if !ok {
+		return fmt.Errorf("keel/exec: Cancel.Signal %v is not a syscall.Signal", sig)
+	}
+	if s == 0 {
+		return fmt.Errorf("keel/exec: Cancel.Signal is signal 0")
+	}
+	return nil
+}
+
 // signalGroup sends sig to the process group of pid. sent is true: this
-// platform has process groups, so the grace period applies.
+// platform has process groups, so the grace period applies. Start has
+// already refused a sig that is not a syscall.Signal (validateSignal).
 //
 // DHF-REQ: keel/requirement-237
 func signalGroup(pid int, sig os.Signal) (name string, sent bool, err error) {
-	s, ok := sig.(syscall.Signal)
-	if !ok {
-		return sig.String(), true, fmt.Errorf("keel/exec: Cancel.Signal %v is not a syscall.Signal", sig)
-	}
+	s := sig.(syscall.Signal)
 	return signalName(s), true, syscall.Kill(-pid, s)
 }
 

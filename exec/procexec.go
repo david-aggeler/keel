@@ -208,6 +208,7 @@ type Process struct {
 	failure       slog.Level
 	ctx           context.Context
 	cancelRun     *cancelRun
+	cancel        cancelOutcome
 	waitErr       error
 	result        Result
 	waitCh        chan error
@@ -362,13 +363,18 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	var cancelOnce sync.Once
 	var cancelErr error
 	terminate := func(graceful bool) error {
+		failureState.setReason(KillReasonContextCancel)
+		// The policy owns its own ordering: an output stop (graceful false)
+		// kills the group at once, also while a cancel grace is running.
+		// DHF-REQ: keel/requirement-237
+		if policy != nil {
+			if graceful {
+				return policy.graceful(cmd)
+			}
+			return policy.immediate(cmd)
+		}
 		cancelOnce.Do(func() {
-			failureState.setReason(KillReasonContextCancel)
 			switch {
-			case policy != nil && graceful:
-				cancelErr = policy.graceful(cmd)
-			case policy != nil:
-				cancelErr = policy.immediate(cmd)
 			case cancel != nil:
 				cancelErr = cancel()
 			case cmd.Process != nil:
@@ -541,20 +547,26 @@ func (p *Process) Wait() (Result, error) {
 			p.waitErr = outputErr
 		}
 		// A canceled run ends with the cancellation, also when the child
-		// exits 0 on the policy signal or dies by the fallback SIGKILL.
+		// exits 0 on the policy signal or dies by the fallback SIGKILL. An
+		// output stop inside the grace is joined to it, so both stay visible
+		// to errors.Is.
 		// DHF-REQ: keel/requirement-237
-		cancelUsed, _, forceKilled := p.cancelRun.outcome()
-		if ctxErr := p.ctx.Err(); cancelUsed && ctxErr != nil && !errors.Is(p.waitErr, ctxErr) {
-			p.waitErr = ctxErr
+		p.cancel = p.cancelRun.outcome()
+		if ctxErr := p.ctx.Err(); p.cancel.used && ctxErr != nil && !errors.Is(p.waitErr, ctxErr) {
+			if outputErr := p.outputFailure.Err(); outputErr != nil {
+				p.waitErr = errors.Join(ctxErr, outputErr)
+			} else {
+				p.waitErr = ctxErr
+			}
 		}
-		if forceKilled {
+		if p.cancel.forceKilled {
 			// Only keel/exec knows the SIGKILL fired; a descendant that left
 			// the process group can survive it.
 			// DHF-REQ: keel/requirement-237
 			logAt(p.logger, slog.LevelWarn, "process possible orphan", withProcessID([]any{
 				"event_type", "process_possible_orphan",
 				"program", p.program,
-				"reason", "cancel grace expired; SIGKILL sent to the process group; a descendant outside the group may survive",
+				"reason", p.cancel.reason,
 			}, p.processID)...)
 		}
 		if p.result.ExitCode == 0 && p.waitErr == nil {
@@ -604,8 +616,8 @@ func (p *Process) endArgs(extra ...any) []any {
 		extra = append(extra, "kill_reason", string(reason))
 	}
 	// DHF-REQ: keel/requirement-237
-	if used, signal, forceKilled := p.cancelRun.outcome(); used {
-		extra = append(extra, "cancel_signal", signal, "cancel_force_killed", forceKilled)
+	if p.cancel.used {
+		extra = append(extra, "cancel_signal", p.cancel.signal, "cancel_force_killed", p.cancel.forceKilled)
 	}
 	return endArgs(p.startAttrs, p.started, extra...)
 }

@@ -33,6 +33,9 @@ func killChild(pid int) error {
 	return p.Kill()
 }
 
+// validateSignal accepts any non-nil signal: this platform sends none.
+func validateSignal(os.Signal) error { return nil }
+
 // signalGroup sends no signal: the cancel kills the child at once and END
 // carries cancel_signal "kill". sent is false, so no grace period applies.
 //
