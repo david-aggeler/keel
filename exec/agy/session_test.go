@@ -148,7 +148,7 @@ func TestSessionNewDenialFailsTurnOnly(t *testing.T) {
 	}
 }
 
-// The recorded multiturn s09 shape: turn 1 SUCCESS ok, turn 2 ERROR that
+// The recorded multi-turn s09 shape: turn 1 SUCCESS ok, turn 2 ERROR that
 // repeats the turn-1 response and usage. Turn 2 ends the session; the third
 // Send writes nothing and returns ErrSessionClosed.
 //
@@ -352,6 +352,9 @@ func TestSessionCancelDuringSend(t *testing.T) {
 		t.Fatalf("later Send err = %v, want agy.ErrSessionClosed", err)
 	}
 	res, _ := s.Close()
+	if !stub.pidGone(t) {
+		t.Fatal("stub process remains after Cancel and Close")
+	}
 	if stub.read(t, "signals") != "SIGTERM\n" {
 		t.Fatalf("stub signals = %q, want SIGTERM", stub.read(t, "signals"))
 	}

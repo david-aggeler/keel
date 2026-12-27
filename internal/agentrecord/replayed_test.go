@@ -35,7 +35,7 @@ func TestCheckReplayTestsAcceptsNamedCases(t *testing.T) {
 // package, or in a non-test file of the right package, does not count.
 //
 // DHF-TEST: keel/requirement-238 (keel/ac-1187)
-func TestCheckReplayTestsNamesEachUnreplayedCase(t *testing.T) {
+func TestCheckReplayTestsNamesEachUnnamedCase(t *testing.T) {
 	for _, name := range plantedCaseNames {
 		t.Run(name, func(t *testing.T) {
 			cli, caseName, _ := strings.Cut(name, "/")
@@ -53,16 +53,16 @@ func TestCheckReplayTestsNamesEachUnreplayedCase(t *testing.T) {
 			root := t.TempDir()
 			err := CheckReplayTests(root, writeTree(t, root, tree))
 			if err == nil || !strings.Contains(err.Error(), name+": no test in exec/"+cli+" names this recorded case") {
-				t.Fatalf("unreplayed %s not named: %v", name, err)
+				t.Fatalf("unnamed %s not named: %v", name, err)
 			}
 		})
 	}
 }
 
-// Two unreplayed cases are both named in one error.
+// Two unnamed cases are both named in one error.
 //
 // DHF-TEST: keel/requirement-238 (keel/ac-1187)
-func TestCheckReplayTestsNamesEveryUnreplayedCase(t *testing.T) {
+func TestCheckReplayTestsNamesEveryUnnamedCase(t *testing.T) {
 	tree := replayTree()
 	delete(tree, "exec/agy/replay_test.go")
 	root := t.TempDir()
