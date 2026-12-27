@@ -1,3 +1,5 @@
+//go:build unix
+
 package agy_test
 
 import (
@@ -566,5 +568,93 @@ func TestReplay_Session(t *testing.T) {
 	res, err := s.Close()
 	if err != nil || res.Process.ExitCode != 0 {
 		t.Fatalf("Close = %+v, %v; want the recorded exit 0", res, err)
+	}
+}
+
+// An ERROR result that arrives while no turn is outstanding ends the
+// session: a later Send returns ErrSessionClosed and writes nothing, and the
+// result is the session's UnexpectedResult.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1129, keel/ac-1132)
+func TestSessionUnsolicitedErrorEndsSession(t *testing.T) {
+	unsolicited := sessionResult("ERROR", "", 0, 0, 0, `,"error":"interrupted","finished_reason":"interrupted"`)
+	stub := writeSessionStub(t, sessionScript{atStart: emit(unsolicited), exit: 1})
+	seen := make(chan struct{})
+	s, err := agy.StartSession(context.Background(), agy.SessionRequest{
+		Mode: agy.ModeAcceptEdits, Bin: stub.bin,
+		OnEvent: func(ev agy.Event) {
+			if ev.Type == "result" {
+				close(seen)
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("StartSession: %v", err)
+	}
+	t.Cleanup(func() { s.Cancel(); _, _ = s.Close() })
+	select {
+	case <-seen:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the unsolicited result never arrived")
+	}
+	if _, err := send(t, s, "one"); !errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("Send err = %v, want agy.ErrSessionClosed", err)
+	}
+	res, _ := s.Close()
+	if n := len(stub.lines(t)); n != 0 {
+		t.Fatalf("stub read %d lines, want 0", n)
+	}
+	if res.UnexpectedResult == nil || string(res.UnexpectedResult.Raw) != unsolicited {
+		t.Fatalf("UnexpectedResult = %+v, want the unsolicited ERROR result", res.UnexpectedResult)
+	}
+}
+
+// agy writes the turn's closing result with no trailing newline and exits:
+// the result still closes the turn.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1126)
+func TestSessionResultWithoutTrailingNewline(t *testing.T) {
+	stub := writeSessionStub(t, sessionScript{turns: []string{
+		"printf '%s' " + preflightstub.Quote(sessionResult("SUCCESS", "last", 5, 1, 1, "")) + "\nexit 0",
+	}})
+	s := startSession(t, stub.bin)
+	tr, err := send(t, s, "one")
+	if err != nil || tr.Text != "last" || tr.Status != agy.StatusSuccess {
+		t.Fatalf("turn = %+v, %v; want SUCCESS with Text last", tr, err)
+	}
+	res, err := s.Close()
+	if err != nil || res.Process.ExitCode != 0 || res.UnexpectedResult != nil {
+		t.Fatalf("Close = %+v, %v; want exit 0 and no unexpected result", res, err)
+	}
+}
+
+// A Send whose ctx has already ended is refused without a stdin write, and
+// the session stays open for the next turn.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1177)
+func TestSessionSendWithEndedContextWritesNothing(t *testing.T) {
+	stub := writeSessionStub(t, sessionScript{turns: []string{
+		emit(sessionResult("SUCCESS", "after", 1, 1, 1, "")),
+	}})
+	s := startSession(t, stub.bin)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tr, err := s.Send(ctx, "dropped")
+	if !errors.Is(err, context.Canceled) || errors.Is(err, agy.ErrSessionClosed) || tr.SessionEnded {
+		t.Fatalf("Send = %+v, %v; want context.Canceled with the session open", tr, err)
+	}
+	tr, err = send(t, s, "kept")
+	if err != nil || tr.Text != "after" {
+		t.Fatalf("next Send = %+v, %v; want SUCCESS after", tr, err)
+	}
+	if _, err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	want := []string{`{"event":"user","message":{"content":"kept"}}`}
+	if got := stub.lines(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf("stdin lines = %q, want %q", got, want)
+	}
+	if stub.read(t, "signals") != "" {
+		t.Fatalf("stub signals = %q, want none", stub.read(t, "signals"))
 	}
 }

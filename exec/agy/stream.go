@@ -3,6 +3,7 @@ package agy
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,18 +16,16 @@ import (
 //
 // DHF-REQ: keel/requirement-233, keel/requirement-204
 type streamWriter struct {
+	lineDecoder
 	redact  func(string) string
 	logger  procexec.Logger
-	budget  *retention.Budget
 	onEvent func(Event)
-	lines   retention.Lines
 	events  []Event
 	final   resultBody
 	hasRes  bool
 	resSize int
 	convID  string
 	steps   map[int]*stepText
-	err     error
 }
 
 // stepText aggregates the text_delta of one step_index.
@@ -34,22 +33,34 @@ type stepText struct {
 	text []byte
 }
 
-func (w *streamWriter) Write(p []byte) (int, error) {
-	if w.err != nil {
-		return 0, w.err
+// lineDecoder splits agy's stdout into lines within budget and hands each
+// complete line to consume. Both the one-shot [Run] writer and the
+// [Session] writer embed it. The first error is sticky.
+//
+// DHF-REQ: keel/requirement-204, keel/requirement-234
+type lineDecoder struct {
+	budget  *retention.Budget
+	consume func([]byte) error
+	lines   retention.Lines
+	err     error
+}
+
+func (d *lineDecoder) Write(p []byte) (int, error) {
+	if d.err != nil {
+		return 0, d.err
 	}
-	n, err := w.lines.Write(w.budget, p, fmt.Errorf("line too long"), w.consumeLine)
-	w.err = err
+	n, err := d.lines.Write(d.budget, p, errors.New("keel/exec/agy: stdout line too long"), d.consume)
+	d.err = err
 	return n, err
 }
 
 // Err flushes a trailing partial line and returns the first decode or budget
 // error.
-func (w *streamWriter) Err() error {
-	if w.err == nil {
-		w.err = w.lines.Flush(w.budget, w.consumeLine)
+func (d *lineDecoder) Err() error {
+	if d.err == nil {
+		d.err = d.lines.Flush(d.budget, d.consume)
 	}
-	return w.err
+	return d.err
 }
 
 // DHF-REQ: keel/requirement-233, keel/requirement-204
@@ -84,7 +95,7 @@ func (w *streamWriter) consumeLine(line []byte) error {
 	case "result":
 		var body resultBody
 		if err := json.Unmarshal(head.Result, &body); err != nil {
-			return fmt.Errorf("decode result event: %w", err)
+			return fmt.Errorf("keel/exec/agy: decode result event: %w", err)
 		}
 		size := len(body.ConversationID) + len(body.Status) + len(body.Response) + len(body.Error) +
 			len(body.FinishedReason) + cap(body.StructuredOutput)

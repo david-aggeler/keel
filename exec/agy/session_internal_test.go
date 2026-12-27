@@ -91,3 +91,43 @@ func TestSessionCloseEscalatesOnHungAgy(t *testing.T) {
 		t.Fatalf("stub process %d remains", pid)
 	}
 }
+
+// The Send ctx ends, and the turn's result is delivered before Send decides
+// to cancel (the reader held the lock). Send returns the delivered result,
+// the session stays open, and agy is not stopped.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1177)
+func TestSessionSendResultRacingContextEndWins(t *testing.T) {
+	stdinRead, stdinWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stdinRead.Close()
+	defer stdinWrite.Close()
+	stops := 0
+	s := &Session{logger: logging.Discard(), stdin: stdinWrite, stop: func() { stops++ }, exited: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	saved := sendCtxEndHook
+	sendCtxEndHook = func() {
+		s.mu.Lock()
+		s.deliverLocked(turnOutcome{turn: TurnResult{Status: StatusSuccess, Text: "done"}})
+		s.mu.Unlock()
+	}
+	defer func() { sendCtxEndHook = saved }()
+	go func() {
+		// The prompt line on the pipe proves Send registered its turn.
+		buf := make([]byte, 256)
+		_, _ = stdinRead.Read(buf)
+		cancel()
+	}()
+	tr, err := s.Send(ctx, "one")
+	if err != nil || tr.Text != "done" || tr.SessionEnded {
+		t.Fatalf("Send = %+v, %v; want the delivered result", tr, err)
+	}
+	s.mu.Lock()
+	ended := s.ended
+	s.mu.Unlock()
+	if ended != nil || stops != 0 {
+		t.Fatalf("ended = %v, stops = %d; want an open session and no stop", ended, stops)
+	}
+}

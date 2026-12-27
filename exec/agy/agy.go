@@ -359,7 +359,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)
-	stdout := &streamWriter{logger: logger, budget: budget, onEvent: req.OnEvent, steps: map[int]*stepText{}}
+	stdout := &streamWriter{logger: logger, onEvent: req.OnEvent, steps: map[int]*stepText{}}
+	stdout.lineDecoder = lineDecoder{budget: budget, consume: stdout.consumeLine}
 	ready := make(chan struct{})
 	var running *procexec.Process
 	stdout.redact = func(text string) string {

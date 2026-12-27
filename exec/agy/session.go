@@ -20,7 +20,7 @@ import (
 )
 
 // ErrSessionClosed is returned by [Session.Send] after the session ended:
-// by an ERROR result, by stdout EOF before a turn's result, by
+// by an ERROR result (also one that arrives with no turn outstanding), by stdout EOF before a turn's result, by
 // [Session.Cancel], by the end of a Send's ctx, or by [Session.Close]. Such a
 // Send writes nothing to agy's stdin.
 //
@@ -66,7 +66,8 @@ type SessionRequest struct {
 	// turn and the curated agy progress records. Nil produces no output.
 	Logger procexec.Logger
 	// OnEvent, if non-nil, is called once per decoded event in arrival
-	// order, on the goroutine that reads agy's stdout.
+	// order, on the goroutine that reads agy's stdout. For a result event it
+	// runs after the turn the result closes was handed to its Send.
 	OnEvent func(Event)
 	// AllowInconclusivePreflight lets StartSession start after a Preflight
 	// that gave no verdict, as [Request.AllowInconclusivePreflight] does.
@@ -137,6 +138,8 @@ type Session struct {
 	proc   *procexec.Process
 	stderr *procexec.Capture
 	budget *retention.Budget
+	// reader decodes agy's stdout; wait flushes its trailing line.
+	reader *sessionWriter
 	// stop cancels the process context: keel/exec then runs the graceful
 	// cancel policy (SIGTERM, grace, SIGKILL).
 	stop context.CancelFunc
@@ -164,6 +167,11 @@ type Session struct {
 //
 // DHF-REQ: keel/requirement-234
 func closeWait() time.Duration { return cancelGrace }
+
+// sendCtxEndHook runs after a Send observed its ctx end and before it takes
+// the lock to decide between the delivered result and a cancel. Tests set it
+// to place a result delivery in that window; it is a no-op otherwise.
+var sendCtxEndHook = func() {}
 
 // StartSession starts one multi-turn agy session.
 //
@@ -235,6 +243,8 @@ func StartSession(ctx context.Context, req SessionRequest) (*Session, error) {
 	s.stderr = procexec.NewCapture(req.OutputBudgetBytes)
 	ready := make(chan struct{})
 	reader := &sessionWriter{s: s, onEvent: req.OnEvent}
+	reader.lineDecoder = lineDecoder{budget: s.budget, consume: reader.consumeLine}
+	s.reader = reader
 	reader.progress = &streamWriter{logger: logger, steps: map[int]*stepText{}}
 	reader.progress.redact = func(text string) string {
 		<-ready
@@ -277,16 +287,23 @@ func StartSession(ctx context.Context, req SessionRequest) (*Session, error) {
 // DHF-REQ: keel/requirement-234
 func (s *Session) wait() {
 	res, err := s.proc.Wait()
+	// All output has been copied: decode a trailing line with no newline
+	// before the outstanding turn is failed. It may close that turn.
+	decodeErr := s.reader.Err()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.procResult, s.waitErr = res, s.budget.Verdict(err)
 	s.closeStdinLocked()
 	reason := fmt.Errorf("%w: agy exited (exit code %d)", ErrSessionClosed, res.ExitCode)
 	if s.outstanding != nil {
+		cause := ""
+		if decodeErr != nil {
+			cause = " (stdout decode: " + decodeErr.Error() + ")"
+		}
 		s.deliverLocked(turnOutcome{
 			turn: TurnResult{SessionEnded: true},
-			err: fmt.Errorf("keel/exec/agy: %s stdout ended with no result event for the outstanding turn (exit code %d): %w — stderr: %s",
-				s.bin, res.ExitCode, ErrSessionClosed, s.stderrText()),
+			err: fmt.Errorf("keel/exec/agy: %s stdout ended with no result event for the outstanding turn (exit code %d)%s: %w — stderr: %s",
+				s.bin, res.ExitCode, cause, ErrSessionClosed, s.stderrText()),
 		})
 		s.logger.Warn("agy session ended before the turn's result", "exit_code", res.ExitCode)
 	}
@@ -298,8 +315,10 @@ func (s *Session) wait() {
 // `{"event":"user","message":{"content":<prompt>}}` to agy's stdin and
 // returns the [TurnResult] of the `result` event that closes the turn.
 //
-// Send refuses, without writing, an empty prompt, a call while another turn
-// is outstanding, and a call after the session ended ([ErrSessionClosed]).
+// Send refuses, without writing, an empty prompt, a ctx that has already
+// ended (the error matches ctx.Err() and the session stays open), a call
+// while another turn is outstanding, and a call after the session ended
+// ([ErrSessionClosed]).
 // The turn fails (non-nil error, TurnResult still returned) when its Status
 // is not SUCCESS, when NewDenials is non-empty, or when FinishedReason is
 // non-empty; only a Status of ERROR also ends the session. Stdout EOF before
@@ -307,7 +326,8 @@ func (s *Session) wait() {
 // returns an error that matches [ErrSessionClosed]. When ctx ends while the
 // turn is outstanding, Send cancels the session as Cancel does and returns
 // an error that matches ctx.Err(): agy cannot drop one turn and keep the
-// session.
+// session. A result that closed the turn before that decision wins: Send
+// returns it and the session stays open.
 //
 // DHF-REQ: keel/requirement-234
 func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
@@ -320,6 +340,11 @@ func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
 	}
 	line = append(line, '\n')
 
+	// A ctx that has already ended can do no work: refuse before the turn
+	// exists, so agy is handed no prompt and the session stays open.
+	if err := ctx.Err(); err != nil {
+		return TurnResult{}, fmt.Errorf("keel/exec/agy: Send: context ended before the write: %w", err)
+	}
 	s.mu.Lock()
 	if s.ended != nil {
 		err := s.ended
@@ -338,11 +363,23 @@ func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
 	// The write happens outside the lock: a full pipe must not block Cancel.
 	if _, err := stdin.Write(line); err != nil {
 		s.mu.Lock()
-		if s.outstanding == ch {
-			s.outstanding = nil
+		if s.outstanding != ch {
+			// Cancel or the reaper already closed this turn.
+			s.mu.Unlock()
+			out := <-ch
+			return out.turn, out.err
 		}
+		s.outstanding = nil
+		if s.ended != nil {
+			// Close or the reaper ended the session and closed stdin: the
+			// write lost that race. No cancel, so a graceful Close stays one.
+			ended := s.ended
+			s.mu.Unlock()
+			return TurnResult{SessionEnded: true}, fmt.Errorf("keel/exec/agy: Send: write stdin: %w (%w)", err, ended)
+		}
+		s.endLocked(fmt.Errorf("%w: stdin write failed: %v", ErrSessionClosed, err))
 		s.mu.Unlock()
-		s.cancel(fmt.Errorf("%w: stdin write failed: %v", ErrSessionClosed, err))
+		s.stop()
 		return TurnResult{SessionEnded: true}, fmt.Errorf("keel/exec/agy: Send: write stdin: %w (%w)", err, ErrSessionClosed)
 	}
 
@@ -351,14 +388,20 @@ func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
 		return out.turn, out.err
 	case <-ctx.Done():
 	}
-	// A result that raced the ctx end still wins.
-	select {
-	case out := <-ch:
+	sendCtxEndHook()
+	// Decide under the lock: a turn the reader, Cancel or the reaper already
+	// closed is no longer outstanding, and its outcome is in ch.
+	s.mu.Lock()
+	if s.outstanding != ch {
+		s.mu.Unlock()
+		out := <-ch
 		return out.turn, out.err
-	default:
 	}
 	ctxErr := ctx.Err()
-	s.cancel(fmt.Errorf("%w: a Send's context ended while its turn was outstanding: %v", ErrSessionClosed, ctxErr))
+	s.outstanding = nil
+	s.endLocked(fmt.Errorf("%w: a Send's context ended while its turn was outstanding: %v", ErrSessionClosed, ctxErr))
+	s.mu.Unlock()
+	s.stop()
 	return TurnResult{SessionEnded: true}, fmt.Errorf("keel/exec/agy: Send: turn canceled, session ended: %w", ctxErr)
 }
 
@@ -463,21 +506,11 @@ func (s *Session) stderrText() string {
 //
 // DHF-REQ: keel/requirement-234, keel/requirement-204
 type sessionWriter struct {
+	lineDecoder
 	s        *Session
 	onEvent  func(Event)
 	redact   func(string) string
 	progress *streamWriter
-	lines    retention.Lines
-	err      error
-}
-
-func (w *sessionWriter) Write(p []byte) (int, error) {
-	if w.err != nil {
-		return 0, w.err
-	}
-	n, err := w.lines.Write(w.s.budget, p, fmt.Errorf("line too long"), w.consumeLine)
-	w.err = err
-	return n, err
 }
 
 // DHF-REQ: keel/requirement-234
@@ -502,7 +535,7 @@ func (w *sessionWriter) consumeLine(line []byte) error {
 	case "result":
 		var body resultBody
 		if err := json.Unmarshal(head.Result, &body); err != nil {
-			return fmt.Errorf("decode result event: %w", err)
+			return fmt.Errorf("keel/exec/agy: decode result event: %w", err)
 		}
 		w.result(ev, head.ConversationID, body)
 	case "step_update":
@@ -544,7 +577,15 @@ func (w *sessionWriter) result(ev Event, headID string, body resultBody) {
 		if s.unexpected == nil {
 			s.unexpected = &ev
 		}
-		s.logger.Warn("agy result with no turn outstanding", "status", body.Status, "finished_reason", body.FinishedReason)
+		attrs := []any{"status", body.Status, "finished_reason", body.FinishedReason}
+		if Status(body.Status) == StatusError {
+			// An ERROR result ends the session whether or not a turn is
+			// outstanding: later Sends are refused without a write.
+			s.endLocked(fmt.Errorf("%w: agy reported a result with status ERROR and no turn outstanding", ErrSessionClosed))
+			s.closeStdinLocked()
+			attrs = append(attrs, "session_ended", true)
+		}
+		s.logger.Warn("agy result with no turn outstanding", attrs...)
 		return
 	}
 	turn := TurnResult{
