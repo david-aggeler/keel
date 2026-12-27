@@ -3,7 +3,7 @@
   "cli_version": "0.179.0",
   "case": "quota_exhausted",
   "kind": "exchange",
-  "recorded_at": "2026-12-27T13:50:23Z",
+  "recorded_at": "2026-12-27T13:55:24Z",
   "argv": [
     "codex",
     "app-server"

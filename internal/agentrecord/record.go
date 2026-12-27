@@ -463,9 +463,12 @@ func (r *Recorder) run(ctx context.Context, program string, c Case, e env) (reco
 	}, nil
 }
 
-// exchange drives one stdio JSON-RPC or control-protocol session. When the
-// child exits, its stdin pipe is closed, so a write of a later step fails
-// instead of blocking.
+// exchange drives one stdio JSON-RPC or control-protocol session. The
+// child's stdin is an OS pipe, so keel/exec runs no copy goroutine and the
+// run ends when the child exits. The recorder keeps the read end open until
+// then, so a request write never blocks on a child that has not read yet,
+// and closes it when the child exits, so a later request write fails instead
+// of blocking.
 func (r *Recorder) exchange(ctx context.Context, program string, c Case, e env) (recording, error) {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
@@ -485,7 +488,11 @@ func (r *Recorder) exchange(ctx context.Context, program string, c Case, e env) 
 			}
 		}
 	}}
-	inR, inW := io.Pipe()
+	inR, inW, err := os.Pipe()
+	if err != nil {
+		return recording{}, fmt.Errorf("create stdin pipe: %w", err)
+	}
+	defer func() { _ = inW.Close() }()
 	done := make(chan struct{})
 	var res procexec.Result
 	var runErr error
@@ -495,7 +502,7 @@ func (r *Recorder) exchange(ctx context.Context, program string, c Case, e env) 
 	}()
 	go func() {
 		<-done
-		_ = inR.CloseWithError(errors.New("the CLI exited"))
+		_ = inR.Close()
 	}()
 	var stepErr error
 	for _, step := range c.Steps {

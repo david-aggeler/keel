@@ -1,7 +1,7 @@
 {"id":1,"method":"initialize","params":{"clientInfo":{"name":"keel-agent-record","version":"0"}}}
 {"id":1,"result":{"userAgent":"<string>","codexHome":"<path>","platformFamily":"<string>","platformOs":"<string>"}}
-{"method":"<string>","params":{"summary":"<string>","details":null},"emittedAtMs":1798379422809}
-{"method":"<string>","params":{"status":"disabled","serverName":"<string>","installationId":"<id>","environmentId":null},"emittedAtMs":1798379422809}
+{"method":"<string>","params":{"summary":"<string>","details":null},"emittedAtMs":1798379723836}
+{"method":"<string>","params":{"status":"disabled","serverName":"<string>","installationId":"<id>","environmentId":null},"emittedAtMs":1798379723836}
 {"method":"initialized"}
 {"id":2,"method":"account/rateLimits/read","params":{}}
 {"id":2,"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":1798929129},"secondary":null,"credits":{"hasCredits":false,"unlimited":false,"balance":"<string>"},"individualLimit":null,"spendControlReached":false,"planType":"prolite","rateLimitReachedType":null},"rateLimitsByLimitId":{"codex":{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{"usedPercent":100,"windowDurationMins":10080,"resetsAt":1798929129},"secondary":null,"credits":{"hasCredits":false,"unlimited":false,"balance":"<string>"},"individualLimit":null,"spendControlReached":false,"planType":"prolite","rateLimitReachedType":null}},"rateLimitResetCredits":{"availableCount":0,"credits":[]},"accountId":"<id>","rateLimitUpsell":null}}
