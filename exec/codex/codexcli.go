@@ -74,7 +74,35 @@ type Result struct {
 	//
 	// DHF-REQ: keel/requirement-161
 	Limit procexec.LimitState
+	// Denials holds, in arrival order, each command_execution item that
+	// codex reported as failed because its sandbox denied the command. Their
+	// count is the denied-action input of [procexec.DecideCLIOutcome], so one
+	// denial fails the run.
+	//
+	// DHF-REQ: keel/requirement-7
+	Denials []Denial
 }
+
+// Denial is one command codex's sandbox refused: a completed
+// command_execution item with status "failed" whose aggregated output
+// carries [SandboxDeniedText].
+//
+// DHF-REQ: keel/requirement-7
+type Denial struct {
+	// Command is the item's command as codex reported it.
+	Command string
+	// Output is the item's aggregated_output.
+	Output string
+	// Raw is the verbatim event line that carried the item.
+	Raw json.RawMessage
+}
+
+// SandboxDeniedText is the aggregated_output text codex 0.179.0 writes on a
+// command its sandbox refused. It is a fact of that codex version, not a
+// documented contract; the CODEXCLI_LIVE_SMOKE denial smoke catches a change.
+//
+// DHF-REQ: keel/requirement-7
+const SandboxDeniedText = "Command denied by sandbox"
 
 // Request describes one headless `codex exec --json` invocation.
 //
@@ -137,8 +165,10 @@ type Request struct {
 //
 // Outcome is decided by [procexec.DecideCLIOutcome] from three facts: the
 // child's exit code ([Result.Process].ExitCode), whether [Result.LastEvent]
-// reports failure (an "error" event or an is_error flag on the event or its
-// item), and zero denied actions because codex has no verified denial signal.
+// reports failure (a "turn.failed" or "error" event, or an is_error flag on
+// the event or its item), and the number of [Result.Denials]. A failure error
+// carries the terminal event's failure message, and wraps
+// [procexec.ErrAuthFailed] when that message or stderr names a login failure.
 //
 // All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt], a
 // [Request.Timeout] of 0 or less, or a failure to start the child returns a
@@ -272,9 +302,18 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// inspectable; with no events there is nothing to hand back.
 	//
 	// DHF-REQ: keel/requirement-134
-	if outcome := procexec.DecideCLIOutcome(res.Process.ExitCode, terminalEventFailed(res.LastEvent), 0); outcome.Failed {
-		err := attributeQuota(fmt.Errorf("keel/exec/codex: %s %s — stderr: %s",
-			bin, outcome.Reason, strings.TrimSpace(stderr.String())), res.Limit)
+	// DHF-REQ: keel/requirement-7
+	if outcome := procexec.DecideCLIOutcome(res.Process.ExitCode, terminalEventFailed(res.LastEvent), len(res.Denials)); outcome.Failed {
+		stderrText := strings.TrimSpace(stderr.String())
+		message := terminalFailureMessage(res.LastEvent)
+		var err error
+		if message != "" {
+			err = fmt.Errorf("keel/exec/codex: %s %s — codex: %s — stderr: %s", bin, outcome.Reason, message, stderrText)
+		} else {
+			err = fmt.Errorf("keel/exec/codex: %s %s — stderr: %s", bin, outcome.Reason, stderrText)
+		}
+		err = attributeAuth(err, message, stderrText)
+		err = attributeQuota(err, res.Limit)
 		if len(res.Events) == 0 {
 			return nil, err
 		}
@@ -307,6 +346,79 @@ func attributeQuota(err error, limit procexec.LimitState) error {
 		return err
 	}
 	return fmt.Errorf("%w — %w", err, procexec.ErrLimitReached)
+}
+
+// authFailureTexts are the codex 0.179.0 texts that name a login state a
+// retry cannot fix: a signed-out home ("Not logged in", on stderr) and a
+// stored credential whose refresh the backend refuses (the turn.failed
+// message).
+var authFailureTexts = []string{"Not logged in", "access token could not be refreshed"}
+
+// attributeAuth wraps err with [procexec.ErrAuthFailed] when codex's terminal
+// failure message or its stderr names a login failure. Like attributeQuota it
+// keeps the original message whole and only adds the sentinel.
+//
+// DHF-REQ: keel/requirement-7
+func attributeAuth(err error, message, stderr string) error {
+	for _, text := range authFailureTexts {
+		if strings.Contains(message, text) || strings.Contains(stderr, text) {
+			return fmt.Errorf("%w — %w", err, procexec.ErrAuthFailed)
+		}
+	}
+	return err
+}
+
+// terminalFailureMessage returns codex's own failure text from the terminal
+// event: error.message of a turn.failed event, or message of an error event.
+// Any other event, or one without the text, yields "".
+//
+// DHF-REQ: keel/requirement-7
+func terminalFailureMessage(final *Event) string {
+	if final == nil {
+		return ""
+	}
+	var hdr struct {
+		Message string `json:"message"`
+		Error   struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(final.Raw, &hdr); err != nil {
+		return ""
+	}
+	switch final.Type {
+	case "turn.failed":
+		return strings.TrimSpace(hdr.Error.Message)
+	case "error":
+		return strings.TrimSpace(hdr.Message)
+	}
+	return ""
+}
+
+// decodeDenial reports the sandbox denial an item.completed line carries: a
+// command_execution item with status "failed" whose aggregated_output holds
+// [SandboxDeniedText]. A failed command without that text is not a denial.
+//
+// DHF-REQ: keel/requirement-7
+func decodeDenial(line []byte) (Denial, bool) {
+	var hdr struct {
+		Type string `json:"type"`
+		Item struct {
+			Type             string `json:"type"`
+			Command          string `json:"command"`
+			AggregatedOutput string `json:"aggregated_output"`
+			Status           string `json:"status"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(line, &hdr); err != nil {
+		return Denial{}, false
+	}
+	item := hdr.Item
+	if hdr.Type != "item.completed" || item.Type != "command_execution" || item.Status != "failed" ||
+		!strings.Contains(item.AggregatedOutput, SandboxDeniedText) {
+		return Denial{}, false
+	}
+	return Denial{Command: item.Command, Output: item.AggregatedOutput}, true
 }
 
 // codexRateLimitWindow is one window of codex's rate_limits object. Every field
@@ -390,7 +502,7 @@ func decodeLimitState(line []byte) (procexec.LimitState, bool) {
 
 // terminalEventFailed reads codex's own failure verdict off the run's terminal
 // event — the per-CLI input the shared outcome contract consumes. codex signals
-// a failed turn either by emitting an `error` event as the last event, or by
+// a failed turn by a `turn.failed` or an `error` event as the last event, or by
 // setting an is_error flag on it; a nil terminal event (an empty stream) is no
 // verdict at all, and the exit code alone then decides.
 //
@@ -399,7 +511,7 @@ func terminalEventFailed(final *Event) bool {
 	if final == nil {
 		return false
 	}
-	if final.Type == "error" {
+	if final.Type == "error" || final.Type == "turn.failed" {
 		return true
 	}
 	var hdr struct {
@@ -481,6 +593,15 @@ func (w *eventStreamWriter) consumeLine(line []byte) error {
 	if state, ok := decodeLimitState(line); ok {
 		w.res.Limit = state
 	}
+	// DHF-REQ: keel/requirement-7
+	if denial, ok := decodeDenial(line); ok {
+		if err := w.budget.Reserve(len(denial.Command) + len(denial.Output) + len(line)); err != nil {
+			return err
+		}
+		denial.Raw = raw
+		w.res.Denials = append(w.res.Denials, denial)
+		w.logDenial(denial)
+	}
 	if ev.Type != "result" {
 		w.logProgress(ev, line)
 	}
@@ -492,6 +613,21 @@ func (w *eventStreamWriter) consumeLine(line []byte) error {
 		w.onEvent(ev)
 	}
 	return nil
+}
+
+// logDenial records one sandbox denial at Warn: the run will fail on it, and
+// the command it refused is the first thing an operator needs.
+func (w *eventStreamWriter) logDenial(d Denial) {
+	log := w.logger
+	if logsink.Absent(log) {
+		// DHF-REQ: keel/requirement-122
+		log = logging.Discard()
+	}
+	command := d.Command
+	if w.redact != nil {
+		command = w.redact(command)
+	}
+	log.Warn("codex sandbox denied a command", "command", command)
 }
 
 func (w *eventStreamWriter) logProgress(ev Event, line []byte) {
