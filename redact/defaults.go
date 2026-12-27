@@ -147,7 +147,24 @@ func emailSpans(s string) [][]int {
 			continue
 		}
 		if m[1] < len(s) && strings.ContainsRune(tokenAlphabet, rune(s[m[1]])) {
-			continue
+			// A dot can terminate a shorter address even when the greedy
+			// candidate's final label has an invalid following character.
+			end := m[1]
+			for {
+				dot := strings.LastIndexByte(s[m[0]:end], '.')
+				if dot < 0 {
+					break
+				}
+				end = m[0] + dot
+				shorter := emailRegex.FindStringIndex(s[m[0]:end])
+				if shorter != nil && shorter[0] == 0 && shorter[1] == end-m[0] {
+					m[1] = end
+					break
+				}
+			}
+			if m[1] < len(s) && strings.ContainsRune(tokenAlphabet, rune(s[m[1]])) {
+				continue
+			}
 		}
 		at := m[0] + strings.IndexByte(s[m[0]:m[1]], '@')
 		authority := false

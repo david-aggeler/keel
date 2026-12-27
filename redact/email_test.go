@@ -50,3 +50,12 @@ func TestDefaultEmail(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-213, keel/ac-1157
+func TestDefaultEmailShorterCandidate(t *testing.T) {
+	e := redact.Default()
+	input := strings.Join([]string{"a", "b.co.next_"}, "@")
+	if got := e.RedactString(input); got != "[REDACTED:email].next_" {
+		t.Fatalf("got %q want shorter address masked", got)
+	}
+}
