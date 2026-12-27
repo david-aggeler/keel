@@ -159,6 +159,15 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-235
 	AllowInconclusivePreflight bool
+	// StartAttrs adds caller attributes to the START and END records of the
+	// run process, after catalog_size and model: alternating string keys and
+	// values, in the form [procexec.Request.StartAttrs] takes. Keys keel/exec
+	// writes itself are refused when the process starts. The Preflight
+	// processes do not carry them. exec/agent sets capabilities, permission
+	// and permission_native here.
+	//
+	// DHF-REQ: keel/requirement-232 (keel/ac-1118)
+	StartAttrs []any
 }
 
 // Run executes one headless `codex exec --json -` process, streaming stdout
@@ -301,7 +310,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		MaxOutputBytes: budget.Limit(),
 		Logger:         req.Logger,
 		// DHF-REQ: keel/requirement-235 (keel/ac-1137)
-		StartAttrs: []any{"catalog_size", pf.CatalogSize, "model", pf.Model},
+		StartAttrs: append([]any{"catalog_size", pf.CatalogSize, "model", pf.Model}, req.StartAttrs...),
 		// The child runs in its own process group; a cancel or timeout sends
 		// SIGTERM to the group, then SIGKILL after the grace period, so the
 		// signal reaches codex's whole subprocess tree.

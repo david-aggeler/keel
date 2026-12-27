@@ -129,6 +129,15 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-235
 	AllowInconclusivePreflight bool
+	// StartAttrs adds caller attributes to the START and END records of the
+	// run process, after catalog_size and model: alternating string keys and
+	// values, in the form [procexec.Request.StartAttrs] takes. Keys keel/exec
+	// writes itself are refused when the process starts. The Preflight
+	// processes do not carry them. exec/agent sets capabilities, permission
+	// and permission_native here.
+	//
+	// DHF-REQ: keel/requirement-232 (keel/ac-1118)
+	StartAttrs []any
 }
 
 // Status is the status of agy's terminal result event. A value outside the
@@ -382,7 +391,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 		// DHF-REQ: keel/requirement-235
-		StartAttrs: []any{"catalog_size", pf.CatalogSize, "model", pf.Model},
+		StartAttrs: append([]any{"catalog_size", pf.CatalogSize, "model", pf.Model}, req.StartAttrs...),
 		// DHF-REQ: keel/requirement-237
 		Cancel: cancelPolicy(),
 	})

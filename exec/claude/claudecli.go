@@ -104,6 +104,11 @@ type Request struct {
 	PermissionMode PermissionMode
 	// AllowedTools entries are passed via --allowedTools (one flag per entry).
 	AllowedTools []string
+	// OnEvent, if non-nil, is called once per decoded event in arrival
+	// order, on the goroutine that decodes stdout, before Run returns.
+	//
+	// DHF-REQ: keel/requirement-232
+	OnEvent func(Event)
 	// Bin is the claude binary to execute. Empty → "claude" (resolved via PATH).
 	// Tests point this at a stub.
 	Bin string
@@ -132,6 +137,15 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-235
 	AllowInconclusivePreflight bool
+	// StartAttrs adds caller attributes to the START and END records of the
+	// run process, after catalog_size and model: alternating string keys and
+	// values, in the form [procexec.Request.StartAttrs] takes. Keys keel/exec
+	// writes itself are refused when the process starts. The Preflight
+	// processes do not carry them. exec/agent sets capabilities, permission
+	// and permission_native here.
+	//
+	// DHF-REQ: keel/requirement-232 (keel/ac-1118)
+	StartAttrs []any
 }
 
 // Usage mirrors the usage block of the claude -p result event. See
@@ -337,7 +351,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)
-	stdout := &claudeStreamWriter{logger: req.Logger, budget: budget}
+	stdout := &claudeStreamWriter{logger: req.Logger, budget: budget, onEvent: req.OnEvent}
 	logger := req.Logger
 	if logsink.Absent(logger) {
 		// A library handed no sink stays silent: reaching for slog.Default()
@@ -366,7 +380,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
 		// DHF-REQ: keel/requirement-235 (keel/ac-1137)
-		StartAttrs: []any{"catalog_size", pf.CatalogSize, "model", pf.Model},
+		StartAttrs: append([]any{"catalog_size", pf.CatalogSize, "model", pf.Model}, req.StartAttrs...),
 		// SIGINT first: claude then reaps its Bash tool child, which runs in
 		// its own session where a group SIGKILL cannot reach it.
 		// DHF-REQ: keel/requirement-237
@@ -631,6 +645,7 @@ func truncateBytes(b []byte, n int) string {
 type claudeStreamWriter struct {
 	redact      func(string) string
 	logger      procexec.Logger
+	onEvent     func(Event)
 	lines       retention.Lines
 	budget      *retention.Budget
 	result      resultEvent
@@ -707,6 +722,9 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 	w.events, err = retention.Append(w.budget, w.events, Event{Type: eventType, Raw: raw})
 	if err != nil {
 		return err
+	}
+	if w.onEvent != nil {
+		w.onEvent(Event{Type: eventType, Raw: raw})
 	}
 	// Last-wins: the limit state is a running measurement, so the newest
 	// reading is the one a caller acts on.
