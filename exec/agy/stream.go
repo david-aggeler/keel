@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
@@ -107,8 +108,66 @@ func (w *streamWriter) consumeLine(line []byte) error {
 	return nil
 }
 
-// progress is the curated progress log of one step_update.
-func (w *streamWriter) progress(raw json.RawMessage) {}
+// stepUpdate is the wire shape of a step_update event's object.
+type stepUpdate struct {
+	StepIndex int    `json:"step_index"`
+	State     string `json:"state"`
+	StepType  string `json:"step_type"`
+	ToolName  string `json:"tool_name"`
+	TextDelta string `json:"text_delta"`
+	ToolInfo  struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	} `json:"tool_info"`
+}
+
+// denyRulePrefix starts the tool error message agy 1.6.4 reports when a
+// caller deny rule blocked a tool call. Such a hit is not a denied action.
+const denyRulePrefix = "permission check failed"
+
+// progress logs one `agy progress` record per step_update that reaches DONE
+// or ERROR, with the text aggregated per step_index. An ERROR step logs at
+// Warn; a caller deny-rule hit is one of them and never counts as a denial.
+//
+// DHF-REQ: keel/requirement-233
+func (w *streamWriter) progress(raw json.RawMessage) {
+	var su stepUpdate
+	if json.Unmarshal(raw, &su) != nil {
+		return
+	}
+	st := w.steps[su.StepIndex]
+	if st == nil {
+		st = &stepText{}
+		w.steps[su.StepIndex] = st
+	}
+	if len(st.text) <= detailLimit {
+		// Only the logged prefix is kept: the log trims the text anyway.
+		st.text = append(st.text, su.TextDelta...)
+	}
+	if su.State != "DONE" && su.State != "ERROR" {
+		return
+	}
+	attrs := []any{"step_index", su.StepIndex, "step_type", su.StepType, "state", su.State}
+	if su.ToolName != "" {
+		attrs = append(attrs, "tool_name", su.ToolName)
+	}
+	if len(st.text) > 0 {
+		attrs = append(attrs, "text", trimDetail(w.redact(string(st.text))))
+	}
+	delete(w.steps, su.StepIndex)
+	if su.State == "ERROR" {
+		if msg := su.ToolInfo.Error.Message; msg != "" {
+			attrs = append(attrs, "error", trimDetail(w.redact(msg)))
+			if strings.HasPrefix(msg, denyRulePrefix) {
+				attrs = append(attrs, "deny_rule_hit", true)
+			}
+		}
+		w.logger.Warn("agy progress", attrs...)
+		return
+	}
+	w.logger.Info("agy progress", attrs...)
+}
 
 // result builds the Result fields decoded from the stream.
 func (w *streamWriter) result() *Result {
@@ -155,11 +214,43 @@ func (w *streamWriter) failureDetail(res *Result) string {
 // has no usable login.
 const agyAuthFailedText = "authentication failed or timed out"
 
-func (w *streamWriter) authFailed() bool { return false }
+// authFailed reports whether the last result event failed with agy's
+// authentication failure.
+//
+// DHF-REQ: keel/requirement-235 (keel/ac-1138)
+func (w *streamWriter) authFailed() bool {
+	return w.hasRes && w.final.Status != string(StatusSuccess) && strings.Contains(w.final.Error, agyAuthFailedText)
+}
 
-// decodeCLIError decodes the AGY_ERROR stderr line.
+// agyErrorPrefix starts the stderr line that carries agy's error object.
+const agyErrorPrefix = "AGY_ERROR:"
+
+// decodeCLIError decodes the last AGY_ERROR stderr line. Every field but
+// status is optional. A line that does not decode, or decodes without a
+// status, is logged at Warn and ignored.
+//
+// DHF-REQ: keel/requirement-233 (keel/ac-1124)
 func decodeCLIError(stderr []byte, logger procexec.Logger, redact func(string) string) *CLIError {
-	return nil
+	var found *CLIError
+	for _, line := range bytes.Split(stderr, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		rest, ok := bytes.CutPrefix(line, []byte(agyErrorPrefix))
+		if !ok {
+			continue
+		}
+		var e CLIError
+		if err := json.Unmarshal(bytes.TrimSpace(rest), &e); err != nil || e.Status == "" {
+			reason := "no status"
+			if err != nil {
+				reason = err.Error()
+			}
+			logger.Warn("agy AGY_ERROR line does not decode; CLIError left nil",
+				"reason", reason, "line", trimDetail(redact(string(line))))
+			continue
+		}
+		found = &e
+	}
+	return found
 }
 
 // detailLimit is the length at which curated detail text is trimmed.
