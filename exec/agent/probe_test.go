@@ -346,6 +346,15 @@ func TestProbeInference_RecipePerAdapter(t *testing.T) {
 				want("-c", "project_doc_max_bytes=0")
 				want("-c", "model_reasoning_effort=low")
 				want("--model", codexLuna)
+				// The tool features the recipe turns off (keel/exploration-8
+				// Round 1, variant x6), stated here, not read from probe.go.
+				for _, f := range []string{
+					"shell_tool", "apps", "browser_use", "browser_use_external", "in_app_browser", "computer_use",
+					"image_generation", "multi_agent", "goals", "sleep_tool", "view_image", "tool_suggest",
+					"skill_mcp_dependency_install", "code_mode_host",
+				} {
+					want("--disable", f)
+				}
 				if argv[0] != "exec" {
 					t.Errorf("argv[0] = %q, want exec", argv[0])
 				}
