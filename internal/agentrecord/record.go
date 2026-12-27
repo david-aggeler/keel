@@ -50,6 +50,10 @@ type Recorder struct {
 	// CredentialHome is the operator home the credential file is copied
 	// from; empty means the current user's home.
 	CredentialHome string
+	// DeadCredentialFile is the operator-supplied dead credential file a
+	// DeadCredential case copies into its config home in place of the live
+	// login. Required by such a case and refused by every other case.
+	DeadCredentialFile string
 	// ReviewedBy is written to manifest.json; required.
 	ReviewedBy string
 	// Logger receives the keel/exec lifecycle and the recorder's records.
@@ -77,8 +81,14 @@ var hostIdentity = boxLiterals
 
 // RegenerationCommand is the command that re-records cli/name. The operator
 // replaces <identity> by the identity that reads the written files.
+// A dead-token case also names --dead-credential with a placeholder; the
+// path of the dead credential file is never recorded.
 func RegenerationCommand(cli, name string) string {
-	return "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> " + cli + " " + name
+	cmd := "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> "
+	if c, ok := Lookup(cli, name); ok && c.DeadCredential {
+		cmd += "--dead-credential <dead-credential-file> "
+	}
+	return cmd + cli + " " + name
 }
 
 // recording is the raw, unsanitized result of one case.
@@ -107,6 +117,12 @@ func (r *Recorder) Record(ctx context.Context, cli, name string) error {
 	}
 	if strings.TrimSpace(r.ReviewedBy) == "" {
 		return errors.New("keel/agentrecord: reviewed_by is required")
+	}
+	switch {
+	case c.DeadCredential && strings.TrimSpace(r.DeadCredentialFile) == "":
+		return fmt.Errorf("keel/agentrecord: %s/%s records a dead-token home: pass --dead-credential <file>", cli, name)
+	case !c.DeadCredential && r.DeadCredentialFile != "":
+		return fmt.Errorf("keel/agentrecord: %s/%s takes no --dead-credential", cli, name)
 	}
 	if c.DerivedFrom != "" {
 		return r.derive(c)
@@ -238,15 +254,23 @@ func (r *Recorder) prepare(c Case) (env, func(), error) {
 		e.profile += "; signed out (no credential file)"
 		return e, cleanup, nil
 	}
-	opHome, err := r.operatorHome()
-	if err != nil {
-		cleanup()
-		return env{}, nil, fmt.Errorf("keel/agentrecord: resolve operator home: %w", err)
-	}
-	data, err := os.ReadFile(filepath.Join(opHome, cred.file))
-	if err != nil {
-		cleanup()
-		return env{}, nil, fmt.Errorf("keel/agentrecord: %s is not logged in on this box: read credential file: %w", c.CLI, err)
+	var data []byte
+	if c.DeadCredential {
+		e.profile += "; dead credential (--dead-credential)"
+		if data, err = os.ReadFile(r.DeadCredentialFile); err != nil {
+			cleanup()
+			return env{}, nil, fmt.Errorf("keel/agentrecord: read the --dead-credential file: %w", err)
+		}
+	} else {
+		opHome, err := r.operatorHome()
+		if err != nil {
+			cleanup()
+			return env{}, nil, fmt.Errorf("keel/agentrecord: resolve operator home: %w", err)
+		}
+		if data, err = os.ReadFile(filepath.Join(opHome, cred.file)); err != nil {
+			cleanup()
+			return env{}, nil, fmt.Errorf("keel/agentrecord: %s is not logged in on this box: read credential file: %w", c.CLI, err)
+		}
 	}
 	dst := filepath.Join(e.home, cred.file)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
@@ -267,8 +291,10 @@ func (r *Recorder) prepare(c Case) (env, func(), error) {
 // operator file still holds the bytes that were copied: a newer operator
 // credential (refreshed by the operator's own CLI during the recording) is
 // never overwritten.
+//
+// A dead credential is never written back: it is not the operator's login.
 func (r *Recorder) syncCredential(c Case, e env) {
-	if c.SignedOut || e.credential == nil {
+	if c.SignedOut || c.DeadCredential || e.credential == nil {
 		return
 	}
 	cred := credentialFiles[c.CLI]

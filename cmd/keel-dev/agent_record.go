@@ -21,6 +21,10 @@ control-protocol exchange, commands.jsonl for a command sequence, and
 manifest.json. A derived case names its source recording and the edited fields
 in its manifest. Do not edit these files by hand.
 
+A dead-token case also takes --dead-credential <dead-credential-file>: the
+operator-supplied credential of a former login whose refresh the backend
+refuses. That file is never committed.
+
 Source: real runs of the installed claude, codex and agy CLIs on the operator box, through the recorder
 Regeneration command: %s
 Reviewed-by: %s
@@ -28,9 +32,9 @@ Reviewed-by: %s
 
 // DHF-REQ: keel/requirement-238
 func agentRecordCommandSpec() *cli.CommandSpec {
-	var reviewedBy string
+	var reviewedBy, deadCredential string
 	return &cli.CommandSpec{
-		Name: "agent-record", UsageSuffix: "testdata agent-record --reviewed-by <identity> <cli> <case>",
+		Name: "agent-record", UsageSuffix: "testdata agent-record --reviewed-by <identity> [--dead-credential <file>] <cli> <case>",
 		Short: "Record one planted adapter case from a real CLI run into testdata/recorded; spends tokens.",
 		Long: "Runs the logged-in claude, codex or agy CLI in a new empty directory with a config home that holds only " +
 			"the credential file and a fixed prompt, sanitizes the output (key allow-list, keel/redact defaults, host identity), " +
@@ -41,8 +45,15 @@ func agentRecordCommandSpec() *cli.CommandSpec {
 			Name: "reviewed-by", Placeholder: "identity", Required: true,
 			Description:  "Identity that reads the written files before commit; written to manifest.json and README.md.",
 			StringTarget: &reviewedBy,
+		}, {
+			Name: "dead-credential", Placeholder: "file",
+			Description: "Dead credential file a dead-token case copies into its config home in place of the live login; " +
+				"required by a dead-token case, refused by every other case. Never committed or recorded.",
+			StringTarget: &deadCredential,
 		}},
-		Handler: func(ctx context.Context, args []string) error { return handleAgentRecord(ctx, args, reviewedBy) },
+		Handler: func(ctx context.Context, args []string) error {
+			return handleAgentRecord(ctx, args, reviewedBy, deadCredential)
+		},
 	}
 }
 
@@ -54,12 +65,12 @@ func agentRecordCaseList() string {
 	return strings.Join(names, ", ")
 }
 
-func handleAgentRecord(ctx context.Context, args []string, reviewedBy string) error {
+func handleAgentRecord(ctx context.Context, args []string, reviewedBy, deadCredential string) error {
 	if _, ok := agentrecord.Lookup(args[0], args[1]); !ok {
 		return cli.NewUsageError("unknown case %s %s: expected one of %s", args[0], args[1], agentRecordCaseList())
 	}
 	state := stateFrom(ctx)
-	rec := &agentrecord.Recorder{Root: state.root, ReviewedBy: reviewedBy, Logger: state.logger}
+	rec := &agentrecord.Recorder{Root: state.root, ReviewedBy: reviewedBy, DeadCredentialFile: deadCredential, Logger: state.logger}
 	if err := rec.Record(ctx, args[0], args[1]); err != nil {
 		return err
 	}
