@@ -234,7 +234,7 @@ func TestRun_CodexUsageExcludesCachedInput(t *testing.T) {
 
 // TestRun_UsageMapsEveryCell: every Usage cell of the mapping table of
 // keel/requirement-232 for claude and agy, on streams where each source
-// field is non-zero and distinct, so a dropped or miswired cell fails.
+// field is non-zero and distinct, so a dropped cell or a wrong source field fails.
 //
 // DHF-TEST: keel/requirement-232 (keel/ac-1172)
 func TestRun_UsageMapsEveryCell(t *testing.T) {
