@@ -59,6 +59,13 @@ const (
 	orphanReasonNoGroups     = "no process groups on this platform; the child was killed at once without a signal; a descendant may survive"
 )
 
+// cancelSignalGroup and cancelKillGroup are the platform calls of
+// cancelRun; a test replaces them to widen the delivery window.
+var (
+	cancelSignalGroup = signalGroup
+	cancelKillGroup   = killGroup
+)
+
 // cancelRun is the per-process state of one [CancelPolicy].
 //
 // DHF-REQ: keel/requirement-237
@@ -107,10 +114,11 @@ func (r *cancelRun) graceful(cmd *exec.Cmd) error {
 		return nil
 	}
 	r.used = true
-	r.mu.Unlock()
 	pid := cmd.Process.Pid
-	name, sent, err := signalGroup(pid, r.policy.Signal)
-	r.mu.Lock()
+	// The lock is held across the send: the child can exit on the signal,
+	// and Wait reads the outcome right after, so the signal name must be
+	// recorded before any reader can see the run.
+	name, sent, err := cancelSignalGroup(pid, r.policy.Signal)
 	r.signalName = name
 	if !sent && err == nil {
 		r.forceKilled = true
@@ -152,10 +160,12 @@ func (r *cancelRun) immediate(cmd *exec.Cmd) error {
 // forceKill sends the group SIGKILL after a policy signal. It records the
 // force kill only when the kill reached the group: ESRCH means the group was
 // already gone, for example when a descendant outside it holds the pipe.
+// The lock is held across the kill: the child dies on it, and Wait reads the
+// outcome right after cmd.Wait returns, so the record must exist first.
 func (r *cancelRun) forceKill(pid int, reason string) error {
-	err := killGroup(pid)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	err := cancelKillGroup(pid)
 	if err == nil && !r.forceKilled {
 		r.forceKilled = true
 		r.forceReason = reason
