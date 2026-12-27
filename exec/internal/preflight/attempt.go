@@ -96,9 +96,9 @@ func Begin(parent context.Context, prefix, defaultBin string, newEnv func() *pro
 	a.Res.CLIVersion = version
 	if err != nil {
 		if a.Ctx.Err() != nil {
-			ferr := a.Fail(NewFail(procexec.PreflightFailureReasonTimeout, "--version: "+err.Error()))
+			failErr := a.Fail(NewFail(procexec.PreflightFailureReasonTimeout, "--version: "+err.Error()))
 			a.cancel()
-			return a, ferr
+			return a, failErr
 		}
 		log := req.Logger
 		if logsink.Absent(log) {
@@ -126,8 +126,8 @@ func (a *Attempt) Close() { a.cancel() }
 //
 // DHF-REQ: keel/requirement-235
 func (a *Attempt) Fail(err error) error {
-	if perr := a.parent.Err(); perr != nil {
-		return fmt.Errorf("%s: preflight: %w", a.prefix, perr)
+	if parentErr := a.parent.Err(); parentErr != nil {
+		return fmt.Errorf("%s: preflight: %w", a.prefix, parentErr)
 	}
 	var f *Fail
 	if !errors.As(err, &f) {
