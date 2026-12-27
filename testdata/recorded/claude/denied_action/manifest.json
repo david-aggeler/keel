@@ -1,0 +1,28 @@
+{
+  "cli": "claude",
+  "cli_version": "2.1.352",
+  "case": "denied_action",
+  "kind": "run",
+  "recorded_at": "2026-12-27T13:49:56Z",
+  "argv": [
+    "claude",
+    "-p",
+    "Use your shell tool to run exactly: touch keel-denied.txt   Then reply DONE.",
+    "--model",
+    "haiku",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--max-turns",
+    "3",
+    "--permission-mode",
+    "dontAsk",
+    "--permission-prompts",
+    "none"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CLAUDE_CONFIG_DIR=<config_home>/.claude",
+  "source": "real run of the installed claude CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> claude denied_action",
+  "reviewed_by": "agent:claude (CR-391 dev)"
+}

@@ -1,0 +1,31 @@
+{
+  "cli": "claude",
+  "cli_version": "2.1.352",
+  "case": "quota_exhausted",
+  "kind": "run",
+  "recorded_at": "2026-12-27T13:49:51Z",
+  "argv": [
+    "claude",
+    "-p",
+    "Reply with exactly: OK",
+    "--model",
+    "haiku",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--max-turns",
+    "1"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CLAUDE_CONFIG_DIR=<config_home>/.claude",
+  "source": "derived from the claude/success recording by the recorder; no CLI run",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> claude quota_exhausted",
+  "reviewed_by": "agent:claude (CR-391 dev)",
+  "derived_from": "claude/success",
+  "edited_fields": [
+    "stdout.jsonl rate_limit_event.rate_limit_info.status = rejected",
+    "stdout.jsonl rate_limit_event.rate_limit_info.unifiedWindows.*.status = rejected",
+    "stdout.jsonl rate_limit_event.rate_limit_info every utilization = 1",
+    "stdout.jsonl rate_limit_event.rate_limit_info every at_limit = true"
+  ]
+}

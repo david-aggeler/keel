@@ -20,7 +20,7 @@ func testdataCommandSpec() *cli.CommandSpec {
 			Short:       "Write redaction shapes and length statistics; review the output before committing.",
 			Positionals: []cli.PositionalSpec{{Name: "args", Min: 0, Max: 0}},
 			Handler:     handleRedactGenerate,
-		}},
+		}, agentRecordCommandSpec()},
 	}
 }
 

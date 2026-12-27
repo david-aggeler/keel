@@ -1,0 +1,26 @@
+{
+  "cli": "claude",
+  "cli_version": "2.1.352",
+  "case": "preflight",
+  "kind": "exchange",
+  "recorded_at": "2026-12-27T13:55:23Z",
+  "argv": [
+    "claude",
+    "-p",
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--disable-slash-commands",
+    "--permission-mode",
+    "dontAsk",
+    "--model",
+    "haiku"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CLAUDE_CONFIG_DIR=<config_home>/.claude",
+  "source": "real run of the installed claude CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> claude preflight",
+  "reviewed_by": "agent:claude (CR-391 dev)"
+}

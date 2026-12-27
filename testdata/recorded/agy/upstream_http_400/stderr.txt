@@ -1,0 +1,2 @@
+AGY_ERROR: {"short_error":"INVALID_ARGUMENT (code 400): * GenerateContentRequest.tools[0].function_declarations[169].parameters.properties[tags].items: missing field.","status":"INVALID_ARGUMENT","error_code":400,"code_kind":"http","retryable":false,"error_id":"<id>"}
+error: INVALID_ARGUMENT (code 400): * GenerateContentRequest.tools[0].function_declarations[169].parameters.properties[tags].items: missing field.

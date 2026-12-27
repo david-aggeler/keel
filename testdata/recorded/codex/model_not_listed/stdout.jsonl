@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"<id>"}
+{"type":"item.completed","item":{"id":"<id>","type":"error","message":"Model metadata for `keel-no-such-model` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.","severity":"<string>"}}
+{"type":"turn.started"}
+{"type":"error","message":"The 'keel-no-such-model' model is not supported when using Codex with a ChatGPT account."}
+{"type":"turn.failed","error":{"message":"The 'keel-no-such-model' model is not supported when using Codex with a ChatGPT account."}}
