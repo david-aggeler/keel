@@ -150,3 +150,28 @@ func TestRegenerationCommandNamesTheDeadCredentialFlag(t *testing.T) {
 		}
 	}
 }
+
+// A dead credential that holds the same bytes as the live login still never
+// writes the CLI's rotated token back over the live credential. Equal bytes
+// defeat the "file still holds the copied bytes" check, so only the
+// dead-credential guard in the write-back path keeps the live file intact.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1159)
+func TestRecordDeadTokenCaseNeverWritesBackEqualBytes(t *testing.T) {
+	opHome, live := codexOperatorHome(t)
+	liveBytes, err := os.ReadFile(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := filepath.Join(t.TempDir(), "auth.json")
+	if err := os.WriteFile(dead, liveBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &Recorder{Root: t.TempDir(), Bin: fakeCodex(t, filepath.Join(t.TempDir(), "facts.txt")), CredentialHome: opHome, DeadCredentialFile: dead, ReviewedBy: "agent:test"}
+	if err := rec.Record(context.Background(), "codex", "auth_failure_dead_token"); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	if got, err := os.ReadFile(live); err != nil || string(got) != string(liveBytes) {
+		t.Errorf("operator live credential = %q (%v), want %q; the dead home's rotation must never be written back", got, err, liveBytes)
+	}
+}
