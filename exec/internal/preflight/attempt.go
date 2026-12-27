@@ -28,7 +28,9 @@ func ShortenRunTimeout(d time.Duration) (restore func()) {
 //
 // DHF-REQ: keel/requirement-235
 type Fail struct {
+	// Reason is the closed reason of the non-verdict.
 	Reason procexec.PreflightFailureReason
+	// Detail is the redacted text that explains it.
 	Detail string
 }
 
@@ -37,6 +39,7 @@ func NewFail(reason procexec.PreflightFailureReason, detail string) *Fail {
 	return &Fail{Reason: reason, Detail: detail}
 }
 
+// Error renders the reason and the detail.
 func (f *Fail) Error() string { return string(f.Reason) + ": " + f.Detail }
 
 // Attempt is one Preflight of one adapter: the validated request, the
@@ -47,11 +50,13 @@ func (f *Fail) Error() string { return string(f.Reason) + ": " + f.Detail }
 type Attempt struct {
 	// Ctx is bounded by the request's Timeout. Every session step uses it.
 	Ctx context.Context
-	// Bin and Env are the request's values with the adapter defaults.
+	// Bin is the request's binary, or the adapter default.
 	Bin string
+	// Env is the request's env, or the adapter profile.
 	Env *procexec.Env
-	// Res and Facts are filled by the adapter.
-	Res   procexec.PreflightResult
+	// Res is the result the adapter fills.
+	Res procexec.PreflightResult
+	// Facts are the refusal inputs the adapter fills.
 	Facts Facts
 
 	prefix string
