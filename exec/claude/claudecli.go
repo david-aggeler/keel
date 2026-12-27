@@ -329,9 +329,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	res.Final = terminalEvent(res.Events)
 
 	// A canceled run returns the terminal event claude wrote in the grace
-	// period, and the error is still the cancellation.
+	// period, and the error is still the cancellation. keel/exec decides that
+	// the run was canceled; a cancel that came after the child already exited
+	// does not turn a finished run into a canceled one.
 	// DHF-REQ: keel/requirement-237
-	if ctxErr := ctx.Err(); ctxErr != nil {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(runErr, ctxErr) {
 		return res, fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s",
 			bin, ctxErr, string(bytes.TrimSpace(stderr.Bytes())))
 	}

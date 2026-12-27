@@ -14,25 +14,28 @@ import (
 
 // DHF-TEST: keel/requirement-239 (keel/ac-1179, keel/ac-1180)
 func TestCallerStartAttributes(t *testing.T) {
-	req := procexec.Request{Program: "sh", Args: []string{"-c", "exit 0"}}
-	field := reflect.ValueOf(&req).Elem().FieldByName("StartAttrs")
-	if !field.IsValid() {
-		t.Fatal("Request.StartAttrs is absent")
-	}
-	field.Set(reflect.ValueOf([]any{"capabilities", "cost_report,turn_limit", "note", "ghp_" + strings.Repeat("a", 36)}))
+	req := procexec.Request{Program: "sh", Args: []string{"-c", "exit 0"},
+		StartAttrs: []any{"capabilities", "cost_report,turn_limit", "note", "ghp_" + strings.Repeat("a", 36)}}
 	start, end := runLifecycle(t, req)
 	for _, record := range []map[string]any{start, end} {
 		if record["capabilities"] != "cost_report,turn_limit" || record["note"] != "[REDACTED:github_token]" {
 			t.Fatalf("attributes: %#v", record)
 		}
 	}
-	for _, attrs := range [][]any{{"odd"}, {7, "value"}, {"exit_code", 0}} {
-		field.Set(reflect.ValueOf(attrs))
+	for _, tc := range []struct {
+		attrs []any
+		names string
+	}{
+		{[]any{"odd"}, "odd length"},
+		{[]any{7, "value"}, "must be a string"},
+		{[]any{"exit_code", 0}, `reserved key "exit_code"`},
+	} {
+		req.StartAttrs = tc.attrs
 		spawned := false
 		req.Configure = func(_cmd *exec.Cmd) { spawned = true }
 		_, err := procexec.Start(context.Background(), req)
-		if err == nil || !strings.HasPrefix(err.Error(), "keel/exec:") || spawned {
-			t.Fatalf("invalid attributes accepted: %v, configured=%v", err, spawned)
+		if err == nil || !strings.HasPrefix(err.Error(), "keel/exec:") || !strings.Contains(err.Error(), tc.names) || spawned {
+			t.Fatalf("attributes %v: err=%v configured=%v, want an error naming %q", tc.attrs, err, spawned, tc.names)
 		}
 	}
 	typ := reflect.TypeOf((*procexec.Logger)(nil)).Elem()

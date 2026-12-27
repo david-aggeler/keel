@@ -9,13 +9,20 @@
 package cancelstub
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
+	"testing"
 	"time"
+
+	logging "github.com/david-aggeler/keel/log"
 )
 
 // Stub is one written stub CLI and its state directory.
@@ -90,4 +97,94 @@ func Gone(pid int, limit time.Duration) bool {
 
 func quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// Adapter describes one adapter under the shared no-descendant cancel case.
+type Adapter struct {
+	// Trap is the shell trap name of the adapter's cancel signal ("INT").
+	Trap string
+	// SignalName is the END cancel_signal value ("SIGINT").
+	SignalName string
+	// Output is the stub's one stdout line, for an adapter that must decode.
+	Output string
+	// ShortenGrace sets the adapter's internal grace hook and returns the
+	// restore function.
+	ShortenGrace func(time.Duration) (restore func())
+	// Run runs the adapter against bin with logger and returns the run error.
+	Run func(ctx context.Context, bin string, logger *logging.Logger) error
+}
+
+// forcedGrace is the shortened grace of the forced case; forcedBound bounds
+// cancel-to-return, so an adapter that ignores its grace hook fails.
+const (
+	forcedGrace = 300 * time.Millisecond
+	forcedBound = 3 * time.Second
+)
+
+// CheckNoDescendant runs the cooperative and the forced (signal-ignoring)
+// stub against a, cancels after readiness, and checks the run error, the
+// setsid sleep, END cancel_signal and cancel_force_killed, and the
+// possible-orphan Warn.
+//
+// DHF-REQ: keel/requirement-237
+func CheckNoDescendant(t *testing.T, a Adapter) {
+	t.Helper()
+	for _, cooperative := range []bool{true, false} {
+		t.Run(map[bool]string{true: "cooperative", false: "forced"}[cooperative], func(t *testing.T) {
+			if !cooperative {
+				defer a.ShortenGrace(forcedGrace)()
+			}
+			stub, err := Write(t.TempDir(), a.Trap, cooperative, a.Output)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			logger, err := logging.New(logging.Config{Console: logging.ConsoleJSON, ConsoleWriter: &logs, ConsoleLevel: slog.LevelDebug})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { done <- a.Run(ctx, stub.Bin, logger) }()
+			if err := stub.WaitReady(5 * time.Second); err != nil {
+				t.Fatal(err)
+			}
+			pid, err := stub.SleepPID()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+			began := time.Now()
+			cancel()
+			if err := <-done; !errors.Is(err, context.Canceled) {
+				t.Fatalf("run error: %v", err)
+			}
+			if elapsed := time.Since(began); !cooperative && (elapsed < forcedGrace || elapsed > forcedBound) {
+				t.Fatalf("forced cancel returned after %s, want %s to %s", elapsed, forcedGrace, forcedBound)
+			}
+			if gone := Gone(pid, time.Second); gone != cooperative {
+				t.Fatalf("sleep pid %d gone=%v, want %v", pid, gone, cooperative)
+			}
+			var ends, warns []map[string]any
+			for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				var rec map[string]any
+				if json.Unmarshal([]byte(line), &rec) != nil {
+					continue
+				}
+				switch rec["event_type"] {
+				case "process_end":
+					ends = append(ends, rec)
+				case "process_possible_orphan":
+					warns = append(warns, rec)
+				}
+			}
+			if len(ends) != 1 || ends[0]["cancel_signal"] != a.SignalName || ends[0]["cancel_force_killed"] != !cooperative {
+				t.Fatalf("END: %#v", ends)
+			}
+			if cooperative && len(warns) != 0 || !cooperative && (len(warns) != 1 || warns[0]["level"] != "WARN") {
+				t.Fatalf("possible-orphan records: %#v", warns)
+			}
+		})
+	}
 }
