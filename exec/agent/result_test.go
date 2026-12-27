@@ -68,7 +68,7 @@ func TestRun_FailureMatchesNativeAdapter(t *testing.T) {
 		"codex":  codexFailed,
 		"agy":    replayBody(t, "agy", "interrupt"),
 	}
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			s := newStub(t, cli, defaultStub(cli), bodies[cli])
 			native, nativeErr := nativeRun(t, cli, s.bin)

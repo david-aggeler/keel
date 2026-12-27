@@ -147,7 +147,7 @@ func validRequest(cli string) agent.Request {
 	return req
 }
 
-var clis = []string{"claude", "codex", "agy"}
+var agentNames = []string{"claude", "codex", "agy"}
 
 type capture struct {
 	c *logtest.Capture

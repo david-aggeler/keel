@@ -15,7 +15,7 @@ import (
 //
 // DHF-TEST: keel/requirement-232 (keel/ac-1165)
 func TestRun_PermissionIsRequiredAndClosed(t *testing.T) {
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		for _, p := range []agent.Permission{"", "open"} {
 			t.Run(cli+"/"+string(p), func(t *testing.T) {
 				s := newStub(t, cli, defaultStub(cli), okBody(cli))

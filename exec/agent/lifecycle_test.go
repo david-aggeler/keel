@@ -23,7 +23,7 @@ func TestRun_StartCarriesCapabilities(t *testing.T) {
 		"codex":  "auth_preflight,denial_report,graceful_cancel,quota_preflight",
 		"agy":    "denial_report,graceful_cancel,multi_turn,quota_preflight,structured_output,tool_allow_list",
 	}
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			s := newStub(t, cli, defaultStub(cli), okBody(cli))
 			c := newCapture()
@@ -66,7 +66,7 @@ func versionStub(t *testing.T, dir, cli string) string {
 //
 // DHF-TEST: keel/requirement-232 (keel/ac-1173)
 func TestAgent_NameAndVersion(t *testing.T) {
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			bin := versionStub(t, t.TempDir(), cli)
 			c := newCapture()
@@ -111,7 +111,7 @@ func TestAgent_NameAndVersion(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-232
 func TestAgent_PreflightDelegates(t *testing.T) {
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			s := newStub(t, cli, defaultStub(cli), okBody(cli))
 			pf, err := newAgent(cli, agent.Config{Bin: s.bin}).Preflight(context.Background(), agent.Request{Model: "keel-no-such-model"})
@@ -142,7 +142,7 @@ func TestRun_UnverifiedVersionFacadeLeg(t *testing.T) {
 		"agy":    {"1.7.0", "1.7.0"},
 	}
 	verified := map[string]string{"claude": "2.1.352", "codex": "0.179.0", "agy": "1.6.4"}
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			st := defaultStub(cli)
 			st.VersionLine = installed[cli][0]

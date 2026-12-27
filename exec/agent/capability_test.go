@@ -48,7 +48,7 @@ func TestCapabilities_EqualMatrix(t *testing.T) {
 		}
 		closed[row.c] = true
 	}
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		caps := newAgent(cli, agent.Config{}).Capabilities()
 		var want []agent.Capability
 		for _, row := range matrixCells {

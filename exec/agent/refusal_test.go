@@ -25,7 +25,7 @@ func TestRun_GatedFieldWithoutCapabilityIsRefused(t *testing.T) {
 		{"resume", func(r *agent.Request) { r.Resume = "session-1" }},
 		{"structured_output", func(r *agent.Request) { r.JSONSchema = `{"type":"object"}` }},
 	}
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		a := newAgent(cli, agent.Config{})
 		for _, g := range gated {
 			if a.Capabilities().Has(agent.Capability(g.capability)) {
@@ -46,7 +46,7 @@ func TestRun_GatedFieldWithoutCapabilityIsRefused(t *testing.T) {
 		}
 	}
 	// Every gated field is refused on at least one agent; resume on all.
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		if newAgent(cli, agent.Config{}).Capabilities().Has(agent.CapabilityResume) {
 			t.Errorf("%s declares resume; Request.Resume must be refused everywhere", cli)
 		}
@@ -116,7 +116,7 @@ func TestRun_TimeoutAndMaxTurnsAreRequired(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-232 (keel/ac-1173)
 func TestRun_EmptyPromptIsRefused(t *testing.T) {
-	for _, cli := range clis {
+	for _, cli := range agentNames {
 		t.Run(cli, func(t *testing.T) {
 			s := newStub(t, cli, defaultStub(cli), okBody(cli))
 			req := validRequest(cli)
