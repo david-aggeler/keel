@@ -138,7 +138,7 @@ func TestCancelPolicyOutputStopDuringGrace(t *testing.T) {
 				Cancel:  &procexec.CancelPolicy{Signal: syscall.SIGTERM, Grace: 10 * time.Second},
 			}
 			if tc.reason == procexec.KillReasonOutputLimit {
-				req.MaxOutputBytes = 1 << 20
+				req.MaxOutputBytes = 64 << 10
 			}
 			proc, err := procexec.Start(ctx, req)
 			if err != nil {
