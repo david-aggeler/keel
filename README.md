@@ -177,6 +177,7 @@ Apache-2.0 — see [LICENSE](LICENSE).
 | `exec/claude` | `github.com/david-aggeler/keel/exec/claude` | Adapter for headless `claude -p` invocations: required closed `PermissionMode` (`dontAsk`, `bypassPermissions`; `auto` gated) always on argv, required `MaxTurns` and `Timeout`, streaming JSON output, usage/cost/turn metrics, permission denials, stub-tested. |
 | `exec/agy` | `github.com/david-aggeler/keel/exec/agy` | Adapter for headless `agy -p` invocations: required closed `Mode` (`auto`, `accept-edits`; `bypass` gated) always on argv, required `Timeout`, stream-JSON decode, result status and denied actions into the shared outcome, `AGY_ERROR` decode, token-free `Preflight` (`usage --json`, `models`), SIGTERM graceful cancel, multi-turn `StartSession` over stdin (one outstanding turn, per-turn deltas, determinate session end), stub-tested. |
 | `exec/codex` | `github.com/david-aggeler/keel/exec/codex` | Adapter for headless `codex exec --json` invocations: prompt in, streaming JSONL events out, thread id, determinate result/error contract, stub-tested. |
+| `exec/agent` | `github.com/david-aggeler/keel/exec/agent` | One `Agent` interface (`Name`, `Capabilities`, `Version`, `Preflight`, `Run`) over `exec/claude`, `exec/codex` and `exec/agy` (`NewClaude`, `NewCodex`, `NewAgy`): a closed set of twelve capabilities with a committed per-CLI matrix, a required closed `Permission` (`auto`, `bypass`) mapped to one native value per agent, refusals before spawn (`ErrUnsupported`), START `capabilities`/`permission`/`permission_native`, normalized `Usage`, and `Result.Native`. See [exec/agent](#execagent). |
 | `cli` | `github.com/david-aggeler/keel/cli` | Shared command tree (`CommandSpec`), global flag parsing (`Start`), dispatch, generated help, and `UsageError` contract for first-party developer CLIs. |
 | `term` | `github.com/david-aggeler/keel/term` | Terminal capability detection (per-stream ioctl TTY probes, live terminal size) and `NO_COLOR`/policy precedence for color, animation, and prompting. |
 | `lock` | `github.com/david-aggeler/keel/lock` | Process-scoped named file locks (`Acquire`, `AcquireSet`, `ModeExclusive`/`ModeShared` modes, wait timeout errors). |
@@ -195,6 +196,7 @@ Direct import edges between public keel packages:
 - `cli` → `log`, `term`
 - `exec` → `log`, `redact`, `secret`
 - `exec/agy`, `exec/claude`, `exec/codex` → `exec`, `log`
+- `exec/agent` → `exec`, `exec/agy`, `exec/claude`, `exec/codex`
 - `worktree` → `exec`
 - `worktree/replicate` → `worktree`
 - `testbridge` → `cli`, `vscode`
@@ -207,6 +209,45 @@ keel helpers.
 
 No external dependencies appear in any public package except `log/otel` (which
 pulls in the OpenTelemetry SDK), and the module has no `replace` directives.
+
+### exec/agent
+
+`exec/agent` is the consumer entry point over the three CLI adapters
+(keel/requirement-232). Each agent declares a static capability set; the
+committed matrix is keyed by agent name and the verified CLI version
+(`claude.VerifiedVersion`, `codex.VerifiedVersion`, `agy.VerifiedVersion`).
+
+| Capability | claude | codex | agy |
+|---|---|---|---|
+| `turn_limit` | yes | no | no |
+| `cost_report` | yes | no | no |
+| `limit_telemetry` | yes | no | no |
+| `quota_preflight` | yes | yes | yes |
+| `auth_preflight` | yes | yes | no |
+| `denial_report` | yes | yes | yes |
+| `tool_allow_list` | yes | no | yes |
+| `resume` | no | no | no |
+| `structured_output` | no | no | yes |
+| `graceful_cancel` | yes | yes | yes |
+| `multi_turn` | no | no | yes |
+| `inference_probe` | no | no | no |
+
+`Run` refuses before any process starts, in this order: a set field whose
+capability the agent does not declare (`MaxTurns`, `AllowedTools`, `Resume`,
+`JSONSchema`; `agent.ErrUnsupported` naming the capability), a missing or
+invalid required field (`Prompt`, `Permission`, `Timeout`, and `MaxTurns` on a
+`turn_limit` agent), and a `Permission` mapping that is not enabled
+(`agent.ErrUnsupported` naming `permission` and the value).
+
+| Agent | `auto` | `bypass` |
+|---|---|---|
+| claude | `--permission-mode auto` (gated) | `--permission-mode bypassPermissions` |
+| codex | `--approve-for-me` (gated) | `--dangerously-bypass-approvals-and-sandbox` |
+| agy | `--mode auto` | `--mode auto --dangerously-skip-permissions` (gated) |
+
+keel selects no sandbox and no network policy. The mapping from the native
+adapter fields to the facade fields is the migration table of the gold
+record keel/interface_spec-2.
 
 ## Keel Test Bridge (VSIX)
 

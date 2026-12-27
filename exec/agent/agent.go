@@ -207,19 +207,3 @@ func NewCodex(cfg Config) Agent { return &cliAgent{name: nameCodex, cfg: cfg} }
 //
 // DHF-REQ: keel/requirement-232
 func NewAgy(cfg Config) Agent { return &cliAgent{name: nameAgy, cfg: cfg} }
-
-func (a *cliAgent) Name() string { return a.name }
-
-func (a *cliAgent) Capabilities() Capabilities { return matrix[a.name].caps }
-
-func (a *cliAgent) Version(ctx context.Context) (string, error) {
-	return "", errors.New("keel/exec/agent: not implemented")
-}
-
-func (a *cliAgent) Preflight(ctx context.Context, req Request) (procexec.PreflightResult, error) {
-	return procexec.PreflightResult{}, errors.New("keel/exec/agent: not implemented")
-}
-
-func (a *cliAgent) Run(ctx context.Context, req Request) (*Result, error) {
-	return nil, errors.New("keel/exec/agent: not implemented")
-}
