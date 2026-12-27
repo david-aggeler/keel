@@ -232,6 +232,35 @@ func TestRun_CodexUsageExcludesCachedInput(t *testing.T) {
 	}
 }
 
+// TestRun_UsageMapsEveryCell: every Usage cell of the mapping table of
+// keel/requirement-232 for claude and agy, on streams where each source
+// field is non-zero and distinct, so a dropped or miswired cell fails.
+//
+// DHF-TEST: keel/requirement-232 (keel/ac-1172)
+func TestRun_UsageMapsEveryCell(t *testing.T) {
+	claudeStream := `{"type":"result","subtype":"success","is_error":false,"result":"OK","num_turns":1,"session_id":"s-1","total_cost_usd":0.25,` +
+		`"usage":{"input_tokens":11,"output_tokens":22,"cache_read_input_tokens":33,"cache_creation_input_tokens":44,"output_tokens_details":{"thinking_tokens":55}}}`
+	s := newStub(t, "claude", defaultStub("claude"), preflightstub.Write(claudeStream)+"\n")
+	res, err := agent.NewClaude(agent.Config{Bin: s.bin}).Run(context.Background(), validRequest("claude"))
+	if err != nil {
+		t.Fatalf("claude Run: %v", err)
+	}
+	if want := (agent.Usage{Input: 11, Output: 22, CacheRead: 33, CacheCreation: 44, Reasoning: 55}); res.Usage != want {
+		t.Errorf("claude Usage = %+v, want %+v", res.Usage, want)
+	}
+
+	agyStream := `{"event":"result","result":{"conversation_id":"c-1","status":"SUCCESS","response":"OK","num_turns":1,` +
+		`"usage":{"input_tokens":11,"output_tokens":22,"thinking_tokens":55,"cache_read_tokens":33,"total_tokens":33}}}`
+	s = newStub(t, "agy", defaultStub("agy"), preflightstub.Write(agyStream)+"\n")
+	res, err = agent.NewAgy(agent.Config{Bin: s.bin}).Run(context.Background(), validRequest("agy"))
+	if err != nil {
+		t.Fatalf("agy Run: %v", err)
+	}
+	if want := (agent.Usage{Input: 11, Output: 22, CacheRead: 33, Reasoning: 55}); res.Usage != want {
+		t.Errorf("agy Usage = %+v, want %+v", res.Usage, want)
+	}
+}
+
 // TestRun_LimitPrecedence: Result.Limit is the post-run read for codex, the
 // last in-run state for claude, and Result.Preflight.Limit for agy.
 //
