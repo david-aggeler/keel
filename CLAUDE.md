@@ -19,7 +19,7 @@ Rules for coding agents in this repo. Short and blunt on purpose.
 
 - ONE public Go module: `github.com/david-aggeler/keel` plus the Keel Test
   Bridge VSIX under `vsix/`. Apache-2.0.
-- Subpackages: `log`, `exec`, `exec/claude`, `exec/codex`, `exec/agy`, `cmd/keel-dev`,
+- Subpackages: `log`, `exec`, `exec/claude`, `exec/codex`, `exec/agy`, `exec/agent`, `cmd/keel-dev`,
   plus approved dev/example binaries such as `cmd/keel-demo`.
 - One tag. One version across the Go module and VSIX. Zero external deps in the keel/log + keel/exec
   core compile graph; log/otel is a quarantined sibling and may split to a
