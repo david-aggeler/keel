@@ -146,6 +146,7 @@ func Generate(seed int64) (Dataset, error) {
 		{"json_member", `{"password":"`, secret, "\"}\n", ""},
 		{"private_key", "", "-----BEGIN PRIVATE KEY-----\n" + random(64) + "\n-----END PRIVATE KEY-----", "\n", ""},
 		{"api_key_param", "?api_key=", secret, "\n", ""},
+		{"email", "", random(12) + "@" + "example.test", "\n", ""},
 	}
 	password := random(24)
 	var private string
