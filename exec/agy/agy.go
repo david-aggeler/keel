@@ -138,25 +138,40 @@ type Request struct {
 type Status string
 
 // The result statuses agy 1.6.4 reports. Only [StatusSuccess] is a success.
+//
+// DHF-REQ: keel/requirement-233
 const (
-	StatusSuccess     Status = "SUCCESS"
-	StatusError       Status = "ERROR"
-	StatusCanceled    Status = "CANCELED"
+	// StatusSuccess is a run that ended normally.
+	StatusSuccess Status = "SUCCESS"
+	// StatusError is a run that failed; FinishedReason and the result error
+	// say why.
+	StatusError Status = "ERROR"
+	// StatusCanceled is a run agy canceled.
+	StatusCanceled Status = "CANCELED"
+	// StatusInterrupted is a run that was interrupted.
 	StatusInterrupted Status = "INTERRUPTED"
-	StatusInvalid     Status = "INVALID"
-	StatusWaiting     Status = "WAITING"
-	StatusRunning     Status = "RUNNING"
+	// StatusInvalid is a run agy refused as invalid.
+	StatusInvalid Status = "INVALID"
+	// StatusWaiting is a run that stopped while waiting for input.
+	StatusWaiting Status = "WAITING"
+	// StatusRunning is a run that was still running when agy reported it.
+	StatusRunning Status = "RUNNING"
 )
 
 // Usage is the token accounting of agy's terminal result event.
 //
 // DHF-REQ: keel/requirement-233
 type Usage struct {
-	InputTokens     int `json:"input_tokens"`
-	OutputTokens    int `json:"output_tokens"`
-	ThinkingTokens  int `json:"thinking_tokens"`
+	// InputTokens is the count of prompt input tokens.
+	InputTokens int `json:"input_tokens"`
+	// OutputTokens is the count of generated output tokens.
+	OutputTokens int `json:"output_tokens"`
+	// ThinkingTokens is the count of reasoning tokens.
+	ThinkingTokens int `json:"thinking_tokens"`
+	// CacheReadTokens is the count of input tokens served from the cache.
 	CacheReadTokens int `json:"cache_read_tokens"`
-	TotalTokens     int `json:"total_tokens"`
+	// TotalTokens is the total agy reports.
+	TotalTokens int `json:"total_tokens"`
 }
 
 // Denial is one tool call agy auto-denied because headless mode could not
@@ -175,10 +190,14 @@ type Denial struct {
 //
 // DHF-REQ: keel/requirement-233
 type CLIError struct {
-	Status     string `json:"status"`
+	// Status is the error status, for example INVALID_ARGUMENT. Always set.
+	Status string `json:"status"`
+	// ShortError is agy's one-line error text, or empty.
 	ShortError string `json:"short_error"`
-	Retryable  bool   `json:"retryable"`
-	Reason     string `json:"reason"`
+	// Retryable is agy's own retry hint; false when absent.
+	Retryable bool `json:"retryable"`
+	// Reason is agy's error reason, or empty.
+	Reason string `json:"reason"`
 }
 
 // Event is one decoded NDJSON line of agy's stream-json output.
