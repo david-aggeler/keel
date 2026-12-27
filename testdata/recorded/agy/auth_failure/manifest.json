@@ -1,0 +1,16 @@
+{
+  "cli": "agy",
+  "cli_version": "1.6.4",
+  "case": "auth_failure",
+  "kind": "commands",
+  "recorded_at": "2026-12-27T12:27:39Z",
+  "argv": [
+    "agy",
+    "usage --json",
+    "models"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; signed out (no credential file)",
+  "source": "real run of the installed agy CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record agy auth_failure",
+  "reviewed_by": "agent:claude (CR-391 dev)"
+}

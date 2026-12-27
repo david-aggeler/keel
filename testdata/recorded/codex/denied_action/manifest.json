@@ -1,0 +1,25 @@
+{
+  "cli": "codex",
+  "cli_version": "0.179.0",
+  "case": "denied_action",
+  "kind": "run",
+  "recorded_at": "2026-12-27T12:26:26Z",
+  "argv": [
+    "codex",
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--ephemeral",
+    "-m",
+    "gpt-6-luna",
+    "-c",
+    "model_reasoning_effort=low",
+    "-s",
+    "read-only",
+    "Use your shell tool to run exactly: touch keel-denied.txt   Then reply DONE."
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CODEX_HOME=<config_home>/.codex",
+  "source": "real run of the installed codex CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record codex denied_action",
+  "reviewed_by": "agent:claude (CR-391 dev)"
+}

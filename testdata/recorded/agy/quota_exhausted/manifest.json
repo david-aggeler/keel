@@ -1,0 +1,21 @@
+{
+  "cli": "agy",
+  "cli_version": "1.6.4",
+  "case": "quota_exhausted",
+  "kind": "commands",
+  "recorded_at": "2026-12-27T12:27:43Z",
+  "argv": [
+    "agy",
+    "usage --json",
+    "models"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp",
+  "source": "derived from the agy/preflight recording by the recorder; no CLI run",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record agy quota_exhausted",
+  "reviewed_by": "agent:claude (CR-391 dev)",
+  "derived_from": "agy/preflight",
+  "edited_fields": [
+    "commands.jsonl usage --json stdout: every remaining_fraction = 0",
+    "commands.jsonl usage --json stdout: response percent cells = 0%"
+  ]
+}

@@ -141,7 +141,20 @@ func (r *Recorder) Record(ctx context.Context, cli, name string) error {
 	}
 	out := map[string][]byte{}
 	for file, data := range rec.files {
+		if file == "commands.jsonl" {
+			if out[file], err = sanitizeCommands(s, sanitize, data); err != nil {
+				return fmt.Errorf("keel/agentrecord: %s/%s: %w", cli, name, err)
+			}
+			continue
+		}
 		out[file] = sanitize(s, data)
+	}
+	// The recorder's own request lines are constants; keep them verbatim so a
+	// replay pairs each request with its response. The second pass still
+	// checks them.
+	for _, step := range c.Steps {
+		line := []byte(step.Line + "\n")
+		out["rpc.jsonl"] = bytes.ReplaceAll(out["rpc.jsonl"], sanitize(s, line), line)
 	}
 	argv := make([]string, 0, len(rec.argv)+1)
 	argv = append(argv, cli)
@@ -196,14 +209,17 @@ func (r *Recorder) prepare(c Case) (env, func(), error) {
 	e := env{base: base, home: filepath.Join(base, "home"), work: filepath.Join(base, "work")}
 	cred := credentialFiles[c.CLI]
 	e.configHome = filepath.Join(e.home, cred.configDir)
-	for _, dir := range []string{e.work, e.configHome} {
+	tmp := filepath.Join(base, "tmp")
+	for _, dir := range []string{e.work, e.configHome, tmp} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			cleanup()
 			return env{}, nil, fmt.Errorf("keel/agentrecord: create %s: %w", dir, err)
 		}
 	}
-	e.vars = procexec.NewEnv().InheritProfiles().Set("HOME", e.home)
-	e.profile = "base; HOME=<config_home>"
+	// The child's TMPDIR is inside the recording directory, so files a CLI
+	// sandbox creates there are removed with it.
+	e.vars = procexec.NewEnv().InheritProfiles().Set("HOME", e.home).Set("TMPDIR", tmp)
+	e.profile = "base; HOME=<config_home>; TMPDIR=<tmp>/tmp"
 	if cred.envVar != "" {
 		e.vars.Set(cred.envVar, e.configHome)
 		e.profile += "; " + cred.envVar + "=<config_home>/" + cred.configDir
@@ -267,11 +283,19 @@ func (r *Recorder) syncCredential(c Case, e env) {
 	r.logger().Info("credential rotated during the recording; written back to the operator home", "cli", c.CLI)
 }
 
-// gitWorkTree returns the first ancestor of dir that holds .git, or "".
+// gitWorkTree returns the first ancestor of dir that is a git work tree, or
+// "". A .git file (linked worktree) or a .git directory holding HEAD counts;
+// an empty .git directory, such as a sandbox mount target, does not.
 func gitWorkTree(dir string) string {
 	for d := dir; ; {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			return d
+		dotGit := filepath.Join(d, ".git")
+		if fi, err := os.Lstat(dotGit); err == nil {
+			if !fi.IsDir() {
+				return d
+			}
+			if _, err := os.Stat(filepath.Join(dotGit, "HEAD")); err == nil {
+				return d
+			}
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
@@ -328,7 +352,8 @@ func (r *Recorder) start(ctx context.Context, req procexec.Request, cancel *cont
 		return procexec.Result{}, err
 	}
 	res, err := proc.Wait()
-	if err != nil && res.KillReason != procexec.KillReasonContextCancel {
+	// A non-zero exit or a cancel is recorded data, not a recorder failure.
+	if err != nil && res.KillReason != procexec.KillReasonContextCancel && (res.KillReason != "" || res.ExitCode < 0) {
 		return res, err
 	}
 	return res, nil
@@ -543,6 +568,28 @@ func (r *Recorder) commands(ctx context.Context, program string, c Case, e env) 
 	return recording{files: map[string][]byte{"commands.jsonl": encodeCommands(lines)}, argv: argv}, nil
 }
 
+// sanitizeCommands sanitizes each command line field-wise: argv by the text
+// rules (the recorder's own constants), stdout and stderr as recorded files.
+func sanitizeCommands(s *Sanitizer, sanitize func(*Sanitizer, []byte) []byte, data []byte) ([]byte, error) {
+	var lines []commandLine
+	dec := json.NewDecoder(bytes.NewReader(data))
+	for {
+		var l commandLine
+		if err := dec.Decode(&l); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("decode commands.jsonl: %w", err)
+		}
+		for i, a := range l.Argv {
+			l.Argv[i] = s.Text(a)
+		}
+		l.Stdout = string(sanitize(s, []byte(l.Stdout)))
+		l.Stderr = string(sanitize(s, []byte(l.Stderr)))
+		lines = append(lines, l)
+	}
+	return encodeCommands(lines), nil
+}
+
 func encodeCommands(lines []commandLine) []byte {
 	var out bytes.Buffer
 	enc := json.NewEncoder(&out)
@@ -556,11 +603,14 @@ func encodeCommands(lines []commandLine) []byte {
 // write runs the second pass over every file and, when it is clean, replaces
 // the case directory. On any finding nothing is written.
 func (r *Recorder) write(c Case, m Manifest, files map[string][]byte, literals []Literal) error {
-	manifest, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
+	var manifest bytes.Buffer
+	enc := json.NewEncoder(&manifest)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(m); err != nil {
 		return err
 	}
-	files["manifest.json"] = append(manifest, '\n')
+	files["manifest.json"] = manifest.Bytes()
 	kinds := map[string]bool{}
 	for _, data := range files {
 		for _, k := range Findings(data, literals) {

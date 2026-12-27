@@ -1,0 +1,2 @@
+{"argv":["agy","usage","--json"],"stdout":"","stderr":"Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n","exit":1}
+{"argv":["agy","models"],"stdout":"","stderr":"Fetching available models...\nError: Please sign in to view available models. Launch the CLI without arguments to sign in.\n","exit":1}

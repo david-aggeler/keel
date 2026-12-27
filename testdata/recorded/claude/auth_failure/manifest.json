@@ -1,0 +1,24 @@
+{
+  "cli": "claude",
+  "cli_version": "2.1.352",
+  "case": "auth_failure",
+  "kind": "run",
+  "recorded_at": "2026-12-27T12:28:04Z",
+  "argv": [
+    "claude",
+    "-p",
+    "Reply with exactly: OK",
+    "--model",
+    "haiku",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--no-session-persistence",
+    "--max-turns",
+    "1"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CLAUDE_CONFIG_DIR=<config_home>/.claude; signed out (no credential file)",
+  "source": "real run of the installed claude CLI on the operator box, through the recorder",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record claude auth_failure",
+  "reviewed_by": "agent:claude (CR-391 dev)"
+}

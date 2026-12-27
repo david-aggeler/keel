@@ -25,13 +25,13 @@ var allowLists = map[string][]string{
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "service_tier",
 		"content[].name", "tool_name", "permission_denials[].tool_name", "api_error_status",
 		"response.request_id", "response.subtype", "response.error", "subscription_type",
-		"models[].value", "models[].displayName", "fast_mode_state",
+		"models[].value", "models[].displayName", "models[].resolvedModel", "fast_mode_state", "resets_at",
 	},
 	"codex": {
 		"type", "text", "phase", "status", "message", "command", "aggregated_output",
 		"error.message", "error.codexErrorInfo", "planType", "plan_type", "limitId", "limit_id", "limitName",
 		"data[].id", "data[].model", "data[].displayName", "data[].defaultReasoningEffort",
-		"data[].supportedReasoningEfforts[].reasoningEffort", "userAgent", "authMode", "codexHome",
+		"data[].supportedReasoningEfforts[].reasoningEffort", "authMode",
 	},
 	"agy": {
 		"event", "status", "response", "error", "finished_reason", "state", "step_type", "text_delta",

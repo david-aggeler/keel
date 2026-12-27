@@ -20,7 +20,8 @@ var readmeLines = []string{"Source:", "Regeneration command:", "Reviewed-by:"}
 // paths of the tracked tree, root the module root. Every case directory has a
 // complete manifest and the stream files of its kind, each JSONL line is
 // valid JSON, the README carries its provenance lines, the keel/redact
-// default rules and the home path, host name and user name of this box find
+// default rules and the home path, host name, user name and temporary
+// directory of this box find
 // nothing in any file, and every planted case of
 // keel/requirement-238 has a directory. The error names every defect.
 //
@@ -137,9 +138,13 @@ func hasLinePrefix(data []byte, prefix string) bool {
 	return false
 }
 
-// boxLiterals are the home path, host name and user name of the running box.
+// boxLiterals are the home path, host name, user name and temporary
+// directory of the running box.
 func boxLiterals() []Literal {
-	var l []Literal
+	l := []Literal{{os.TempDir(), "<tmp>"}}
+	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
+		l = append(l, Literal{tmp, "<tmp>"})
+	}
 	if home, err := os.UserHomeDir(); err == nil {
 		l = append(l, Literal{home, "<home>"})
 	}

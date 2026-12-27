@@ -163,7 +163,7 @@ var cases = []Case{
 		Interrupt: &Interrupt{Signal: syscall.SIGTERM, Trigger: []string{`"ACTIVE"`, `"run_command"`}, Delay: 2 * time.Second}},
 	{CLI: "agy", Name: "preflight", Kind: KindCommands, Commands: agyPreflight},
 	{CLI: "agy", Name: "session", Kind: KindRun,
-		Args: []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--model", agyModel, "--disable-slash-commands", "--mode", "accept-edits"},
+		Args: []string{"--input-format", "stream-json", "--output-format", "stream-json", "--model", agyModel, "--disable-slash-commands", "--mode", "accept-edits"},
 		Stdin: []string{
 			`{"event":"user","message":{"content":"` + promptOK + `"}}`,
 			`{"event":"user","message":{"content":"` + promptAgyDenied + `"}}`,

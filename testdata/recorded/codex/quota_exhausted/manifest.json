@@ -1,0 +1,19 @@
+{
+  "cli": "codex",
+  "cli_version": "0.179.0",
+  "case": "quota_exhausted",
+  "kind": "exchange",
+  "recorded_at": "2026-12-27T12:26:35Z",
+  "argv": [
+    "codex",
+    "app-server"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp; CODEX_HOME=<config_home>/.codex",
+  "source": "derived from the codex/preflight recording by the recorder; no CLI run",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record codex quota_exhausted",
+  "reviewed_by": "agent:claude (CR-391 dev)",
+  "derived_from": "codex/preflight",
+  "edited_fields": [
+    "rpc.jsonl account/rateLimits/read result: every usedPercent = 100"
+  ]
+}

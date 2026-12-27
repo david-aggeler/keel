@@ -1,0 +1,28 @@
+{
+  "cli": "agy",
+  "cli_version": "1.6.4",
+  "case": "upstream_http_400",
+  "kind": "run",
+  "recorded_at": "2026-12-27T12:26:44Z",
+  "argv": [
+    "agy",
+    "-p",
+    "Reply with exactly: OK",
+    "--output-format",
+    "stream-json",
+    "--model",
+    "gemini-4-hydrogen-low",
+    "--disable-slash-commands"
+  ],
+  "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp",
+  "source": "derived from the agy/success recording by the recorder; no CLI run",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record agy upstream_http_400",
+  "reviewed_by": "agent:claude (CR-391 dev)",
+  "derived_from": "agy/success",
+  "edited_fields": [
+    "stdout.jsonl step_update events removed",
+    "stdout.jsonl result = the recorded ERROR result of the upstream HTTP 400 (status, response, error, duration_seconds, num_turns, usage, finished_reason)",
+    "stderr.txt = the recorded AGY_ERROR invalid-argument 400 line and its error line",
+    "exit.txt = 3, the recorded exit code"
+  ]
+}
