@@ -46,6 +46,14 @@ func (b *Budget) Reserve(n int) error {
 	return nil
 }
 
+// Used returns the bytes reserved so far. Tests use it to pin what one
+// retained value charges.
+func (b *Budget) Used() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.used
+}
+
 // Limit returns the resolved budget in bytes. The adapters also pass it to
 // keel/exec as the volume limit, so output the decoder drops (non-JSON lines)
 // still ends the run at the budget (keel/ac-494).

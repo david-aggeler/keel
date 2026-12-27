@@ -595,11 +595,16 @@ func (w *eventStreamWriter) consumeLine(line []byte) error {
 	}
 	// DHF-REQ: keel/requirement-7
 	if denial, ok := decodeDenial(line); ok {
-		if err := w.budget.Reserve(len(denial.Command) + len(denial.Output) + len(line)); err != nil {
+		// Raw aliases the event copy charged above; only the decoded
+		// strings and the slice element are new retention.
+		if err := w.budget.Reserve(len(denial.Command) + len(denial.Output)); err != nil {
 			return err
 		}
 		denial.Raw = raw
-		w.res.Denials = append(w.res.Denials, denial)
+		w.res.Denials, err = retention.Append(w.budget, w.res.Denials, denial)
+		if err != nil {
+			return err
+		}
 		w.logDenial(denial)
 	}
 	if ev.Type != "result" {
