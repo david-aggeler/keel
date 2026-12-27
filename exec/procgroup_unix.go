@@ -3,6 +3,8 @@
 package exec
 
 import (
+	"fmt"
+	"os"
 	"os/exec"
 	"syscall"
 	"time"
@@ -28,4 +30,57 @@ func KillProcessGroupOnCancel(waitDelay time.Duration) func(*exec.Cmd) {
 		}
 		cmd.WaitDelay = waitDelay
 	}
+}
+
+// setProcessGroup starts the child in its own process group and keeps every
+// other SysProcAttr field a Configure function set.
+//
+// DHF-REQ: keel/requirement-237
+func setProcessGroup(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.Setpgid = true
+	cmd.SysProcAttr.Pgid = 0
+}
+
+// signalGroup sends sig to the process group of pid. sent is true: this
+// platform has process groups, so the grace period applies.
+//
+// DHF-REQ: keel/requirement-237
+func signalGroup(pid int, sig os.Signal) (name string, sent bool, err error) {
+	s, ok := sig.(syscall.Signal)
+	if !ok {
+		return sig.String(), true, fmt.Errorf("keel/exec: Cancel.Signal %v is not a syscall.Signal", sig)
+	}
+	return signalName(s), true, syscall.Kill(-pid, s)
+}
+
+// killGroup sends SIGKILL to the process group of pid.
+//
+// DHF-REQ: keel/requirement-237
+func killGroup(pid int) error {
+	return syscall.Kill(-pid, syscall.SIGKILL)
+}
+
+// signalName returns the conventional SIG name; Signal.String returns a
+// description such as "terminated".
+func signalName(s syscall.Signal) string {
+	switch s {
+	case syscall.SIGINT:
+		return "SIGINT"
+	case syscall.SIGTERM:
+		return "SIGTERM"
+	case syscall.SIGHUP:
+		return "SIGHUP"
+	case syscall.SIGQUIT:
+		return "SIGQUIT"
+	case syscall.SIGKILL:
+		return "SIGKILL"
+	case syscall.SIGUSR1:
+		return "SIGUSR1"
+	case syscall.SIGUSR2:
+		return "SIGUSR2"
+	}
+	return s.String()
 }

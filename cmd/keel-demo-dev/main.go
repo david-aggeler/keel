@@ -954,5 +954,6 @@ type nopProcessLogger struct{}
 
 func (nopProcessLogger) Debug(string, ...any)                        {}
 func (nopProcessLogger) Error(string, ...any)                        {}
+func (nopProcessLogger) Warn(string, ...any)                         {}
 func (nopProcessLogger) Info(string, ...any)                         {}
 func (nopProcessLogger) InfoContext(context.Context, string, ...any) {}

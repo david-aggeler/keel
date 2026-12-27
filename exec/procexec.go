@@ -50,9 +50,19 @@ var ErrOutputLimitExceeded = errors.New("keel/exec: output limit exceeded")
 // Request describes a plain external command launch. Only Program is required;
 // the zero value of every other field is a usable default.
 type Request struct {
-	// StartAttrs adds redacted caller attributes to START and END.
+	// StartAttrs adds caller attributes to the START record and repeats them
+	// on END: alternating string keys and values, in the form slog takes.
+	// keel/exec redacts each value with the run's engine. [Start] refuses an
+	// odd length, a non-string key, or a key keel/exec writes itself.
 	// DHF-REQ: keel/requirement-239
 	StartAttrs []any
+	// Cancel, when non-nil, replaces the context-cancel kill with a graceful
+	// cancel: Signal to the child's process group, up to Grace for the child
+	// to exit, then SIGKILL to the group. The child starts in its own process
+	// group. END then carries cancel_signal and cancel_force_killed. Nil
+	// keeps the default cancel. See [CancelPolicy].
+	// DHF-REQ: keel/requirement-237
+	Cancel *CancelPolicy
 	// Program is the binary to run. When Program contains no path separators,
 	// os/exec resolves it through PATH; otherwise os/exec runs it directly.
 	// An empty Program causes [Start] to fail with an error prefixed with
@@ -196,6 +206,8 @@ type Process struct {
 	logger        Logger
 	tail          *outputTail
 	failure       slog.Level
+	ctx           context.Context
+	cancelRun     *cancelRun
 	waitErr       error
 	result        Result
 	waitCh        chan error
@@ -224,6 +236,9 @@ type Process struct {
 // DHF-REQ: openbrain/requirement-565, keel/requirement-1, keel/requirement-81, keel/requirement-171, keel/requirement-182, keel/requirement-183
 func Start(ctx context.Context, req Request) (*Process, error) {
 	if err := validateStartAttrs(req.StartAttrs); err != nil {
+		return nil, err
+	}
+	if err := validateCancelPolicy(req.Cancel); err != nil {
 		return nil, err
 	}
 	if req.Program == "" {
@@ -258,6 +273,12 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	}
 	if req.Configure != nil {
 		req.Configure(cmd)
+	}
+	// The policy is applied after Configure, so Configure cannot replace it.
+	// DHF-REQ: keel/requirement-237
+	policy := newCancelRun(req.Cancel)
+	if policy != nil {
+		policy.configure(cmd)
 	}
 	if stdinSecret != nil {
 		if cmd.Stdin != nil {
@@ -340,12 +361,17 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	cancel := cmd.Cancel
 	var cancelOnce sync.Once
 	var cancelErr error
-	terminate := func() error {
+	terminate := func(graceful bool) error {
 		cancelOnce.Do(func() {
 			failureState.setReason(KillReasonContextCancel)
-			if cancel != nil {
+			switch {
+			case policy != nil && graceful:
+				cancelErr = policy.graceful(cmd)
+			case policy != nil:
+				cancelErr = policy.immediate(cmd)
+			case cancel != nil:
 				cancelErr = cancel()
-			} else if cmd.Process != nil {
+			case cmd.Process != nil:
 				cancelErr = cmd.Process.Kill()
 			}
 		})
@@ -353,11 +379,12 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	}
 	// A caller can disable context cancellation by setting Cancel to nil.
 	// Preserve that choice; output failures still use the direct-kill fallback.
-	if cancel != nil {
-		cmd.Cancel = terminate
+	// A Request.Cancel policy always owns the context cancel.
+	if cancel != nil || policy != nil {
+		cmd.Cancel = func() error { return terminate(true) }
 	}
 	failureState.cancel = func() error {
-		err := terminate()
+		err := terminate(false)
 		cancelCommand()
 		return err
 	}
@@ -442,11 +469,16 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 		logger:        logger,
 		tail:          tail,
 		failure:       failure,
+		ctx:           ctx,
+		cancelRun:     policy,
 		waitCh:        make(chan error, 1),
 		outputFailure: failureState,
 	}
 	go func() {
 		err := cmd.Wait()
+		if policy != nil {
+			close(policy.exited)
+		}
 		cancelCommand()
 		p.waitCh <- err
 		close(p.waitCh)
@@ -508,6 +540,23 @@ func (p *Process) Wait() (Result, error) {
 		if outputErr := p.outputFailure.Err(); outputErr != nil {
 			p.waitErr = outputErr
 		}
+		// A canceled run ends with the cancellation, also when the child
+		// exits 0 on the policy signal or dies by the fallback SIGKILL.
+		// DHF-REQ: keel/requirement-237
+		cancelUsed, _, forceKilled := p.cancelRun.outcome()
+		if ctxErr := p.ctx.Err(); cancelUsed && ctxErr != nil && !errors.Is(p.waitErr, ctxErr) {
+			p.waitErr = ctxErr
+		}
+		if forceKilled {
+			// Only keel/exec knows the SIGKILL fired; a descendant that left
+			// the process group can survive it.
+			// DHF-REQ: keel/requirement-237
+			logAt(p.logger, slog.LevelWarn, "process possible orphan", withProcessID([]any{
+				"event_type", "process_possible_orphan",
+				"program", p.program,
+				"reason", "cancel grace expired; SIGKILL sent to the process group; a descendant outside the group may survive",
+			}, p.processID)...)
+		}
 		if p.result.ExitCode == 0 && p.waitErr == nil {
 			p.logger.Info("process end", p.endArgs(
 				"exit_code", p.result.ExitCode,
@@ -553,6 +602,10 @@ func (p *Process) Wait() (Result, error) {
 func (p *Process) endArgs(extra ...any) []any {
 	if reason := p.result.KillReason; reason != "" {
 		extra = append(extra, "kill_reason", string(reason))
+	}
+	// DHF-REQ: keel/requirement-237
+	if used, signal, forceKilled := p.cancelRun.outcome(); used {
+		extra = append(extra, "cancel_signal", signal, "cancel_force_killed", forceKilled)
 	}
 	return endArgs(p.startAttrs, p.started, extra...)
 }
