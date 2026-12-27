@@ -3,7 +3,7 @@
   "cli_version": "1.6.4",
   "case": "denied_action",
   "kind": "run",
-  "recorded_at": "2026-12-27T12:26:52Z",
+  "recorded_at": "2026-12-27T13:50:34Z",
   "argv": [
     "agy",
     "-p",
@@ -18,6 +18,6 @@
   ],
   "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp",
   "source": "real run of the installed agy CLI on the operator box, through the recorder",
-  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record agy denied_action",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> agy denied_action",
   "reviewed_by": "agent:claude (CR-391 dev)"
 }

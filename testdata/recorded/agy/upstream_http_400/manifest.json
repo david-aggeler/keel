@@ -3,7 +3,7 @@
   "cli_version": "1.6.4",
   "case": "upstream_http_400",
   "kind": "run",
-  "recorded_at": "2026-12-27T12:26:44Z",
+  "recorded_at": "2026-12-27T13:50:27Z",
   "argv": [
     "agy",
     "-p",
@@ -16,7 +16,7 @@
   ],
   "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp",
   "source": "derived from the agy/success recording by the recorder; no CLI run",
-  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record agy upstream_http_400",
+  "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> agy upstream_http_400",
   "reviewed_by": "agent:claude (CR-391 dev)",
   "derived_from": "agy/success",
   "edited_fields": [

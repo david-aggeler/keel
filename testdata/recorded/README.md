@@ -7,5 +7,5 @@ manifest.json. A derived case names its source recording and the edited fields
 in its manifest. Do not edit these files by hand.
 
 Source: real runs of the installed claude, codex and agy CLIs on the operator box, through the recorder
-Regeneration command: go run ./cmd/keel-dev testdata agent-record <cli> <case>
+Regeneration command: go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> <cli> <case>
 Reviewed-by: agent:claude (CR-391 dev)
