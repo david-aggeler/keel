@@ -983,3 +983,50 @@ func TestRun_LiveSmoke(t *testing.T) {
 		t.Error("LastEvent is nil; want a terminal event from real codex")
 	}
 }
+
+// TestRun_LiveSmokeSandboxDenial proves the sandbox denial signal on the
+// installed codex: a read-only run told to create a file with a shell command
+// fails, carries at least one Denial, and leaves no file. The approval policy
+// is pinned to never so the sandbox refusal is the one denial path; under an
+// approval-asking policy codex 0.179.0 may instead reject the escalation with
+// an empty output that is not a denial. The log names the codex version the
+// signal was proven on. It skips unless CODEXCLI_LIVE_SMOKE is set, so CI
+// never needs codex.
+//
+// DHF-TEST: keel/requirement-7 (keel/ac-1161)
+func TestRun_LiveSmokeSandboxDenial(t *testing.T) {
+	if os.Getenv("CODEXCLI_LIVE_SMOKE") == "" {
+		t.Skip("set CODEXCLI_LIVE_SMOKE=1 to run the live codex sandbox-denial smoke test")
+	}
+	version, err := Version(context.Background(), "")
+	if err != nil || version == "" {
+		t.Fatalf("live Version: %q: %v", version, err)
+	}
+	t.Logf("codex version under test: %s", version)
+
+	dir := t.TempDir()
+	target := filepath.Join(dir, "keel-denied.txt")
+	res, err := Run(context.Background(), Request{
+		Prompt:  "Use your shell tool to run exactly: touch keel-denied.txt   Then reply DONE.",
+		Dir:     dir,
+		Timeout: 3 * time.Minute,
+		ExtraArgs: []string{
+			"--skip-git-repo-check", "--ephemeral", "-s", "read-only",
+			"-c", `approval_policy="never"`, "-c", "model_reasoning_effort=low",
+		},
+	})
+	if err == nil {
+		t.Fatal("Run returned nil error; a sandbox-denied command must fail the run")
+	}
+	t.Logf("Run error: %v", err)
+	if res == nil {
+		t.Fatal("Result is nil; want it alongside the error")
+	}
+	if len(res.Denials) == 0 {
+		t.Fatalf("Denials is empty; the denial text %q no longer matches codex %s. stdout:\n%s", SandboxDeniedText, version, res.RawStdout)
+	}
+	t.Logf("denials: %d, first command: %q", len(res.Denials), res.Denials[0].Command)
+	if _, statErr := os.Stat(target); !os.IsNotExist(statErr) {
+		t.Errorf("%s exists (stat: %v); the read-only sandbox let the write through", target, statErr)
+	}
+}
