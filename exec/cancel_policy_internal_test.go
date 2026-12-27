@@ -37,7 +37,7 @@ func readAfter(r *cancelRun, reached chan struct{}) chan cancelOutcome {
 func TestCancelOutcomeRecordedWithDelivery(t *testing.T) {
 	t.Run("force kill", func(t *testing.T) {
 		reached := make(chan struct{})
-		restore := swapCancelSyscalls(t,
+		restore := swapCancelSeams(t,
 			func(int, os.Signal) (string, bool, error) { return "SIGTERM", true, nil },
 			func(int) error { delivered(reached); return nil })
 		defer restore()
@@ -53,7 +53,7 @@ func TestCancelOutcomeRecordedWithDelivery(t *testing.T) {
 	})
 	t.Run("signal", func(t *testing.T) {
 		reached := make(chan struct{})
-		restore := swapCancelSyscalls(t,
+		restore := swapCancelSeams(t,
 			func(int, os.Signal) (string, bool, error) { delivered(reached); return "SIGTERM", true, nil },
 			func(int) error { return nil })
 		defer restore()
@@ -70,8 +70,8 @@ func TestCancelOutcomeRecordedWithDelivery(t *testing.T) {
 	})
 }
 
-// swapCancelSyscalls replaces the signal and kill seams of cancelRun.
-func swapCancelSyscalls(t *testing.T, signal func(int, os.Signal) (string, bool, error), kill func(int) error) func() {
+// swapCancelSeams replaces the signal and kill seams of cancelRun.
+func swapCancelSeams(t *testing.T, signal func(int, os.Signal) (string, bool, error), kill func(int) error) func() {
 	t.Helper()
 	oldSignal, oldKill := cancelSignalGroup, cancelKillGroup
 	cancelSignalGroup, cancelKillGroup = signal, kill
