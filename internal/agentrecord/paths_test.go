@@ -339,10 +339,10 @@ echo '{"id":1,"result":{}}'
 exit 0
 `)
 	rec := &Recorder{Root: t.TempDir(), Bin: fake, CredentialHome: opHome(t), ReviewedBy: "agent:test"}
-	errc := make(chan error, 1)
-	go func() { errc <- rec.Record(context.Background(), "codex", "preflight") }()
+	result := make(chan error, 1)
+	go func() { result <- rec.Record(context.Background(), "codex", "preflight") }()
 	select {
-	case err := <-errc:
+	case err := <-result:
 		if err == nil {
 			t.Fatal("exchange with an exited child succeeded")
 		}
