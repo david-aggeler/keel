@@ -41,7 +41,7 @@ func TestAddConfigRefusesCleartextAndURLBuilder(t *testing.T) {
 // masked-authority copy m and the masked-query copy d of m.
 func maskedURLs(t *testing.T) (u, m, d secret.URL) {
 	t.Helper()
-	u, err := secret.ParseURL("postgres://app:" + "pw-7f3a9c@db.internal:5432/orders_9c1?sslmode=disable")
+	u, err := secret.ParseURL("postgres://app:" + "pw-7f3a9c" + "@" + "db.internal:5432/orders_9c1?sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestAddSecretURLMaskedAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range []string{
-		"dial postgres://app:" + "pw-7f3a9c@db.internal:5432/orders_9c1?sslmode=disable failed",
+		"dial postgres://app:" + "pw-7f3a9c" + "@" + "db.internal:5432/orders_9c1?sslmode=disable failed",
 		"password pw-7f3a9c",
 		"dial tcp db.internal:5432: connect: connection refused",
 		"lookup db.internal: no such host",
@@ -182,7 +182,7 @@ func TestAddConfigRegistersUnionOfURLCopies(t *testing.T) {
 			{"password pw-7f3a9c", "password " + marker},
 			// The whole raw URL of m is one span: the password and the raw
 			// query alone leave the host and the path in the output.
-			{"dial postgres://app:" + "pw-7f3a9c@db.internal:5432/orders_9c1?sslmode=disable failed", "dial " + marker + " failed"},
+			{"dial postgres://app:" + "pw-7f3a9c" + "@" + "db.internal:5432/orders_9c1?sslmode=disable failed", "dial " + marker + " failed"},
 			{"query=sslmode=disable", "query=" + marker},
 			{"path=/orders_9c1", "path=/orders_9c1"},
 		} {

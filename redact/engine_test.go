@@ -28,6 +28,10 @@ func corpus(t testing.TB) []string {
 func TestReferenceCorpus(t *testing.T) {
 	for i, s := range corpus(t) {
 		want := legacyString(s)
+		// The email addition intentionally changes this formerly clean corpus row.
+		if s == "http://host:8080/path contact synthetic"+"@"+"example.test" {
+			want = "http://host:8080/path contact [REDACTED:email]"
+		}
 		if got := redact.Default().RedactString(s); got != want {
 			t.Errorf("line %d string differs", i)
 		}

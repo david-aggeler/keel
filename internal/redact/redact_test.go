@@ -70,8 +70,8 @@ func TestStringWithOffsetsConfinesUserinfoToAuthority(t *testing.T) {
 			name:        "later email does not extend URL authority",
 			input:       "http://host:8080/x contact admin@example.com",
 			offsets:     []int{0, 11, 16, 27, 44},
-			want:        "http://host:8080/x contact admin@example.com",
-			wantOffsets: []int{0, 11, 16, 27, 44},
+			want:        "http://host:8080/x contact [REDACTED:email]",
+			wantOffsets: []int{0, 11, 16, 27, 43},
 		},
 	}
 

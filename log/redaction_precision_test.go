@@ -168,6 +168,7 @@ func TestRedactString_MasksOnlySecretSpan(t *testing.T) {
 }
 
 // DHF-TEST: keel/requirement-177
+// DHF-TEST: keel/ac-867
 func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -176,18 +177,18 @@ func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
 	}{
 		{
 			name:  "port URL then email",
-			input: "http://host:8080/x contact admin@example.com",
-			want:  "http://host:8080/x contact admin@example.com",
+			input: "http://host:8080/x contact admin" + "@" + "example.com",
+			want:  "http://host:8080/x contact [REDACTED:email]",
 		},
 		{
 			name:  "port URL then prose and email",
-			input: "see https://example.com:443/a and mail ops@corp.io",
-			want:  "see https://example.com:443/a and mail ops@corp.io",
+			input: "see https://example.com:443/a and mail ops" + "@" + "corp.io",
+			want:  "see https://example.com:443/a and mail [REDACTED:email]",
 		},
 		{
 			name:  "URL then email",
-			input: "see https://example.com and mail ops@corp.io",
-			want:  "see https://example.com and mail ops@corp.io",
+			input: "see https://example.com and mail ops" + "@" + "corp.io",
+			want:  "see https://example.com and mail [REDACTED:email]",
 		},
 		{
 			name:  "query contains at sign",
@@ -221,8 +222,8 @@ func TestRedactString_ConfinesUserinfoToAuthority(t *testing.T) {
 		},
 		{
 			name:  "URL then Unicode whitespace and email",
-			input: "see https://example.com\u00a0and mail ops@corp.io",
-			want:  "see https://example.com\u00a0and mail ops@corp.io",
+			input: "see https://example.com\u00a0and mail ops" + "@" + "corp.io",
+			want:  "see https://example.com\u00a0and mail [REDACTED:email]",
 		},
 		{
 			name:  "percent-encoded slash in password",

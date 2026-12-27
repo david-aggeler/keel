@@ -176,7 +176,7 @@ func (e *Env) resolve(gitFD int) ([]string, error) {
 		}
 		for n := range profileValues {
 			v := values[n].value
-			if !s.all && redact.Default().RedactString(v) != v {
+			if !s.all && environmentCredential(v) {
 				return nil, fmt.Errorf("keel/exec: environment variable %s holds a credential; pass it with SetSecretURL or SetSecret", n)
 			}
 		}
@@ -211,3 +211,16 @@ func (e *Env) LogValue() slog.Value { return slog.StringValue("[environment]") }
 
 // MarshalJSON hides environment storage from JSON encoders.
 func (e *Env) MarshalJSON() ([]byte, error) { return []byte(`"[environment]"`), nil }
+
+// Email identifies an account but is not an environment credential.
+// DHF-REQ: keel/requirement-213
+func environmentCredential(value string) bool {
+	for _, finding := range redact.Default().Find([]byte(value)) {
+		for _, rule := range finding.MatchedRules {
+			if rule != "email" {
+				return true
+			}
+		}
+	}
+	return false
+}
