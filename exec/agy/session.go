@@ -66,8 +66,10 @@ type SessionRequest struct {
 	// turn and the curated agy progress records. Nil produces no output.
 	Logger procexec.Logger
 	// OnEvent, if non-nil, is called once per decoded event in arrival
-	// order, on the goroutine that reads agy's stdout. For a result event it
-	// runs after the turn the result closes was handed to its Send.
+	// order, on the goroutine that reads agy's stdout; a trailing line with
+	// no newline is decoded on the goroutine that reaps agy. For a result
+	// event it runs after the turn the result closes was handed to its Send.
+	// OnEvent must not call [Session.Close]: Close waits for that reap.
 	OnEvent func(Event)
 	// AllowInconclusivePreflight lets StartSession start after a Preflight
 	// that gave no verdict, as [Request.AllowInconclusivePreflight] does.
@@ -296,16 +298,20 @@ func (s *Session) wait() {
 	s.closeStdinLocked()
 	reason := fmt.Errorf("%w: agy exited (exit code %d)", ErrSessionClosed, res.ExitCode)
 	if s.outstanding != nil {
-		cause := ""
+		err := fmt.Errorf("keel/exec/agy: %s stdout ended with no result event for the outstanding turn (exit code %d): %w — stderr: %s",
+			s.bin, res.ExitCode, ErrSessionClosed, s.stderrText())
 		if decodeErr != nil {
-			cause = " (stdout decode: " + decodeErr.Error() + ")"
+			err = fmt.Errorf("%w (stdout decode: %w)", err, decodeErr)
 		}
 		s.deliverLocked(turnOutcome{
 			turn: TurnResult{SessionEnded: true},
-			err: fmt.Errorf("keel/exec/agy: %s stdout ended with no result event for the outstanding turn (exit code %d)%s: %w — stderr: %s",
-				s.bin, res.ExitCode, cause, ErrSessionClosed, s.stderrText()),
+			// Redacted as Run and Close redact: stderr may carry a secret.
+			err: adapterenv.RedactError(err, s.proc.RedactString),
 		})
 		s.logger.Warn("agy session ended before the turn's result", "exit_code", res.ExitCode)
+	} else if decodeErr != nil {
+		// No turn to carry it: record the trailing-line failure.
+		s.logger.Warn("agy session stdout: trailing line not decoded", "error", s.proc.RedactString(decodeErr.Error()))
 	}
 	s.endLocked(reason)
 	close(s.exited)
@@ -315,10 +321,10 @@ func (s *Session) wait() {
 // `{"event":"user","message":{"content":<prompt>}}` to agy's stdin and
 // returns the [TurnResult] of the `result` event that closes the turn.
 //
-// Send refuses, without writing, an empty prompt, a ctx that has already
-// ended (the error matches ctx.Err() and the session stays open), a call
-// while another turn is outstanding, and a call after the session ended
-// ([ErrSessionClosed]).
+// Send refuses, without writing and in this order, a call after the
+// session ended ([ErrSessionClosed], whatever the prompt or ctx), a call
+// while another turn is outstanding, an empty prompt, and a ctx that has
+// already ended (the error matches ctx.Err() and the session stays open).
 // The turn fails (non-nil error, TurnResult still returned) when its Status
 // is not SUCCESS, when NewDenials is non-empty, or when FinishedReason is
 // non-empty; only a Status of ERROR also ends the session. Stdout EOF before
@@ -331,20 +337,15 @@ func (s *Session) wait() {
 //
 // DHF-REQ: keel/requirement-234
 func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
-	if prompt == "" {
-		return TurnResult{}, errors.New("keel/exec/agy: Send: prompt is empty (required)")
-	}
 	line, err := json.Marshal(map[string]any{"event": "user", "message": map[string]string{"content": prompt}})
 	if err != nil {
 		return TurnResult{}, fmt.Errorf("keel/exec/agy: Send: encode prompt: %w", err)
 	}
 	line = append(line, '\n')
 
-	// A ctx that has already ended can do no work: refuse before the turn
-	// exists, so agy is handed no prompt and the session stays open.
-	if err := ctx.Err(); err != nil {
-		return TurnResult{}, fmt.Errorf("keel/exec/agy: Send: context ended before the write: %w", err)
-	}
+	// Refusals, in order, all before the turn exists: an ended session wins
+	// over every other refusal, so a caller always sees ErrSessionClosed
+	// once the session is gone.
 	s.mu.Lock()
 	if s.ended != nil {
 		err := s.ended
@@ -354,6 +355,16 @@ func (s *Session) Send(ctx context.Context, prompt string) (TurnResult, error) {
 	if s.outstanding != nil {
 		s.mu.Unlock()
 		return TurnResult{}, errors.New("keel/exec/agy: Send: a turn is outstanding; one turn at a time")
+	}
+	if prompt == "" {
+		s.mu.Unlock()
+		return TurnResult{}, errors.New("keel/exec/agy: Send: prompt is empty (required)")
+	}
+	// A ctx that has already ended can do no work: agy is handed no prompt
+	// and the session stays open.
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return TurnResult{}, fmt.Errorf("keel/exec/agy: Send: context ended before the write: %w", err)
 	}
 	ch := make(chan turnOutcome, 1)
 	s.outstanding = ch

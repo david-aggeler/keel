@@ -600,6 +600,14 @@ func TestSessionUnsolicitedErrorEndsSession(t *testing.T) {
 	if _, err := send(t, s, "one"); !errors.Is(err, agy.ErrSessionClosed) {
 		t.Fatalf("Send err = %v, want agy.ErrSessionClosed", err)
 	}
+	// The ERROR itself closed stdin: the stub reaches EOF before Close.
+	deadline := time.Now().Add(10 * time.Second)
+	for stub.read(t, "eof") == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("the stub never saw stdin EOF before Close")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	res, _ := s.Close()
 	if n := len(stub.lines(t)); n != 0 {
 		t.Fatalf("stub read %d lines, want 0", n)
@@ -656,5 +664,51 @@ func TestSessionSendWithEndedContextWritesNothing(t *testing.T) {
 	}
 	if stub.read(t, "signals") != "" {
 		t.Fatalf("stub signals = %q, want none", stub.read(t, "signals"))
+	}
+}
+
+// After the session ended, a Send whose ctx has also ended, or whose prompt
+// is empty, still returns agy.ErrSessionClosed and writes nothing.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1129)
+func TestSessionSendAfterEndReturnsSessionClosed(t *testing.T) {
+	stub := writeSessionStub(t, sessionScript{turns: []string{
+		emit(sessionResult("ERROR", "", 0, 0, 0, `,"error":"boom"`)),
+	}})
+	s := startSession(t, stub.bin)
+	if _, err := send(t, s, "one"); !errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("ERROR turn err = %v, want agy.ErrSessionClosed", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := s.Send(ctx, "two"); !errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("Send with an ended ctx after the end: err = %v, want agy.ErrSessionClosed", err)
+	}
+	if _, err := send(t, s, ""); !errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("Send with an empty prompt after the end: err = %v, want agy.ErrSessionClosed", err)
+	}
+	_, _ = s.Close()
+	want := []string{`{"event":"user","message":{"content":"one"}}`}
+	if got := stub.lines(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf("stdin lines = %q, want %q", got, want)
+	}
+}
+
+// agy prints a credential to stderr and exits while a turn is outstanding:
+// the Send error is redacted.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1177)
+func TestSessionEOFErrorRedactsStderr(t *testing.T) {
+	const token = "tok-7c1d9e2f4a"
+	stub := writeSessionStub(t, sessionScript{turns: []string{
+		`printf '%s\n' 'Authorization: Bearer ` + token + `' >&2; exec >&-; exit 1`,
+	}})
+	s := startSession(t, stub.bin)
+	_, err := send(t, s, "one")
+	if err == nil || !errors.Is(err, agy.ErrSessionClosed) || !strings.Contains(err.Error(), "Authorization: Bearer") {
+		t.Fatalf("Send err = %v, want ErrSessionClosed with the stderr context", err)
+	}
+	if strings.Contains(err.Error(), token) {
+		t.Fatalf("Send err leaks the token: %v", err)
 	}
 }
