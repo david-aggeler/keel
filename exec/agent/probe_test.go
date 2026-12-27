@@ -258,7 +258,7 @@ func TestProbeInference_ResultAndSpendsTokens(t *testing.T) {
 }
 
 // insideGitWorkTree asks git itself whether dir is inside a work tree. dir
-// must exist. The oracle is git discovery, not a .git lookup, so a stray
+// must exist, and git must run (else the test fails). The oracle is git discovery, not a .git lookup, so a stray
 // .git entry that git rejects (an empty directory) is not a work tree.
 func insideGitWorkTree(t *testing.T, dir string) bool {
 	t.Helper()
@@ -267,6 +267,11 @@ func insideGitWorkTree(t *testing.T, dir string) bool {
 		return strings.HasPrefix(kv, "GIT_")
 	})
 	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		// git did not run: the oracle has no answer, so it must not say "outside".
+		t.Fatalf("git -C %s rev-parse: %v", dir, err)
+	}
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
@@ -374,37 +379,72 @@ func TestProbeInference_RecipePerAdapter(t *testing.T) {
 	}
 }
 
+// gitInitTree runs git init with flags on a new directory and returns it.
+// Positive control: git itself reports the directory as a work tree.
+func gitInitTree(t *testing.T, flags ...string) string {
+	t.Helper()
+	tree := t.TempDir()
+	args := append(append([]string{"init", "-q"}, flags...), tree)
+	if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v: %s", args, err, out)
+	}
+	if !insideGitWorkTree(t, tree) {
+		t.Fatalf("positive control: git does not report %s as a work tree", tree)
+	}
+	return tree
+}
+
 // TestProbeInference_TempDirInsideGitWorkTreeIsRefused: a TMPDIR inside a
 // git work tree cannot give a directory outside one, so the probe refuses
-// with no process.
+// with no process. The TMPDIR may name the work tree directly, through a
+// symlink, or as a path relative to a cwd inside the work tree; git
+// discovery resolves all three to the work tree.
 //
 // DHF-TEST: keel/requirement-236 (keel/ac-1143)
 func TestProbeInference_TempDirInsideGitWorkTreeIsRefused(t *testing.T) {
 	declareProbe(t, true)
 	for _, tc := range []struct {
 		name string
-		init []string // git init flags; the directory is appended
+		// tmpdir builds the case and returns the TMPDIR value and the
+		// directory it resolves to inside the work tree.
+		tmpdir func(t *testing.T) (tmpdir, resolved string)
 	}{
-		{"git directory", nil},
-		{"gitfile", []string{"--separate-git-dir", "SEPARATE"}},
+		{"git directory", func(t *testing.T) (string, string) {
+			tree := gitInitTree(t)
+			return tree, tree
+		}},
+		{"gitfile", func(t *testing.T) (string, string) {
+			tree := gitInitTree(t, "--separate-git-dir", filepath.Join(t.TempDir(), "gitdir"))
+			return tree, tree
+		}},
+		{"symlink into a work tree", func(t *testing.T) (string, string) {
+			target := filepath.Join(gitInitTree(t), "tmp")
+			if err := os.Mkdir(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(t.TempDir(), "tmp-link")
+			if err := os.Symlink(target, link); err != nil {
+				t.Fatal(err)
+			}
+			if !insideGitWorkTree(t, link) {
+				t.Fatalf("positive control: git does not report the symlink %s as inside a work tree", link)
+			}
+			return link, target
+		}},
+		{"relative path from a cwd in a work tree", func(t *testing.T) (string, string) {
+			tree := gitInitTree(t)
+			sub := filepath.Join(tree, "sub")
+			if err := os.MkdirAll(filepath.Join(sub, "tmp"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(sub)
+			return "tmp", filepath.Join(sub, "tmp")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			tree := t.TempDir()
-			args := []string{"init", "-q"}
-			for _, a := range tc.init {
-				if a == "SEPARATE" {
-					a = filepath.Join(t.TempDir(), "gitdir")
-				}
-				args = append(args, a)
-			}
-			if out, err := exec.Command("git", append(args, tree)...).CombinedOutput(); err != nil {
-				t.Fatalf("git %v: %v: %s", args, err, out)
-			}
-			if !insideGitWorkTree(t, tree) {
-				t.Fatalf("positive control: git does not report %s as a work tree", tree)
-			}
 			s := newStub(t, "agy", probeStub("agy"), probeReply("agy"))
-			t.Setenv("TMPDIR", tree)
+			tmpdir, resolved := tc.tmpdir(t)
+			t.Setenv("TMPDIR", tmpdir)
 			_, err := prober(t, "agy", agent.Config{Bin: s.bin}).ProbeInference(context.Background())
 			if err == nil || !strings.Contains(err.Error(), "git work tree") {
 				t.Fatalf("err = %v; want a refusal naming the git work tree", err)
@@ -412,9 +452,14 @@ func TestProbeInference_TempDirInsideGitWorkTreeIsRefused(t *testing.T) {
 			if s.starts(t) != 0 {
 				t.Fatalf("starts = %d, want 0", s.starts(t))
 			}
-			entries, _ := os.ReadDir(tree)
-			if len(entries) != 1 {
-				t.Fatalf("TMPDIR holds %d entries after the refusal, want only .git (the temp dir is removed)", len(entries))
+			entries, err := os.ReadDir(resolved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range entries {
+				if strings.HasPrefix(e.Name(), "keel-inference-probe-") {
+					t.Fatalf("%s still holds %s after the refusal; want the temp dir removed", resolved, e.Name())
+				}
 			}
 		})
 	}

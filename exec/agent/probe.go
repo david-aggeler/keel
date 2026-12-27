@@ -172,10 +172,30 @@ func (a *cliAgent) ProbeInference(ctx context.Context) (InferenceProbeResult, er
 		return InferenceProbeResult{}, fmt.Errorf("keel/exec/agent: inference probe: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	// git discovery walks the physical cwd, so the check walks the absolute
+	// path with every symlink resolved: a relative or symlinked TMPDIR must
+	// not hide a work tree. The probe runs in the resolved path.
+	dir, err = physicalDir(dir)
+	if err != nil {
+		return InferenceProbeResult{}, fmt.Errorf("keel/exec/agent: inference probe: %w", err)
+	}
 	if root, inside := gitWorkTreeOf(dir); inside {
 		return InferenceProbeResult{}, fmt.Errorf("keel/exec/agent: inference probe: temporary directory %s is inside the git work tree %s; set TMPDIR outside any work tree", dir, root)
 	}
 	return a.probe(ctx, probePrompt, dir)
+}
+
+// physicalDir returns dir as an absolute path with every symlink resolved.
+func physicalDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("resolve temporary directory %s: %w", dir, err)
+	}
+	phys, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("resolve temporary directory %s: %w", dir, err)
+	}
+	return phys, nil
 }
 
 // gitWorkTreeOf reports the nearest directory at or above dir whose .git
@@ -283,12 +303,12 @@ func (a *cliAgent) codexProbeRequest(prompt, dir, instructionsFile string, attrs
 func (a *cliAgent) probeCodex(ctx context.Context, prompt, dir string, attrs []any) (*Result, error) {
 	scratch, err := os.MkdirTemp("", "keel-inference-probe-codex-")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("instructions file: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(scratch) }()
 	file := filepath.Join(scratch, "instructions.md")
 	if err := os.WriteFile(file, []byte(probeInstructions+"\n"), 0o600); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("instructions file: %w", err)
 	}
 	res, err := codex.Run(ctx, a.codexProbeRequest(prompt, dir, file, attrs))
 	if res == nil {
