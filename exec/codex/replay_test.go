@@ -207,3 +207,22 @@ func TestReplay_Interrupt(t *testing.T) {
 		t.Fatalf("Result = %+v; want 5 events, exit 1, no denials", res)
 	}
 }
+
+// TestReplay_ModelNotListed replays the recorded run with an unsupported
+// model: the stream ends in turn.failed with codex's model text and codex
+// exits 1.
+//
+// DHF-TEST: keel/requirement-7, keel/requirement-238
+func TestReplay_ModelNotListed(t *testing.T) {
+	const message = "The 'keel-no-such-model' model is not supported when using Codex with a ChatGPT account."
+	res, err := replay(t, "model_not_listed", -1)
+	if err == nil || !strings.Contains(err.Error(), "— codex: "+message+" —") {
+		t.Fatalf("err = %v, want a failure carrying the turn.failed message", err)
+	}
+	if errors.Is(err, procexec.ErrAuthFailed) {
+		t.Errorf("err = %v; an unsupported model is no login failure", err)
+	}
+	if res == nil || res.LastEvent == nil || res.LastEvent.Type != "turn.failed" {
+		t.Fatalf("LastEvent = %+v, want the turn.failed event", res)
+	}
+}
