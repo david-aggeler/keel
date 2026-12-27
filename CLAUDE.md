@@ -19,7 +19,7 @@ Rules for coding agents in this repo. Short and blunt on purpose.
 
 - ONE public Go module: `github.com/david-aggeler/keel` plus the Keel Test
   Bridge VSIX under `vsix/`. Apache-2.0.
-- Subpackages: `log`, `exec`, `exec/claude`, `exec/codex`, `cmd/keel-dev`,
+- Subpackages: `log`, `exec`, `exec/claude`, `exec/codex`, `exec/agy`, `cmd/keel-dev`,
   plus approved dev/example binaries such as `cmd/keel-demo`.
 - One tag. One version across the Go module and VSIX. Zero external deps in the keel/log + keel/exec
   core compile graph; log/otel is a quarantined sibling and may split to a
@@ -151,10 +151,10 @@ compensate here.
 
 ## Tests
 
-- Tests stay hermetic. Stub binaries for the codex/claude adapters.
-  CI never needs a real codex or claude.
+- Tests stay hermetic. Stub binaries for the codex/claude/agy adapters.
+  CI never needs a real codex, claude or agy.
 - Live smokes exist but are env-gated: `CODEXCLI_LIVE_SMOKE=1`,
-  `CLAUDECLI_LIVE_SMOKE=1`. They always skip in CI.
+  `CLAUDECLI_LIVE_SMOKE=1`, `AGYCLI_LIVE_SMOKE=1`. They always skip in CI.
 - A total-coverage floor is enforced by the gate. The floor lives in
   `cmd/keel-dev/coverage.go` and is the only place it is stated; raise it
   only under a record.
@@ -172,7 +172,7 @@ compensate here.
 - Code was MOVED from openbrain `pkg/`. Keep the move diff readable in
   git history; don't reformat moved code without cause.
 - Error prefixes are the keel package path: `keel/exec:`,
-  `keel/exec/codex:`, `keel/exec/claude:`. (Normalized under CR-6; the
+  `keel/exec/codex:`, `keel/exec/claude:`, `keel/exec/agy:`. (Normalized under CR-6; the
   old openbrain names `procexec:`/`codexcli:`/`claudecli:` are gone.
   Never use bare `exec:` — that is stdlib os/exec's prefix.)
 - Import aliases are deliberate: `logging "…/keel/log"`,

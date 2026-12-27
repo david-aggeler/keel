@@ -194,3 +194,91 @@ func CheckNoDescendant(t *testing.T, a Adapter) {
 		})
 	}
 }
+
+// WriteSignalReporter writes a stub CLI into dir that answers the Preflight
+// of every adapter, then, on its first SIGINT or SIGTERM, records the signal
+// name, its own pid and its process group id, prints onSignal (when
+// non-empty) on stdout and exits with code exit. Before the signal it prints
+// ready on stdout (when non-empty) and creates its readiness file.
+//
+// DHF-REQ: keel/requirement-237
+func WriteSignalReporter(dir, ready, onSignal string, exit int) (*Stub, error) {
+	report := "report() {\n" +
+		"  echo $$ > \"$dir/self\"\n" +
+		"  awk '{print $5}' /proc/$$/stat > \"$dir/pgid\"\n" +
+		"  echo \"$1\" > \"$dir/signal.tmp\"; mv \"$dir/signal.tmp\" \"$dir/signal\"\n"
+	if onSignal != "" {
+		report += "  printf '%s\\n' " + quote(onSignal) + "\n"
+	}
+	report += "  exit " + strconv.Itoa(exit) + "\n}\n"
+	script := preflightstub.Both().Prelude() +
+		"dir=" + quote(dir) + "\n" + report +
+		"trap 'report SIGINT' INT\n" +
+		"trap 'report SIGTERM' TERM\n"
+	if ready != "" {
+		script += "printf '%s\\n' " + quote(ready) + "\n"
+	}
+	script += ": > \"$dir/ready\"\n" +
+		"while :; do sleep 0.02; done\n"
+	bin := filepath.Join(dir, "stub-cli")
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		return nil, err
+	}
+	return &Stub{Bin: bin, dir: dir}, nil
+}
+
+// Reported returns the first signal a WriteSignalReporter stub received, its
+// pid and its process group id.
+func (s *Stub) Reported() (signal string, pid, pgid int, err error) {
+	read := func(name string) (string, error) {
+		raw, err := os.ReadFile(filepath.Join(s.dir, name))
+		return strings.TrimSpace(string(raw)), err
+	}
+	if signal, err = read("signal"); err != nil {
+		return "", 0, 0, err
+	}
+	self, err := read("self")
+	if err != nil {
+		return "", 0, 0, err
+	}
+	group, err := read("pgid")
+	if err != nil {
+		return "", 0, 0, err
+	}
+	if pid, err = strconv.Atoi(self); err != nil {
+		return "", 0, 0, err
+	}
+	pgid, err = strconv.Atoi(group)
+	return signal, pid, pgid, err
+}
+
+// CheckSignalAndGroup cancels a's run on a WriteSignalReporter stub and
+// checks that the stub's first signal is a.SignalName and that it leads its
+// own process group.
+//
+// DHF-REQ: keel/requirement-237
+func CheckSignalAndGroup(t *testing.T, a Adapter) {
+	t.Helper()
+	stub, err := WriteSignalReporter(t.TempDir(), a.Output, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx, stub.Bin, nil) }()
+	if err := stub.WaitReady(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("run error: %v", err)
+	}
+	signal, pid, pgid, err := stub.Reported()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if signal != a.SignalName || pgid != pid {
+		t.Fatalf("stub reported signal %s pid %d pgid %d; want %s and pgid == pid", signal, pid, pgid, a.SignalName)
+	}
+}

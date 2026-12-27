@@ -38,3 +38,15 @@ func TestCancelLeavesNoDescendant(t *testing.T) {
 		},
 	})
 }
+
+// DHF-TEST: keel/requirement-237 (keel/ac-1150)
+func TestCancelSignalAndProcessGroup(t *testing.T) {
+	cancelstub.CheckSignalAndGroup(t, cancelstub.Adapter{
+		SignalName: "SIGTERM",
+		Output:     `{"type":"thread.started"}`,
+		Run: func(ctx context.Context, bin string, logger *logging.Logger) error {
+			_, err := Run(ctx, Request{Timeout: time.Minute, Bin: bin, Prompt: "p", Logger: logger})
+			return err
+		},
+	})
+}

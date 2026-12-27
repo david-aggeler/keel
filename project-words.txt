@@ -1,5 +1,6 @@
 absenttool
 aggeler
+AGYCLI
 ambig
 autonumber
 Bearerabc
@@ -7,6 +8,7 @@ canonicality
 checksummed
 chezmoi
 CLAUDECLI
+CLOEXEC
 codespell
 codex
 CODEXCLI
@@ -70,6 +72,8 @@ idempotently
 Iface
 ilities
 ineffassign
+inotify
+Inotify
 inspectable
 invokable
 Justfiles
@@ -119,6 +123,7 @@ netrc
 nodejs
 nolint
 nomatch
+NONBLOCK
 npx
 objectname
 openbrain

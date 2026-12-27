@@ -3,7 +3,7 @@
   "cli_version": "1.6.4",
   "case": "preflight",
   "kind": "commands",
-  "recorded_at": "2026-12-27T13:50:49Z",
+  "recorded_at": "2026-12-27T17:21:45Z",
   "argv": [
     "agy",
     "usage --json",
@@ -12,5 +12,5 @@
   "env_profile": "base; HOME=<config_home>; TMPDIR=<tmp>/tmp",
   "source": "real run of the installed agy CLI on the operator box, through the recorder",
   "regeneration_command": "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> agy preflight",
-  "reviewed_by": "agent:claude (CR-391 dev)"
+  "reviewed_by": "agent:claude (CR-395 dev)"
 }
