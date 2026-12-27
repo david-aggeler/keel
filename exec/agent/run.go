@@ -17,10 +17,27 @@ import (
 // Name returns claude, codex or agy.
 func (a *cliAgent) Name() string { return a.name }
 
-// Capabilities returns the committed matrix row of the agent.
+// Capabilities returns the committed matrix row of the agent. The
+// package-internal test hook may force the inference_probe member.
 //
-// DHF-REQ: keel/requirement-232 (keel/ac-1117)
-func (a *cliAgent) Capabilities() Capabilities { return matrix[a.name].caps }
+// DHF-REQ: keel/requirement-232 (keel/ac-1117), keel/requirement-236
+func (a *cliAgent) Capabilities() Capabilities {
+	caps := matrix[a.name].caps
+	declared, set := probeOverride(a.name)
+	if !set || caps.Has(CapabilityInferenceProbe) == declared {
+		return caps
+	}
+	var members []Capability
+	for _, c := range caps.sorted {
+		if c != CapabilityInferenceProbe {
+			members = append(members, c)
+		}
+	}
+	if declared {
+		members = append(members, CapabilityInferenceProbe)
+	}
+	return newCapabilities(members...)
+}
 
 // Version runs `<Config.Bin> --version` through keel/exec with
 // Config.Logger and returns the first dotted version number it prints.
