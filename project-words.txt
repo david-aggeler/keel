@@ -43,7 +43,9 @@ frontmatter
 fset
 funcs
 gateable
+gitdir
 gitea
+gitfile
 gitleaks
 GOAUTH
 GOBIN
