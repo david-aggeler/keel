@@ -11,12 +11,13 @@ import (
 	"testing"
 )
 
-// adapterSources are the two CLI adapters that must reach their success-or-
+// adapterSources are the CLI adapters that must reach their success-or-
 // failure verdict through the shared contract rather than through a rule of
 // their own.
 var adapterSources = map[string]string{
 	"keel/exec/codex":  filepath.Join("codex", "codexcli.go"),
 	"keel/exec/claude": filepath.Join("claude", "claudecli.go"),
+	"keel/exec/agy":    filepath.Join("agy", "agy.go"),
 }
 
 // outcomeFactFields are the per-CLI facts the shared contract consumes. An

@@ -64,7 +64,7 @@
 // here rather than in each adapter is what lets a consumer ask "did this run
 // fail?" once, whichever CLI it is talking to.
 //
-// The keel/exec/claude and keel/exec/codex adapters are both built on this
-// facility, so headless claude and codex invocations inherit the same lifecycle
-// logging and redaction for free.
+// The keel/exec/claude, keel/exec/codex and keel/exec/agy adapters are all
+// built on this facility, so headless claude, codex and agy invocations inherit
+// the same lifecycle logging and redaction for free.
 package exec
