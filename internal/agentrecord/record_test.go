@@ -177,3 +177,27 @@ func containsArg(args []string, want string) bool {
 	}
 	return false
 }
+
+// A CLI sandbox can leave an empty .git mount target in a temp directory; it
+// is not a work tree. A .git file or a .git directory with HEAD is.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1181)
+func TestGitWorkTreeIgnoresEmptyDotGit(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "a", "b")
+	if err := os.MkdirAll(filepath.Join(base, "a", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitWorkTree(dir); got != "" {
+		t.Fatalf("empty .git directory counted as a work tree at %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(base, "a", ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := gitWorkTree(dir); got != filepath.Join(base, "a") {
+		t.Fatalf("repository not found: %q", got)
+	}
+}

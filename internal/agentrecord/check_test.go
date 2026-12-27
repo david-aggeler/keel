@@ -55,7 +55,10 @@ func completeTree() map[string]string {
 // DHF-TEST: keel/requirement-238 (keel/ac-1158, keel/ac-1159)
 func TestCheckFilesAcceptsCompleteTree(t *testing.T) {
 	root := t.TempDir()
-	files := writeTree(t, root, completeTree())
+	tree := completeTree()
+	// A run that printed nothing on stdout has an empty stdout.jsonl.
+	tree["testdata/recorded/codex/auth_failure/stdout.jsonl"] = ""
+	files := writeTree(t, root, tree)
 	if err := CheckFiles(root, files); err != nil {
 		t.Fatalf("complete tree refused: %v", err)
 	}

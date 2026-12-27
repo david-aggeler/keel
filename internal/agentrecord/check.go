@@ -64,8 +64,8 @@ func CheckFiles(root string, files []string) error {
 			caseFiles[dir] = map[string]bool{}
 		}
 		caseFiles[dir][name] = true
-		if strings.HasSuffix(name, ".jsonl") {
-			for i, line := range bytes.Split(bytes.TrimRight(data, "\n"), []byte("\n")) {
+		if trimmed := bytes.TrimRight(data, "\n"); strings.HasSuffix(name, ".jsonl") && len(trimmed) > 0 {
+			for i, line := range bytes.Split(trimmed, []byte("\n")) {
 				if !json.Valid(line) {
 					problems = append(problems, fmt.Sprintf("%s/%s line %d: not valid JSON", dir, name, i+1))
 				}
