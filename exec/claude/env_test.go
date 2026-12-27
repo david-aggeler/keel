@@ -45,7 +45,7 @@ func TestAdapterEnvironmentBoundary(t *testing.T) {
 			if adapter == "claude" {
 				_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 			} else {
-				_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env})
+				_, err = codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -82,7 +82,7 @@ func TestAdapterSecretErrors(t *testing.T) {
 		if adapter == "claude" {
 			_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 		} else {
-			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env})
+			_, err = codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 		}
 		if err == nil || strings.Contains(err.Error(), canary) || !strings.Contains(err.Error(), "[REDACTED:DB_PW]") {
 			t.Fatalf("%s secret error: %v", adapter, err)
@@ -126,7 +126,7 @@ func TestAdapterProgressSecrets(t *testing.T) {
 				exit = -1
 			}
 		} else {
-			result, e := codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			result, e := codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env, Logger: logger})
 			err = e
 			if result != nil {
 				exit = result.Process.ExitCode
@@ -182,7 +182,7 @@ func TestAdapterNilEnvironmentRejectsProxy(t *testing.T) {
 		if adapter == "claude" {
 			_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x"})
 		} else {
-			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x"})
+			_, err = codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Bin: stub, Prompt: "x"})
 		}
 		if err == nil || !strings.Contains(err.Error(), "environment variable HTTPS_PROXY holds a credential") || strings.Contains(err.Error(), "proxy-canary-987") {
 			t.Fatalf("%s: %v", adapter, err)

@@ -1,5 +1,5 @@
-// Package codex wraps headless `codex exec --json` invocations: a prompt goes
-// in, and a streaming JSONL event log comes out. It is the codex adapter half
+// Package codex wraps headless `codex exec --json -` invocations: a prompt goes
+// in on stdin, and a streaming JSONL event log comes out. It is the codex adapter half
 // of keel's exec facility and runs on top of keel/exec, so [Run] inherits
 // shared secret redaction and, when [Request.Logger] is non-nil, process
 // lifecycle logging.
@@ -14,14 +14,14 @@
 // facts.
 //
 // [Run] does not decide success on its own. It passes the child's exit code,
-// the terminal event's failure verdict, and zero denied actions (codex has no
-// verified denial signal) to [github.com/david-aggeler/keel/exec.DecideCLIOutcome].
+// the terminal event's failure verdict, and the number of sandbox-denied
+// commands ([Result.Denials]) to [github.com/david-aggeler/keel/exec.DecideCLIOutcome].
 // Any failing fact fails the run, and none masks another. Exceeding the output
 // budget outranks those outcome checks.
 //
 // [Run] is the primary entry point. [Version] runs `<bin> --version` to report
 // the codex binary's version. The zero value of [Request] is not usable
-// because [Request.Prompt] is required. [Request.Dir] selects the working
+// because [Request.Prompt] and [Request.Timeout] are required. [Request.Dir] selects the working
 // directory. [Request.Bin] selects the codex binary; an empty value resolves
 // "codex" on PATH. [Request.Env] sets the complete child environment when
 // non-nil; a nil value uses [NewEnv], which inherits the base profile and

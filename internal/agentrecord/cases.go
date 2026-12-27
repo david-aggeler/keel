@@ -51,8 +51,9 @@ type Case struct {
 	CLI  string
 	Name string
 	Kind Kind
-	// Prompt is the recorder's fixed constant prompt; it is part of Args.
-	// Empty for a case that sends no prompt.
+	// Prompt is the recorder's fixed constant prompt; it is part of Args, or
+	// of Stdin for a CLI that reads its prompt there. Empty for a case that
+	// sends no prompt.
 	Prompt string
 	// Args is the argv after the program name for a run or an exchange.
 	Args []string
@@ -60,6 +61,12 @@ type Case struct {
 	Stdin []string
 	// SignedOut runs with a config home that holds no credential file.
 	SignedOut bool
+	// DeadCredential runs with a config home that holds the operator-supplied
+	// dead credential file (Recorder.DeadCredentialFile, the --dead-credential
+	// flag) in place of the live login: a former login whose refresh the
+	// backend refuses. The file is never committed, and the manifest names
+	// the flag, never the path.
+	DeadCredential bool
 	// Interrupt, when set, stops a run with a signal while a tool runs.
 	Interrupt *Interrupt
 	// Steps drive an exchange.
@@ -99,6 +106,22 @@ func codexRun(prompt, model string, extra ...string) []string {
 	return append(args, prompt)
 }
 
+// codexStdinRun is codexRun with the prompt on stdin (`-`), the transport
+// keel/exec/codex uses (keel/requirement-7).
+func codexStdinRun(model string, extra ...string) []string {
+	args := []string{"exec", "--json", "--skip-git-repo-check", "--ephemeral", "-m", model, "-c", "model_reasoning_effort=low"}
+	args = append(args, extra...)
+	return append(args, "-")
+}
+
+// codexPreflightSteps is the app-server exchange of the codex preflight cases.
+var codexPreflightSteps = []Step{
+	{Line: `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"keel-agent-record","version":"0"}}}`, AwaitID: "1"},
+	{Line: `{"method":"initialized"}`},
+	{Line: `{"id":2,"method":"account/rateLimits/read","params":{}}`, AwaitID: "2"},
+	{Line: `{"id":3,"method":"model/list","params":{}}`, AwaitID: "3"},
+}
+
 func agyRun(prompt, model string, extra ...string) []string {
 	args := []string{"-p", prompt, "--output-format", "stream-json", "--model", model, "--disable-slash-commands"}
 	return append(args, extra...)
@@ -135,13 +158,13 @@ var cases = []Case{
 	{CLI: "codex", Name: "model_not_listed", Kind: KindRun, Prompt: promptOK, Args: codexRun(promptOK, unlistedModel)},
 	{CLI: "codex", Name: "interrupt", Kind: KindRun, Prompt: promptSleep, Args: codexRun(promptSleep, codexModel, "-s", "workspace-write"),
 		Interrupt: &Interrupt{Signal: syscall.SIGTERM, Trigger: []string{`"item.started"`, `"command_execution"`}, Delay: 2 * time.Second}},
-	{CLI: "codex", Name: "preflight", Kind: KindExchange, Args: []string{"app-server"},
-		Steps: []Step{
-			{Line: `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"keel-agent-record","version":"0"}}}`, AwaitID: "1"},
-			{Line: `{"method":"initialized"}`},
-			{Line: `{"id":2,"method":"account/rateLimits/read","params":{}}`, AwaitID: "2"},
-			{Line: `{"id":3,"method":"model/list","params":{}}`, AwaitID: "3"},
-		}},
+	{CLI: "codex", Name: "preflight", Kind: KindExchange, Args: []string{"app-server"}, Steps: codexPreflightSteps},
+	// The dead-token home: codex refuses the token refresh before any model
+	// request, so these cases spend no tokens.
+	{CLI: "codex", Name: "auth_failure_dead_token", Kind: KindRun, Prompt: promptOK, Args: codexStdinRun(codexModel),
+		Stdin: []string{promptOK}, DeadCredential: true},
+	{CLI: "codex", Name: "preflight_dead_token", Kind: KindExchange, Args: []string{"app-server"}, Steps: codexPreflightSteps,
+		DeadCredential: true},
 
 	{CLI: "agy", Name: "success", Kind: KindRun, Prompt: promptOK, Args: agyRun(promptOK, agyModel)},
 	{CLI: "agy", Name: "denied_action", Kind: KindRun, Prompt: promptAgyDenied, Args: agyRun(promptAgyDenied, agyModel, "--mode", "accept-edits")},

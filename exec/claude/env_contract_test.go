@@ -60,7 +60,7 @@ func TestAdapterEnvironmentContract(t *testing.T) {
 				if adapter == "claude" {
 					_, err = Run(ctx, Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 				} else {
-					_, err = codex.Run(ctx, codex.Request{Bin: stub, Prompt: "x", Env: env})
+					_, err = codex.Run(ctx, codex.Request{Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 				}
 				if err != nil {
 					t.Fatal(err)

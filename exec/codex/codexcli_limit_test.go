@@ -33,7 +33,7 @@ func runCodexStub(t *testing.T, lines []string, exitCode int) (*Result, error) {
 	t.Helper()
 	dir := t.TempDir()
 	stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), lines, exitCode)
-	return Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	return Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 }
 
 // TestRun_ResultCarriesLastReportedRateLimit is keel/ac-675: two token_count

@@ -68,7 +68,7 @@ func TestAdapterFactsPaths(t *testing.T) {
 			_ = dir
 			text := tc.text
 			bin := writeStreamStub(t, filepath.Join(dir, "args"), filepath.Join(dir, "stdin"), []string{text}, 0)
-			r, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: bin, OutputBudgetBytes: tc.limit})
+			r, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: bin, OutputBudgetBytes: tc.limit})
 			f, ok := procexec.ResultOf(err)
 			if err == nil || !ok {
 				t.Fatal(r, err, f, ok)
@@ -78,7 +78,7 @@ func TestAdapterFactsPaths(t *testing.T) {
 			}
 		})
 	}
-	for _, req := range []Request{{Prompt: ""}, {Prompt: "x", Bin: filepath.Join(t.TempDir(), "missing")}} {
+	for _, req := range []Request{{Prompt: "", Timeout: time.Minute}, {Prompt: "x", Timeout: time.Minute, Bin: filepath.Join(t.TempDir(), "missing")}} {
 		_, err := Run(context.Background(), req)
 		if f, ok := procexec.ResultOf(err); err == nil || ok || f != (procexec.Result{}) {
 			t.Fatal(err, f, ok)
@@ -97,7 +97,10 @@ func TestAdapterFactsCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := Run(ctx, Request{Prompt: "x", Dir: dir, Bin: bin}); done <- err }()
+	go func() {
+		_, err := Run(ctx, Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: bin})
+		done <- err
+	}()
 	deadline := time.After(5 * time.Second)
 	ticker := time.NewTicker(time.Millisecond)
 	defer ticker.Stop()

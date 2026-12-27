@@ -54,7 +54,7 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 					case "claude":
 						_, err = claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
 					case "codex":
-						_, err = codex.Run(context.Background(), codex.Request{Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
+						_, err = codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
 					}
 					if err == nil {
 						t.Fatal("start succeeded")

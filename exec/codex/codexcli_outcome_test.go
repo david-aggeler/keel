@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 )
@@ -30,7 +31,7 @@ func TestRun_NonZeroExitFailsTheRunDespiteASuccessfulStream(t *testing.T) {
 	dir := t.TempDir()
 	stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), successStream, 2)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for a non-zero exit whatever the stream contained")
 	}
@@ -61,7 +62,7 @@ func TestRun_FailingTerminalEventFailsTheRunOnAZeroExit(t *testing.T) {
 			lines := []string{`{"type":"task_started"}`, terminal}
 			stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), lines, 0)
 
-			res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+			res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 			if err == nil {
 				t.Fatal("Run returned nil err; want an error for a terminal event reporting failure")
 			}
@@ -84,7 +85,7 @@ func TestRun_ResultCarriesExitCodeEventsAndTerminalEventPointer(t *testing.T) {
 	dir := t.TempDir()
 	stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), successStream, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -116,7 +117,7 @@ func TestRun_OutputCeilingStillReturnsNoResult(t *testing.T) {
 	}
 	stub := writeStreamStub(t, filepath.Join(dir, "argv.txt"), filepath.Join(dir, "stdinlen.txt"), lines, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub, OutputBudgetBytes: 4096})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub, OutputBudgetBytes: 4096})
 	if !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("Run err = %v, want one satisfying errors.Is(err, procexec.ErrOutputLimitExceeded)", err)
 	}
@@ -139,7 +140,7 @@ func TestRun_FailedRunWithEventsCarriesStderrOnTheError(t *testing.T) {
 	const boom = "CODEX_BOOM_c3d4"
 	stub := writeStderrStub(t, successStream, boom, "", 4)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for a non-zero exit")
 	}
@@ -162,7 +163,7 @@ func TestRun_FailingTerminalEventCarriesStderrOnTheError(t *testing.T) {
 	lines := []string{`{"type":"task_started"}`, `{"type":"error","message":"codex blew up"}`}
 	stub := writeStderrStub(t, lines, boom, "", 0)
 
-	_, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	_, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for a terminal event reporting failure")
 	}

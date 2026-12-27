@@ -70,14 +70,23 @@ func TestAgentRecordRegenerationCommandParses(t *testing.T) {
 		if !strings.HasPrefix(cmd, prefix) || !strings.Contains(cmd, "<identity>") {
 			t.Fatalf("%s/%s: regeneration command %q", c.CLI, c.Name, cmd)
 		}
-		if c.DerivedFrom == "" {
+		var wantErr string
+		switch {
+		case c.DerivedFrom != "":
+			wantErr = "record " + c.CLI + "/" + c.DerivedFrom + " first"
+		case c.DeadCredential:
+			// A dead-token case gets past parsing and fails only for its
+			// missing dead credential file, before any CLI runs.
+			wantErr = "read the --dead-credential file"
+		default:
 			continue
 		}
-		argv := strings.Fields(strings.ReplaceAll(strings.TrimPrefix(cmd, prefix), "<identity>", "agent:test"))
+		missing := filepath.Join(t.TempDir(), "no-such-auth.json")
+		argv := strings.Fields(strings.NewReplacer("<identity>", "agent:test", "<dead-credential-file>", missing).Replace(strings.TrimPrefix(cmd, prefix)))
 		ctx := withRunState(context.Background(), logging.Discard(), nil, t.TempDir())
 		err := dispatchKeelDev(ctx, commandTree(), argv)
 		var usage *cli.UsageError
-		if err == nil || errors.As(err, &usage) || !strings.Contains(err.Error(), "record "+c.CLI+"/"+c.DerivedFrom+" first") {
+		if err == nil || errors.As(err, &usage) || !strings.Contains(err.Error(), wantErr) {
 			t.Errorf("%s: %v", cmd, err)
 		}
 	}
