@@ -351,22 +351,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	defer cancel()
 
 	args := append([]string{"-p", req.Prompt, "--output-format", "stream-json", "--disable-slash-commands"}, modeArgv...)
-	if req.Model != "" {
-		args = append(args, "--model", req.Model)
+	optional, err := optionalArgs(req.Model, req.Effort, req.JSONSchema, req.AllowedTools)
+	if err != nil {
+		return nil, err
 	}
-	if req.Effort != "" {
-		args = append(args, "--effort", req.Effort)
-	}
-	if req.JSONSchema != "" {
-		args = append(args, "--json-schema", req.JSONSchema)
-	}
-	if req.AllowedTools != nil {
-		settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"allow": req.AllowedTools}})
-		if err != nil {
-			return nil, fmt.Errorf("keel/exec/agy: encode AllowedTools: %w", err)
-		}
-		args = append(args, "--settings", string(settings))
-	}
+	args = append(args, optional...)
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)
@@ -459,6 +448,31 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		return res, fmt.Errorf("keel/exec/agy: %s wait: %w — stderr: %s", bin, runErr, stderrText)
 	}
 	return res, nil
+}
+
+// optionalArgs returns --model, --effort, --json-schema and --settings for
+// the optional fields that are set, in that order.
+//
+// DHF-REQ: keel/requirement-233, keel/requirement-234
+func optionalArgs(model, effort, jsonSchema string, allowedTools []string) ([]string, error) {
+	var args []string
+	if model != "" {
+		args = append(args, "--model", model)
+	}
+	if effort != "" {
+		args = append(args, "--effort", effort)
+	}
+	if jsonSchema != "" {
+		args = append(args, "--json-schema", jsonSchema)
+	}
+	if allowedTools != nil {
+		settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"allow": allowedTools}})
+		if err != nil {
+			return nil, fmt.Errorf("keel/exec/agy: encode AllowedTools: %w", err)
+		}
+		args = append(args, "--settings", string(settings))
+	}
+	return args, nil
 }
 
 // NewEnv returns the base profile: HOME, so agy finds its ~/.gemini tree,
