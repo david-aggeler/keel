@@ -19,7 +19,7 @@ import (
 func TestCodexRawPreservesBlankLines(t *testing.T) {
 	want := "\n\n{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n\n{\"type\":\"result\"}\n\n\n"
 	bin := retentionStub(t, "cat <<'EVENTS'\n"+want+"EVENTS\n")
-	r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin})
+	r, err := codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Prompt: "x", Bin: bin})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
 			return claudeBytes(r), true, err
 		}},
 		{"codex", "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n{\"type\":\"result\"}", func(bin string, limit int) (int, bool, error) {
-			r, err := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
+			r, err := codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
 			if r == nil {
 				return 0, false, err
 			}
@@ -155,7 +155,7 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 func TestAdaptersBudgetAfterTerminalEvent(t *testing.T) {
 	bin := retentionStub(t, "printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}'\nhead -c 4096 /dev/zero >&2\n")
 	c, ce := claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
-	x, xe := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
+	x, xe := codex.Run(context.Background(), codex.Request{Timeout: time.Minute, Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
 	if c != nil || !errors.Is(ce, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("claude: Result = %v, err = %v", c, ce)
 	}

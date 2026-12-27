@@ -22,7 +22,8 @@ import (
 // binary. The stub:
 //   - records the exact argv it was invoked with (one arg per line) into
 //     argvFile,
-//   - reads all of stdin and records the byte count into stdinLenFile,
+//   - reads all of stdin (the prompt) and records the byte count into
+//     stdinLenFile,
 //   - emits a multi-line JSONL event stream on stdout (one JSON object per
 //     line, in order),
 //   - exits with exitCode.
@@ -45,8 +46,7 @@ func writeStreamStub(t *testing.T, argvFile, stdinLenFile string, lines []string
 	// passed to exec.CommandContext — the binary path is $0 and is NOT in
 	// "$@", so this list has no leading binary-path token to skip.
 	script += "for a in \"$@\"; do echo \"$a\" >> " + shquote(argvFile) + "; done\n"
-	// Drain stdin and record its byte length. With stdin from /dev/null this
-	// must be 0.
+	// Drain stdin (the prompt, then EOF) and record its byte length.
 	script += "wc -c < /dev/stdin | tr -d ' \\n' > " + shquote(stdinLenFile) + "\n"
 	// Emit the JSONL stream, one object per line, in order.
 	for _, ln := range lines {
@@ -90,71 +90,6 @@ var streamLines = []string{
 	`{"type":"result","text":"done"}`,
 }
 
-// TestRun_SpawnsCodexExecWithStreamingJSONAndNoStdin proves the wrapper
-// invokes `codex exec` with a streaming-JSON output flag and feeds the codex
-// process no stdin (stdin from /dev/null -> 0 bytes read).
-//
-// DHF-TEST: keel/requirement-7
-func TestRun_SpawnsCodexExecWithStreamingJSONAndNoStdin(t *testing.T) {
-	dir := t.TempDir()
-	argvFile := filepath.Join(dir, "argv.txt")
-	stdinLenFile := filepath.Join(dir, "stdinlen.txt")
-	stub := writeStreamStub(t, argvFile, stdinLenFile, streamLines, 0)
-
-	const prompt = "greet me"
-	_, err := Run(context.Background(), Request{Prompt: prompt, Dir: dir, Bin: stub})
-	if err != nil {
-		t.Fatalf("Run: %v", err)
-	}
-
-	argvBytes, err := os.ReadFile(argvFile)
-	if err != nil {
-		t.Fatalf("read argv file: %v", err)
-	}
-	// The stub records exactly "$@" — i.e. the args the adapter passed to
-	// exec.CommandContext, with the binary path ($0) NOT included. So argv
-	// here IS the full adapter-supplied argv, with no token to drop.
-	argv := strings.Split(strings.TrimSpace(string(argvBytes)), "\n")
-
-	if len(argv) == 0 {
-		t.Fatalf("argv is empty")
-	}
-
-	// Contract: the `exec` subcommand must be first. The adapter must NOT
-	// inject any leading top-level flag (e.g. `--cd`) before `exec` —
-	// worktree/--cd rooting is a different unit's responsibility and must not
-	// appear in this argv.
-	if argv[0] != "exec" {
-		t.Errorf("argv[0] = %q, want %q (no leading top-level flag before exec): %v", argv[0], "exec", argv)
-	}
-
-	// Contract: the streaming-JSON flag must be present as exactly "--json"
-	// (not merely an arg containing the substring "json").
-	var sawJSON bool
-	for _, a := range argv {
-		if a == "--json" {
-			sawJSON = true
-			break
-		}
-	}
-	if !sawJSON {
-		t.Errorf("argv missing exact %q flag: %v", "--json", argv)
-	}
-
-	// Contract: the prompt is the final positional arg.
-	if last := argv[len(argv)-1]; last != prompt {
-		t.Errorf("last argv = %q, want prompt %q: %v", last, prompt, argv)
-	}
-
-	stdinLenBytes, err := os.ReadFile(stdinLenFile)
-	if err != nil {
-		t.Fatalf("read stdin-len file: %v", err)
-	}
-	if got := strings.TrimSpace(string(stdinLenBytes)); got != "0" {
-		t.Errorf("codex received stdin of %s bytes; want 0 (stdin must be /dev/null)", got)
-	}
-}
-
 // TestRun_DeliversEachEventToOnEventInOrder proves OnEvent is invoked once per
 // emitted JSONL line, in arrival order, with the decoded type sequence
 // [task_started, agent_message, result].
@@ -167,7 +102,7 @@ func TestRun_DeliversEachEventToOnEventInOrder(t *testing.T) {
 	stub := writeStreamStub(t, argvFile, stdinLenFile, streamLines, 0)
 
 	var gotTypes []string
-	_, err := Run(context.Background(), Request{
+	_, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
@@ -200,7 +135,7 @@ func TestRun_CapturesThreadStartedThreadID(t *testing.T) {
 		`{"type":"result","text":"done"}`,
 	}, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -218,7 +153,7 @@ func TestRun_LeavesThreadIDEmptyWhenThreadStartedAbsent(t *testing.T) {
 		`{"type":"result","text":"done"}`,
 	}, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -250,7 +185,7 @@ func TestRun_UsesSharedProcessLifecycleLogging(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	var gotTypes []string
-	res, err := Run(context.Background(), Request{
+	res, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt: "inspect repository",
 		Dir:    dir,
 		Bin:    stub,
@@ -281,8 +216,10 @@ func TestRun_UsesSharedProcessLifecycleLogging(t *testing.T) {
 	if !ok {
 		t.Fatalf("process_start command_line = %#v, want string", start["command_line"])
 	}
-	if !strings.Contains(commandLine, "exec --json") || !strings.Contains(commandLine, "inspect repository") {
-		t.Fatalf("process_start command_line = %q, want full codex exec --json command", commandLine)
+	// The prompt travels on stdin, so the logged command line ends in `-`
+	// and never carries it (keel/ac-1151).
+	if !strings.Contains(commandLine, "exec --json") || !strings.HasSuffix(commandLine, " -") || strings.Contains(commandLine, "inspect repository") {
+		t.Fatalf("process_start command_line = %q, want codex exec --json ... - without the prompt", commandLine)
 	}
 	if got, ok := start["working_dir"].(string); !ok || got != dir {
 		t.Fatalf("process_start working_dir = %#v, want %q", start["working_dir"], dir)
@@ -315,7 +252,7 @@ func TestRun_EmitsCuratedCodexProgressRecords(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := Run(context.Background(), Request{
+	if _, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt: "inspect repository",
 		Dir:    dir,
 		Bin:    stub,
@@ -354,7 +291,7 @@ func TestRun_DoesNotEmitTerminalResultAsCodexProgress(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := Run(context.Background(), Request{
+	if _, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt: "inspect repository",
 		Dir:    dir,
 		Bin:    stub,
@@ -461,7 +398,7 @@ func TestRun_ResolvesSemanticTypeFromExecJSONStream(t *testing.T) {
 	stub := writeStreamStub(t, argvFile, stdinLenFile, realExecJSONLines, 0)
 
 	var gotTypes []string
-	_, err := Run(context.Background(), Request{
+	_, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt:  "x",
 		Dir:     dir,
 		Bin:     stub,
@@ -536,7 +473,7 @@ func TestRun_ResultCarriesAllEventsFinalAndExitCode(t *testing.T) {
 	stdinLenFile := filepath.Join(dir, "stdinlen.txt")
 	stub := writeStreamStub(t, argvFile, stdinLenFile, streamLines, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -649,7 +586,7 @@ func TestRun_NonZeroExitWithEventsStaysFullyInspectable(t *testing.T) {
 	// Same valid JSONL stream, but the process exits 2.
 	stub := writeStreamStub(t, argvFile, stdinLenFile, streamLines, 2)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; a non-zero exit fails the run whatever the stream contained")
 	}
@@ -683,7 +620,7 @@ func TestRun_EmptyPromptReturnsErrBeforeSpawningProcess(t *testing.T) {
 	// rejection happens before spawn, the marker must never appear.
 	stub := writeStderrStub(t, streamLines, "", marker, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err for empty prompt; want a non-nil error")
 	}
@@ -709,7 +646,7 @@ func TestRun_NonZeroExitWithNoEventsReturnsErrCarryingStderr(t *testing.T) {
 	// Empty stdout (no lines), distinctive stderr, non-zero exit.
 	stub := writeStderrStub(t, nil, boom, "", 3)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: stub})
+	res, err := Run(context.Background(), Request{Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: stub})
 	if err == nil {
 		t.Fatal("Run returned nil err; want an error for non-zero exit with no events")
 	}
@@ -939,7 +876,7 @@ func TestRun_EnvExportsAssignmentsToChild(t *testing.T) {
 	// proves Env overrides the inherited value, not merely that it is present.
 
 	want := filepath.Join(dir, "provisioned")
-	_, err := Run(context.Background(), Request{
+	_, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt: "x",
 		Dir:    dir,
 		Bin:    stub,
@@ -989,7 +926,7 @@ func TestRun_OutputCapExceededAfterCompleteStreamFailsTheRun(t *testing.T) {
 	}
 	stub := writeStreamStub(t, argvFile, stdinLenFile, lines, 0)
 
-	_, err := Run(context.Background(), Request{
+	_, err := Run(context.Background(), Request{Timeout: time.Minute,
 		Prompt:            "x",
 		Dir:               dir,
 		Bin:               stub,

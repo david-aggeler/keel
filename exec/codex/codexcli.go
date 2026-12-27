@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/david-aggeler/keel/exec/internal/adapterenv"
-	"os"
 	"strings"
 	"time"
 
@@ -81,7 +80,8 @@ type Result struct {
 //
 // DHF-REQ: keel/requirement-7
 type Request struct {
-	// Prompt is the user prompt, passed as the final positional arg.
+	// Prompt is the user prompt. Run writes it to codex's stdin and then
+	// closes stdin; it never appears in argv. Required.
 	Prompt string
 	// Dir is the working directory for the codex process. Empty means the
 	// current process working directory.
@@ -91,10 +91,11 @@ type Request struct {
 	Bin string
 	// Model optionally overrides the session model (--model).
 	Model string
-	// Timeout bounds the whole invocation. 0 → 10 minutes.
+	// Timeout bounds the whole invocation. Required: Run refuses 0 or less
+	// before spawning. There is no default.
 	Timeout time.Duration
 	// ExtraArgs are caller passthrough flags (sandbox/approvals), placed
-	// before the prompt positional arg.
+	// before the trailing `-` that selects the stdin prompt.
 	ExtraArgs []string
 	// OutputBudgetBytes bounds output retained by this adapter: decoded events,
 	// every raw copy (Result.RawStdout and Event.Raw), and stderr share one budget.
@@ -118,14 +119,14 @@ type Request struct {
 	Logger procexec.Logger
 }
 
-// Run executes one headless `codex exec --json` process, streaming stdout
+// Run executes one headless `codex exec --json -` process, streaming stdout
 // events to [Request.OnEvent] as they arrive. It blocks until the child exits
 // and stdout finishes draining.
 //
-// Run spawns [Request.Bin] (or "codex" on PATH) with stdin connected to
-// [os.DevNull], the working directory [Request.Dir], and the environment
-// [Request.Env] (or [NewEnv] when nil). It applies a timeout of
-// [Request.Timeout], defaulting to 10 minutes when non-positive, and configures
+// Run spawns [Request.Bin] (or "codex" on PATH) with argv ending in `-`, writes
+// [Request.Prompt] to the child's stdin and closes it, and uses the working
+// directory [Request.Dir] and the environment [Request.Env] (or [NewEnv] when
+// nil). It applies a timeout of [Request.Timeout], and configures
 // the child in its own process group with a [procexec.CancelPolicy]: a
 // cancellation or timeout sends SIGTERM to the group and SIGKILL after
 // [procexec.DefaultCancelGrace], so it terminates the child process tree. When
@@ -139,9 +140,9 @@ type Request struct {
 // reports failure (an "error" event or an is_error flag on the event or its
 // item), and zero denied actions because codex has no verified denial signal.
 //
-// All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt] or a
-// failure to open [os.DevNull] or start the child returns a nil [Result] and
-// the error. After the child starts, any returned error is redacted, includes
+// All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt], a
+// [Request.Timeout] of 0 or less, or a failure to start the child returns a
+// nil [Result] and the error; the first two are refused before any spawn. After the child starts, any returned error is redacted, includes
 // trimmed stderr, and attaches [Result.Process] via [procexec.WithResult]
 // (readable with [procexec.ResultOf]).
 //
@@ -164,32 +165,30 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/codex: empty prompt")
 	}
+	// Timeout is required and has no default (keel/ac-1184).
+	// DHF-REQ: keel/requirement-7
+	if req.Timeout <= 0 {
+		return nil, fmt.Errorf("keel/exec/codex: Timeout must be positive, got %s", req.Timeout)
+	}
 	bin := req.Bin
 	if bin == "" {
 		bin = "codex"
 	}
-	timeout := req.Timeout
-	if timeout <= 0 {
-		timeout = 10 * time.Minute
-	}
 
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
-	// codex's streaming-JSON event log is selected by `exec --json`.
+	// codex's streaming-JSON event log is selected by `exec --json`. The
+	// trailing `-` makes codex read the prompt from stdin, so the prompt is
+	// never on argv: no process-list exposure, no per-argument size cap, and
+	// a prompt that starts with `-` is never read as a flag.
+	// DHF-REQ: keel/requirement-7 (keel/ac-1151)
 	args := []string{"exec", "--json"}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
 	args = append(args, req.ExtraArgs...)
-	args = append(args, req.Prompt)
-
-	// stdin from the null device so codex can never hang waiting for input.
-	devNull, err := os.Open(os.DevNull)
-	if err != nil {
-		return nil, fmt.Errorf("keel/exec/codex: open %s: %w", os.DevNull, err)
-	}
-	defer devNull.Close()
+	args = append(args, "-")
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)
@@ -212,8 +211,10 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Dir:     req.Dir,
 		// Env is the complete child environment, resolved above to the
 		// adapter profile when the caller supplies nil.
-		Env:    req.Env,
-		Stdin:  devNull,
+		Env: req.Env,
+		// The prompt, then EOF: keel/exec copies the reader into the child
+		// and closes its stdin, so codex never waits for more input.
+		Stdin:  strings.NewReader(req.Prompt),
 		Stdout: stdout,
 		Stderr: &retention.CaptureWriter{Budget: budget, Capture: stderr},
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)

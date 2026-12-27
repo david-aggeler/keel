@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/david-aggeler/keel/exec/codex"
 	logging "github.com/david-aggeler/keel/log"
@@ -26,7 +27,7 @@ func ExampleRun() {
 	defer func() { _ = os.Remove(stub) }()
 
 	var types []string
-	res, err := codex.Run(context.Background(), codex.Request{
+	res, err := codex.Run(context.Background(), codex.Request{Timeout: time.Minute,
 		Prompt:  "inspect the repo",
 		Bin:     stub,
 		Logger:  logging.Discard(),

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	codex "github.com/david-aggeler/keel/exec/codex"
 )
@@ -36,7 +37,7 @@ func TestRunWithNilLoggerWritesNothingToTheDefaultSink(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&captured, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
-	res, err := codex.Run(context.Background(), codex.Request{
+	res, err := codex.Run(context.Background(), codex.Request{Timeout: time.Minute,
 		Prompt: "greet me",
 		Bin:    writeProgressStub(t),
 	})
@@ -60,7 +61,7 @@ func TestRunWithTypedNilLoggerIsSilentAndDoesNotPanic(t *testing.T) {
 	t.Cleanup(func() { slog.SetDefault(previous) })
 
 	var nilLogger *slog.Logger
-	if _, err := codex.Run(context.Background(), codex.Request{
+	if _, err := codex.Run(context.Background(), codex.Request{Timeout: time.Minute,
 		Prompt: "greet me",
 		Bin:    writeProgressStub(t),
 		Logger: nilLogger,
