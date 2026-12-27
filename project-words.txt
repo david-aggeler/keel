@@ -304,3 +304,6 @@ ASSWORD
 oken
 cancelstub
 Pgid
+agentrecord
+dont
+unsanitized
