@@ -3,9 +3,7 @@ package claude
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"time"
 
@@ -21,10 +19,6 @@ import (
 //
 // DHF-REQ: keel/requirement-235
 const VerifiedVersion = "2.1.352"
-
-// preflightTimeout is the Timeout every Run gives its Preflight. Internal
-// tests shorten it.
-var preflightTimeout = procexec.DefaultPreflightTimeout
 
 // firstPartyProvider is the account.apiProvider of a claude.ai subscription
 // login, the only provider with subscription windows.
@@ -87,13 +81,6 @@ type usageBody struct {
 	} `json:"rate_limits"`
 }
 
-type pfFail struct {
-	reason procexec.PreflightFailureReason
-	detail string
-}
-
-func (f *pfFail) Error() string { return string(f.reason) + ": " + f.detail }
-
 // controlSession is one `claude -p` control-protocol exchange over stdio.
 type controlSession struct {
 	s   *preflight.Session
@@ -108,42 +95,25 @@ func (c *controlSession) request(subtype string) (json.RawMessage, error) {
 	c.seq++
 	msg := map[string]any{"type": "control_request", "request_id": id, "request": map[string]any{"subtype": subtype}}
 	if err := c.s.Send(msg); err != nil {
-		return nil, c.ended(fmt.Sprintf("send %s: %v", subtype, err))
+		return nil, c.s.Ended(fmt.Sprintf("send %s: %v", subtype, err))
 	}
 	for {
-		line, err := c.s.Next(c.ctx)
+		line, err := c.s.Await(c.ctx, subtype)
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil, c.ended("claude closed stdout before answering " + subtype)
-			}
-			return nil, &pfFail{procexec.PreflightFailureReasonTimeout, fmt.Sprintf("waiting for %s: %v", subtype, err)}
+			return nil, err
 		}
 		var resp controlResponse
 		if err := json.Unmarshal(line, &resp); err != nil {
-			return nil, &pfFail{procexec.PreflightFailureReasonDecode, subtype + ": claude line is not JSON"}
+			return nil, preflight.NewFail(procexec.PreflightFailureReasonDecode, subtype+": claude line is not JSON")
 		}
 		if resp.Type != "control_response" || resp.Response == nil || resp.Response.RequestID != id {
 			continue
 		}
 		if resp.Response.Subtype != "success" || len(resp.Response.Response) == 0 {
-			return nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, fmt.Sprintf("%s: control_response subtype %q: %s", subtype, resp.Response.Subtype, c.s.Redact(resp.Response.Error))}
+			return nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, fmt.Sprintf("%s: control_response subtype %q: %s", subtype, resp.Response.Subtype, c.s.Redact(resp.Response.Error)))
 		}
 		return resp.Response.Response, nil
 	}
-}
-
-func (c *controlSession) ended(detail string) error {
-	res, err := c.s.Wait()
-	if c.ctx.Err() != nil {
-		return &pfFail{procexec.PreflightFailureReasonTimeout, detail}
-	}
-	if res.ExitCode != 0 || err != nil {
-		if stderr := c.s.Stderr(); stderr != "" {
-			detail += " — stderr: " + stderr
-		}
-		return &pfFail{procexec.PreflightFailureReasonExit, fmt.Sprintf("%s (exit %d)", detail, res.ExitCode)}
-	}
-	return &pfFail{procexec.PreflightFailureReasonUnknownShape, detail}
 }
 
 // Preflight reads claude's login state, usage windows and model catalog
@@ -158,6 +128,8 @@ func (c *controlSession) ended(detail string) error {
 // with a *[procexec.PreflightError] of reason auth_unknown. A window at the
 // limit does not refuse while extra usage is enabled. A Timeout of 0 or less
 // is refused before any process starts.
+// A ctx the caller cancels returns an error that wraps ctx.Err() and is not
+// a *[procexec.PreflightError].
 //
 // DHF-REQ: keel/requirement-235
 func Preflight(ctx context.Context, req procexec.PreflightRequest) (procexec.PreflightResult, error) {
@@ -166,67 +138,39 @@ func Preflight(ctx context.Context, req procexec.PreflightRequest) (procexec.Pre
 }
 
 func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.PreflightResult, preflight.Facts, error) {
-	res := procexec.PreflightResult{Auth: procexec.AuthStateUnknown, Model: req.Model}
-	var facts preflight.Facts
-	if req.Timeout <= 0 {
-		return res, facts, fmt.Errorf("keel/exec/claude: PreflightRequest.Timeout is %s, want greater than 0", req.Timeout)
-	}
-	bin := req.Bin
-	if bin == "" {
-		bin = "claude"
-	}
-	env := req.Env
-	if env == nil {
-		env = NewEnv()
-	}
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
-	defer cancel()
-	fail := func(f *pfFail) (procexec.PreflightResult, preflight.Facts, error) {
-		reason := f.reason
-		if ctx.Err() != nil {
-			reason = procexec.PreflightFailureReasonTimeout
-		}
-		return res, facts, &procexec.PreflightError{Reason: reason, CLIVersion: res.CLIVersion, Duration: time.Since(start), Detail: f.detail}
+	a, err := preflight.Begin(ctx, "keel/exec/claude", "claude", NewEnv, req)
+	defer a.Close()
+	if err != nil {
+		return a.Res, a.Facts, err
 	}
 
-	version, versionErr := preflight.Version(ctx, bin, req.Dir, env, req.Logger)
-	res.CLIVersion = version
-	if versionErr != nil && ctx.Err() != nil {
-		return fail(&pfFail{procexec.PreflightFailureReasonTimeout, "--version: " + versionErr.Error()})
-	}
-
-	s, err := preflight.StartSession(ctx, procexec.Request{
-		Program: bin,
+	s, err := preflight.StartSession(a.Ctx, procexec.Request{
+		Program: a.Bin,
 		Args:    []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence"},
-		Dir:     req.Dir, Env: env, Logger: req.Logger,
+		Dir:     req.Dir, Env: a.Env, Logger: req.Logger,
 		Cancel: cancelPolicy(),
 	})
 	if err != nil {
 		// A CLI that cannot start is the run's own start failure, not a
 		// Preflight without a verdict: the opt-out never applies to it.
-		return res, facts, fmt.Errorf("keel/exec/claude: preflight: start: %w", err)
+		return a.Res, a.Facts, fmt.Errorf("keel/exec/claude: preflight: start: %w", err)
 	}
-	c := &controlSession{s: s, ctx: ctx}
-	asFail := func(err error) (procexec.PreflightResult, preflight.Facts, error) {
-		var f *pfFail
-		if !errors.As(err, &f) {
-			f = &pfFail{procexec.PreflightFailureReasonUnknownShape, err.Error()}
-		}
+	c := &controlSession{s: s, ctx: a.Ctx}
+	fail := func(err error) (procexec.PreflightResult, preflight.Facts, error) {
 		_, _ = s.Wait()
-		return fail(f)
+		return a.Res, a.Facts, a.Fail(err)
 	}
 
 	raw, err := c.request("initialize")
 	if err != nil {
-		return asFail(err)
+		return fail(err)
 	}
 	var init initializeBody
 	if err := json.Unmarshal(raw, &init); err != nil {
-		return asFail(&pfFail{procexec.PreflightFailureReasonUnknownShape, "initialize: " + err.Error()})
+		return fail(preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "initialize: "+err.Error()))
 	}
 	if init.Models == nil {
-		return asFail(&pfFail{procexec.PreflightFailureReasonUnknownShape, "initialize: response has no models"})
+		return fail(preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "initialize: response has no models"))
 	}
 	provider := ""
 	if init.Account != nil {
@@ -236,52 +180,83 @@ func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.
 
 	raw, err = c.request("get_usage")
 	if err != nil {
-		return asFail(err)
+		return fail(err)
 	}
 	var usage usageBody
 	if err := json.Unmarshal(raw, &usage); err != nil {
-		return asFail(&pfFail{procexec.PreflightFailureReasonUnknownShape, "get_usage: " + err.Error()})
+		return fail(preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "get_usage: "+err.Error()))
 	}
 	if usage.RateLimitsAvailable == nil {
-		return asFail(&pfFail{procexec.PreflightFailureReasonUnknownShape, "get_usage: response has no rate_limits_available"})
+		return fail(preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "get_usage: response has no rate_limits_available"))
 	}
 	_, _ = s.Wait()
 
 	// The catalog and the model match (value or resolvedModel).
 	// DHF-REQ: keel/requirement-235
-	res.CatalogSize = len(catalog)
-	res.ModelListed = req.Model == ""
-	displayName := ""
+	names := make([]string, 0, len(catalog))
 	for _, m := range catalog {
-		facts.Catalog = append(facts.Catalog, m.Value)
-		if req.Model != "" && (m.Value == req.Model || m.ResolvedModel == req.Model) {
-			res.ModelListed = true
-			displayName = m.DisplayName
-		}
+		names = append(names, m.Value)
 	}
+	a.MarkCatalogRead(names)
+	listed, displayNames := modelDisplayNames(catalog, req.Model)
+	a.Res.ModelListed = req.Model == "" || listed
 
 	// The auth table (keel/requirement-235).
 	switch {
 	case *usage.RateLimitsAvailable:
-		res.Auth = procexec.AuthStateOK
+		a.Res.Auth = procexec.AuthStateOK
 	case provider == firstPartyProvider:
-		res.Auth = procexec.AuthStateFailed
-		res.AuthDetail = "rate limits not available for the firstParty login"
+		a.Res.Auth = procexec.AuthStateFailed
+		a.Res.AuthDetail = "rate limits not available for the firstParty login"
 	default:
-		res.AuthDetail = fmt.Sprintf("rate limits not available for apiProvider %q", s.Redact(provider))
-		return res, facts, &procexec.PreflightError{Reason: procexec.PreflightFailureReasonAuthUnknown, CLIVersion: res.CLIVersion, Duration: time.Since(start), Detail: res.AuthDetail}
+		a.Res.AuthDetail = fmt.Sprintf("rate limits not available for apiProvider %q", s.Redact(provider))
+		return a.Res, a.Facts, a.NoVerdict(procexec.PreflightFailureReasonAuthUnknown, a.Res.AuthDetail)
 	}
 
-	res.Windows = usageWindows(usage)
-	applies := func(w procexec.LimitWindow) bool { return windowApplies(w, req.Model, displayName) }
-	res.Limit = preflight.Limit(res.Windows, applies)
+	a.Res.Windows = usageWindows(usage)
+	applies := func(w procexec.LimitWindow) bool { return windowApplies(w, req.Model, displayNames) }
+	a.Res.Limit = preflight.Limit(a.Res.Windows, applies)
 	// Overage keeps a run going past a full window: Limit still reports
 	// the window, but it does not refuse.
 	// DHF-REQ: keel/requirement-235 (keel/ac-1168)
 	if usage.RateLimits == nil || usage.RateLimits.ExtraUsage == nil || !usage.RateLimits.ExtraUsage.IsEnabled {
-		facts.Exhausted = preflight.Exhausted(res.Windows, applies)
+		a.Facts.Exhausted = preflight.Exhausted(a.Res.Windows, applies)
 	}
-	return res, facts, nil
+	return a.Res, a.Facts, nil
+}
+
+// modelDisplayNames returns the display names under which a scoped window
+// can name model: the display name of every catalog entry whose
+// resolvedModel equals the resolvedModel of an entry model matches (by
+// value or resolvedModel). An alias such as `default` thus carries the
+// display name of the model it resolves to. listed reports whether any
+// entry matches model.
+//
+// DHF-REQ: keel/requirement-235
+func modelDisplayNames(catalog []catalogEntry, model string) (listed bool, names []string) {
+	if model == "" {
+		return false, nil
+	}
+	resolved := map[string]bool{}
+	matched := false
+	for _, m := range catalog {
+		if m.Value == model || m.ResolvedModel == model {
+			matched = true
+			resolved[m.ResolvedModel] = true
+		}
+	}
+	if !matched {
+		return false, nil
+	}
+	for _, m := range catalog {
+		if m.DisplayName == "" {
+			continue
+		}
+		if (m.ResolvedModel != "" && resolved[m.ResolvedModel]) || m.Value == model || m.ResolvedModel == model {
+			names = append(names, m.DisplayName)
+		}
+	}
+	return true, names
 }
 
 // usageWindows decodes every window of a get_usage answer: each limits[]
@@ -324,16 +299,24 @@ func usageWindows(usage usageBody) []procexec.LimitWindow {
 
 // windowApplies reports whether w applies to the run's model: an
 // account-wide window always does; a scoped window does when its scope names
-// the model or the model's catalog display name. With no model the scope is
-// undecided and the window never refuses.
-func windowApplies(w procexec.LimitWindow, model, displayName string) bool {
+// the model or one of the model's catalog display names. With no model the
+// scope is undecided and the window never refuses.
+func windowApplies(w procexec.LimitWindow, model string, displayNames []string) bool {
 	if w.Scope == "" {
 		return true
 	}
 	if model == "" {
 		return false
 	}
-	return strings.EqualFold(w.Scope, model) || (displayName != "" && strings.EqualFold(w.Scope, displayName))
+	if strings.EqualFold(w.Scope, model) {
+		return true
+	}
+	for _, name := range displayNames {
+		if strings.EqualFold(w.Scope, name) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseTime(text string) time.Time {

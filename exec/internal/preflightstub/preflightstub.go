@@ -33,7 +33,10 @@ func Sleep(seconds string) string { return "sleep " + seconds }
 // Exit returns the step that ends the session with code.
 func Exit(code int) string { return "exit " + strconv.Itoa(code) }
 
-// Drain is the step that reads stdin to its end.
+// Drain is the step that reads stdin to its end. The session branches end
+// with it; when the stub has a Received file, they record every line the
+// drain reads too, so a request the client sends after the scripted steps
+// is visible to the test.
 const Drain = "cat > /dev/null"
 
 // Stub configures the prelude of one stub binary.
@@ -91,15 +94,15 @@ func (s Stub) writeSession(b *strings.Builder) {
 	case "claude":
 		b.WriteString("if [ \"$1\" = \"-p\" ] && [ \"$2\" = \"--input-format\" ]; then\n")
 		s.steps(b, s.Steps)
-		b.WriteString(Drain + "\nexit 0\nfi\n")
+		b.WriteString(s.drain() + "\nexit 0\nfi\n")
 	case "codex":
 		b.WriteString("if [ \"$1\" = \"app-server\" ]; then\n")
 		b.WriteString(s.read() + "\n")
 		b.WriteString("case \"$_keel_line\" in *keel-postrun*)\n")
 		s.steps(b, s.PostRun)
-		b.WriteString(Drain + "\nexit 0;;\nesac\n")
+		b.WriteString(s.drain() + "\nexit 0;;\nesac\n")
 		s.steps(b, s.Steps)
-		b.WriteString(Drain + "\nexit 0\nfi\n")
+		b.WriteString(s.drain() + "\nexit 0\nfi\n")
 	}
 }
 
@@ -109,6 +112,14 @@ func (s Stub) read() string {
 		cmd += "; printf '%s\\n' \"$_keel_line\" >> " + Quote(s.Received)
 	}
 	return cmd
+}
+
+// drain reads stdin to its end and, with a Received file, records each line.
+func (s Stub) drain() string {
+	if s.Received == "" {
+		return Drain
+	}
+	return "while IFS= read -r _keel_line; do printf '%s\\n' \"$_keel_line\" >> " + Quote(s.Received) + "; done"
 }
 
 func (s Stub) steps(b *strings.Builder, steps []string) {

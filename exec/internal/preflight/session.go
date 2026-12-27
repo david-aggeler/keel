@@ -177,6 +177,36 @@ func (s *Session) markEOF() {
 	s.signal()
 }
 
+// Ended classifies a session whose child stopped answering: it waits for
+// the child, then a non-zero exit is the reason exit (with the redacted
+// stderr), anything else unknown_shape. A deadline or a cancel is mapped by
+// Attempt.Fail, which overrides the reason.
+//
+// DHF-REQ: keel/requirement-235
+func (s *Session) Ended(detail string) *Fail {
+	res, err := s.Wait()
+	if res.ExitCode != 0 || err != nil {
+		if stderr := s.Stderr(); stderr != "" {
+			detail += " — stderr: " + stderr
+		}
+		return NewFail(procexec.PreflightFailureReasonExit, fmt.Sprintf("%s (exit %d)", detail, res.ExitCode))
+	}
+	return NewFail(procexec.PreflightFailureReasonUnknownShape, detail)
+}
+
+// Await returns the next stdout line for a request. The end of stdout is
+// classified by Ended; the end of ctx is reason timeout.
+func (s *Session) Await(ctx context.Context, what string) ([]byte, error) {
+	line, err := s.Next(ctx)
+	if err == nil {
+		return line, nil
+	}
+	if errors.Is(err, io.EOF) {
+		return nil, s.Ended("the CLI closed stdout before answering " + what)
+	}
+	return nil, NewFail(procexec.PreflightFailureReasonTimeout, fmt.Sprintf("waiting for %s: %v", what, err))
+}
+
 // Stderr returns the trimmed, redacted stderr of the child so far.
 func (s *Session) Stderr() string {
 	return s.Redact(strings.TrimSpace(s.stderr.String()))
@@ -223,7 +253,7 @@ func Version(ctx context.Context, bin, dir string, env *procexec.Env, logger pro
 	}
 	v := versionPattern.FindString(out.String())
 	if v == "" {
-		return "", fmt.Errorf("keel/exec: %s --version printed no version", bin)
+		return "", errors.New("keel/exec: --version printed no version")
 	}
 	return v, nil
 }

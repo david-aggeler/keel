@@ -195,8 +195,13 @@ type Request struct {
 // set. The START record carries catalog_size and model, and
 // [Result.Preflight] holds the snapshot. After the run, on success and on
 // failure, Run reads the account limits once through the app-server and sets
-// [Result.Limit] from that read; a failed read logs one Warn, keeps the
-// limit state the event stream reported, and never changes the verdict.
+// [Result.Limit] from that read; a failed read logs one Warn, a read with
+// no window logs nothing, both keep the limit state the event stream
+// reported, and neither changes the verdict. A caller that cancels the
+// Preflight gets an error that wraps its context error, never a
+// *[procexec.PreflightError]. The post-run read also runs after the run
+// hit [Request.Timeout] while the caller's context is live; it is bounded
+// by [procexec.DefaultPreflightTimeout].
 //
 // All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt], a
 // [Request.Timeout] of 0 or less, or a failure to start the child returns a
@@ -242,7 +247,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// costs no run process.
 	// DHF-REQ: keel/requirement-235
 	pf, facts, pfErr := preflightRun(ctx, procexec.PreflightRequest{
-		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflightTimeout, Logger: req.Logger,
+		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflight.RunTimeout, Logger: req.Logger,
 	})
 	gate := preflight.Gate{Prefix: "keel/exec/codex", VerifiedVersion: VerifiedVersion, AllowInconclusive: req.AllowInconclusivePreflight, Logger: req.Logger}
 	if err := gate.Decide(pf, facts, pfErr); err != nil {
@@ -342,7 +347,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	if parent.Err() == nil {
 		if state, err := postRunLimit(parent, bin, req.Dir, req.Env, req.Logger); err != nil {
 			logger.Warn("codex post-run limit read failed", "error", proc.RedactString(err.Error()))
-		} else {
+		} else if state.Reported {
+			// A read with no window keeps what the stream reported.
 			res.Limit = state
 		}
 	}

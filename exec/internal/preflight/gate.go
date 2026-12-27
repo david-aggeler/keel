@@ -24,9 +24,10 @@ type Facts struct {
 	// Exhausted lists the windows that apply to the run's model, are at the
 	// limit and are not suppressed by an adapter rule (claude overage).
 	Exhausted []procexec.LimitWindow
-	// Catalog is the list of model names the CLI listed, nil when the
-	// catalog was not read.
+	// Catalog is the list of model names the CLI listed.
 	Catalog []string
+	// CatalogRead is true when the catalog decoded, also when it is empty.
+	CatalogRead bool
 }
 
 // Gate is one Run's application of the refusal routine.
@@ -66,12 +67,17 @@ func (g Gate) Decide(res procexec.PreflightResult, facts Facts, pfErr error) err
 		return pfErr
 	}
 
+	refuse := func(reason string, err error) error {
+		// DHF-REQ: keel/requirement-235
+		log.Error("preflight refused the run", "reason", reason, "cli_version", res.CLIVersion, "model", res.Model, "error", err.Error())
+		return err
+	}
 	if res.Auth == procexec.AuthStateFailed {
 		detail := res.AuthDetail
 		if detail == "" {
 			detail = "login refused"
 		}
-		return fmt.Errorf("%s: preflight: %s: %w", g.Prefix, detail, procexec.ErrAuthFailed)
+		return refuse("auth_failed", fmt.Errorf("%s: preflight: %s: %w", g.Prefix, detail, procexec.ErrAuthFailed))
 	}
 	if len(facts.Exhausted) > 0 {
 		w := facts.Exhausted[0]
@@ -79,13 +85,13 @@ func (g Gate) Decide(res procexec.PreflightResult, facts Facts, pfErr error) err
 		if w.Scope != "" {
 			scope = fmt.Sprintf(" (scope %q)", w.Scope)
 		}
-		return fmt.Errorf("%s: preflight: limit window %q%s is at %.0f%%: %w",
-			g.Prefix, w.Name, scope, w.UsedFraction*100, procexec.ErrLimitReached)
+		return refuse("limit_reached", fmt.Errorf("%s: preflight: limit window %q%s is at %.0f%%: %w",
+			g.Prefix, w.Name, scope, w.UsedFraction*100, procexec.ErrLimitReached))
 	}
-	if res.Model != "" && facts.Catalog != nil && !res.ModelListed {
+	if res.Model != "" && facts.CatalogRead && !res.ModelListed {
 		if res.CLIVersion == g.VerifiedVersion {
-			return fmt.Errorf("%s: preflight: model %q is not in the catalog; listed models: %s: %w",
-				g.Prefix, res.Model, strings.Join(facts.Catalog, ", "), procexec.ErrModelNotListed)
+			return refuse("model_not_listed", fmt.Errorf("%s: preflight: model %q is not in the catalog; listed models: %s: %w",
+				g.Prefix, res.Model, strings.Join(facts.Catalog, ", "), procexec.ErrModelNotListed))
 		}
 	}
 	if res.CLIVersion != g.VerifiedVersion {
@@ -97,7 +103,7 @@ func (g Gate) Decide(res procexec.PreflightResult, facts Facts, pfErr error) err
 	}
 	if pe != nil {
 		if !g.AllowInconclusive {
-			return fmt.Errorf("%s: %w", g.Prefix, pe)
+			return refuse(string(pe.Reason), fmt.Errorf("%s: %w", g.Prefix, pe))
 		}
 		// DHF-REQ: keel/requirement-235 (keel/ac-1164)
 		log.Warn("preflight gave no verdict; run starts by AllowInconclusivePreflight",

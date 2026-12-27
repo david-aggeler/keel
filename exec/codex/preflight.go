@@ -3,9 +3,8 @@ package codex
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
+	"regexp"
 	"strings"
 	"time"
 
@@ -25,10 +24,6 @@ const VerifiedVersion = "0.179.0"
 // shape the verified version does not produce.
 const maxModelPages = 20
 
-// preflightTimeout is the Timeout every Run gives its Preflight. Internal
-// tests shorten it.
-var preflightTimeout = procexec.DefaultPreflightTimeout
-
 // Client names that tell the Preflight session and the post-run read apart
 // in the app-server's own logs.
 const (
@@ -41,8 +36,12 @@ const (
 	authRequiredCode = -32600
 	authRequiredText = "authentication required"
 	internalErrCode  = -32603
-	unauthorizedText = "401"
 )
+
+// unauthorizedStatus matches the backend status 401 as a token of its own
+// (`401 Unauthorized`, `status 401`), never inside a longer number or id
+// such as `4012ms` or `req-4011`.
+var unauthorizedStatus = regexp.MustCompile(`(?:^|[\s:(=])401(?:$|[\s;:,.)])`)
 
 type rpcError struct {
 	Code    int    `json:"code"`
@@ -84,14 +83,6 @@ type appSession struct {
 	nextID int64
 }
 
-// pfFail is a non-verdict with its reason and detail.
-type pfFail struct {
-	reason procexec.PreflightFailureReason
-	detail string
-}
-
-func (f *pfFail) Error() string { return string(f.reason) + ": " + f.detail }
-
 func startAppServer(ctx context.Context, bin, dir string, env *procexec.Env, logger procexec.Logger) (*appSession, error) {
 	s, err := preflight.StartSession(ctx, procexec.Request{
 		Program: bin, Args: []string{"app-server"}, Dir: dir, Env: env, Logger: logger,
@@ -105,51 +96,37 @@ func startAppServer(ctx context.Context, bin, dir string, env *procexec.Env, log
 }
 
 // call sends one request and returns its response, matched by id. Every
-// notification and every other response before it is skipped.
+// notification and every other response before it is skipped. An error
+// response with a null id (a JSON-RPC parse error) answers no request the
+// session can wait for: it ends the call as unknown_shape.
 //
 // DHF-REQ: keel/requirement-235 (keel/ac-1169)
 func (a *appSession) call(method string, params any) (rpcResponse, error) {
 	a.nextID++
 	id := a.nextID
 	if err := a.s.Send(map[string]any{"id": id, "method": method, "params": params}); err != nil {
-		return rpcResponse{}, a.ended(fmt.Sprintf("send %s: %v", method, err))
+		return rpcResponse{}, a.s.Ended(fmt.Sprintf("send %s: %v", method, err))
 	}
 	for {
-		line, err := a.s.Next(a.ctx)
+		line, err := a.s.Await(a.ctx, method)
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return rpcResponse{}, a.ended("app-server closed stdout before answering " + method)
-			}
-			return rpcResponse{}, &pfFail{procexec.PreflightFailureReasonTimeout, fmt.Sprintf("waiting for %s: %v", method, err)}
+			return rpcResponse{}, err
 		}
 		var resp rpcResponse
 		if err := json.Unmarshal(line, &resp); err != nil {
-			return rpcResponse{}, &pfFail{procexec.PreflightFailureReasonDecode, fmt.Sprintf("%s: app-server line is not JSON", method)}
+			return rpcResponse{}, preflight.NewFail(procexec.PreflightFailureReasonDecode, fmt.Sprintf("%s: app-server line is not JSON", method))
+		}
+		if resp.ID == nil && resp.Method == "" && resp.Error != nil {
+			return rpcResponse{}, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, fmt.Sprintf("%s: error response with a null id: %s", method, a.s.Redact(resp.Error.Message)))
 		}
 		if resp.ID == nil || *resp.ID != id || resp.Method != "" {
 			continue
 		}
 		if resp.Error == nil && resp.Result == nil {
-			return rpcResponse{}, &pfFail{procexec.PreflightFailureReasonUnknownShape, method + ": response has neither result nor error"}
+			return rpcResponse{}, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, method+": response has neither result nor error")
 		}
 		return resp, nil
 	}
-}
-
-// ended classifies a session whose child stopped answering: a non-zero exit
-// is the reason exit, a timeout is timeout, anything else unknown_shape.
-func (a *appSession) ended(detail string) error {
-	res, err := a.s.Wait()
-	if a.ctx.Err() != nil {
-		return &pfFail{procexec.PreflightFailureReasonTimeout, detail}
-	}
-	if res.ExitCode != 0 || err != nil {
-		if stderr := a.s.Stderr(); stderr != "" {
-			detail += " — stderr: " + stderr
-		}
-		return &pfFail{procexec.PreflightFailureReasonExit, fmt.Sprintf("%s (exit %d)", detail, res.ExitCode)}
-	}
-	return &pfFail{procexec.PreflightFailureReasonUnknownShape, detail}
 }
 
 // handshake sends initialize and the initialized notification.
@@ -159,10 +136,10 @@ func (a *appSession) handshake(clientName string) error {
 		return err
 	}
 	if resp.Error != nil {
-		return &pfFail{procexec.PreflightFailureReasonUnknownShape, "initialize: " + a.s.Redact(resp.Error.Message)}
+		return preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "initialize: "+a.s.Redact(resp.Error.Message))
 	}
 	if err := a.s.Send(map[string]any{"method": "initialized"}); err != nil {
-		return a.ended("send initialized: " + err.Error())
+		return a.s.Ended("send initialized: " + err.Error())
 	}
 	return nil
 }
@@ -180,17 +157,17 @@ func (a *appSession) readRateLimits() (procexec.AuthState, string, []procexec.Li
 		msg := a.s.Redact(strings.Join(strings.Fields(resp.Error.Message), " "))
 		switch {
 		case resp.Error.Code == authRequiredCode && strings.Contains(resp.Error.Message, authRequiredText),
-			resp.Error.Code == internalErrCode && strings.Contains(resp.Error.Message, unauthorizedText):
+			resp.Error.Code == internalErrCode && unauthorizedStatus.MatchString(resp.Error.Message):
 			return procexec.AuthStateFailed, msg, nil, nil
 		}
 		return procexec.AuthStateUnknown, msg, nil, nil
 	}
 	var body appRateLimits
 	if err := json.Unmarshal(resp.Result, &body); err != nil {
-		return procexec.AuthStateUnknown, "", nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, "account/rateLimits/read: " + err.Error()}
+		return procexec.AuthStateUnknown, "", nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "account/rateLimits/read: "+err.Error())
 	}
 	if body.RateLimits == nil {
-		return procexec.AuthStateUnknown, "", nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, "account/rateLimits/read: result has no rateLimits"}
+		return procexec.AuthStateUnknown, "", nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "account/rateLimits/read: result has no rateLimits")
 	}
 	var windows []procexec.LimitWindow
 	for _, w := range []struct {
@@ -225,14 +202,14 @@ func (a *appSession) listModels() ([]string, error) {
 			return nil, err
 		}
 		if resp.Error != nil {
-			return nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, "model/list: " + a.s.Redact(resp.Error.Message)}
+			return nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "model/list: "+a.s.Redact(resp.Error.Message))
 		}
 		var body appModelList
 		if err := json.Unmarshal(resp.Result, &body); err != nil {
-			return nil, &pfFail{procexec.PreflightFailureReasonDecode, "model/list: " + err.Error()}
+			return nil, preflight.NewFail(procexec.PreflightFailureReasonDecode, "model/list: "+err.Error())
 		}
 		if body.Data == nil {
-			return nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, "model/list: result has no data"}
+			return nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "model/list: result has no data")
 		}
 		for _, m := range *body.Data {
 			id := m.ID
@@ -246,7 +223,7 @@ func (a *appSession) listModels() ([]string, error) {
 		}
 		params = map[string]any{"cursor": *body.NextCursor}
 	}
-	return nil, &pfFail{procexec.PreflightFailureReasonUnknownShape, fmt.Sprintf("model/list: more than %d pages", maxModelPages)}
+	return nil, preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, fmt.Sprintf("model/list: more than %d pages", maxModelPages))
 }
 
 // Preflight reads codex's login state, account limit windows and model
@@ -260,6 +237,8 @@ func (a *appSession) listModels() ([]string, error) {
 // and the error is nil. A Preflight with no verdict returns the partial
 // result and a *[procexec.PreflightError]. A Timeout of 0 or less is refused
 // before any process starts.
+// A ctx the caller cancels returns an error that wraps ctx.Err() and is not
+// a *[procexec.PreflightError].
 //
 // DHF-REQ: keel/requirement-235
 func Preflight(ctx context.Context, req procexec.PreflightRequest) (procexec.PreflightResult, error) {
@@ -268,82 +247,53 @@ func Preflight(ctx context.Context, req procexec.PreflightRequest) (procexec.Pre
 }
 
 func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.PreflightResult, preflight.Facts, error) {
-	res := procexec.PreflightResult{Auth: procexec.AuthStateUnknown, Model: req.Model}
-	if req.Timeout <= 0 {
-		return res, preflight.Facts{}, fmt.Errorf("keel/exec/codex: PreflightRequest.Timeout is %s, want greater than 0", req.Timeout)
-	}
-	bin := req.Bin
-	if bin == "" {
-		bin = "codex"
-	}
-	env := req.Env
-	if env == nil {
-		env = NewEnv()
-	}
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
-	defer cancel()
-	var facts preflight.Facts
-	fail := func(f *pfFail) (procexec.PreflightResult, preflight.Facts, error) {
-		reason := f.reason
-		if ctx.Err() != nil {
-			reason = procexec.PreflightFailureReasonTimeout
-		}
-		return res, facts, &procexec.PreflightError{Reason: reason, CLIVersion: res.CLIVersion, Duration: time.Since(start), Detail: f.detail}
+	a, err := preflight.Begin(ctx, "keel/exec/codex", "codex", NewEnv, req)
+	defer a.Close()
+	if err != nil {
+		return a.Res, a.Facts, err
 	}
 
-	version, versionErr := preflight.Version(ctx, bin, req.Dir, env, req.Logger)
-	res.CLIVersion = version
-	if versionErr != nil && ctx.Err() != nil {
-		return fail(&pfFail{procexec.PreflightFailureReasonTimeout, "--version: " + versionErr.Error()})
-	}
-
-	app, err := startAppServer(ctx, bin, req.Dir, env, req.Logger)
+	app, err := startAppServer(a.Ctx, a.Bin, req.Dir, a.Env, req.Logger)
 	if err != nil {
 		// A CLI that cannot start is the run's own start failure, not a
 		// Preflight without a verdict: the opt-out never applies to it.
-		return res, facts, fmt.Errorf("keel/exec/codex: preflight: start app-server: %w", err)
+		return a.Res, a.Facts, fmt.Errorf("keel/exec/codex: preflight: start app-server: %w", err)
 	}
-	asFail := func(err error) (procexec.PreflightResult, preflight.Facts, error) {
-		var f *pfFail
-		if !errors.As(err, &f) {
-			f = &pfFail{procexec.PreflightFailureReasonUnknownShape, err.Error()}
-		}
+	fail := func(err error) (procexec.PreflightResult, preflight.Facts, error) {
 		_, _ = app.s.Wait()
-		return fail(f)
+		return a.Res, a.Facts, a.Fail(err)
 	}
 	if err := app.handshake(preflightClientName); err != nil {
-		return asFail(err)
+		return fail(err)
 	}
 	auth, detail, windows, err := app.readRateLimits()
 	if err != nil {
-		return asFail(err)
+		return fail(err)
 	}
-	res.Auth, res.AuthDetail, res.Windows = auth, detail, windows
+	a.Res.Auth, a.Res.AuthDetail, a.Res.Windows = auth, detail, windows
 	// Every codex window is account-wide, so every window applies.
 	all := func(procexec.LimitWindow) bool { return true }
-	res.Limit = preflight.Limit(windows, all)
-	facts.Exhausted = preflight.Exhausted(windows, all)
+	a.Res.Limit = preflight.Limit(windows, all)
+	a.Facts.Exhausted = preflight.Exhausted(windows, all)
 
 	ids, err := app.listModels()
 	if err != nil {
 		// The auth verdict stands: a failed login still refuses the run
 		// when the catalog gives no verdict (keel/ac-1164).
-		return asFail(err)
+		return fail(err)
 	}
 	_, _ = app.s.Wait()
-	facts.Catalog = ids
-	res.CatalogSize = len(ids)
-	res.ModelListed = req.Model == ""
+	a.MarkCatalogRead(ids)
+	a.Res.ModelListed = req.Model == ""
 	for _, id := range ids {
 		if id == req.Model {
-			res.ModelListed = true
+			a.Res.ModelListed = true
 		}
 	}
-	if res.Auth == procexec.AuthStateUnknown {
-		return res, facts, &procexec.PreflightError{Reason: procexec.PreflightFailureReasonAuthUnknown, CLIVersion: res.CLIVersion, Duration: time.Since(start), Detail: res.AuthDetail}
+	if a.Res.Auth == procexec.AuthStateUnknown {
+		return a.Res, a.Facts, a.NoVerdict(procexec.PreflightFailureReasonAuthUnknown, a.Res.AuthDetail)
 	}
-	return res, facts, nil
+	return a.Res, a.Facts, nil
 }
 
 // postRunLimit reads the account limits once after a run, through the
@@ -352,7 +302,7 @@ func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.
 //
 // DHF-REQ: keel/requirement-7 (keel/ac-1153, keel/ac-1154)
 func postRunLimit(ctx context.Context, bin, dir string, env *procexec.Env, logger procexec.Logger) (procexec.LimitState, error) {
-	ctx, cancel := context.WithTimeout(ctx, preflightTimeout)
+	ctx, cancel := context.WithTimeout(ctx, preflight.RunTimeout)
 	defer cancel()
 	app, err := startAppServer(ctx, bin, dir, env, logger)
 	if err != nil {

@@ -263,7 +263,8 @@ type resultEvent struct {
 // the catalog ([procexec.ErrModelNotListed], only when claude prints
 // [VerifiedVersion]) and a Preflight with no verdict (a
 // *[procexec.PreflightError]) unless req.AllowInconclusivePreflight is set.
-// The START record carries catalog_size and model, and [Result.Preflight]
+// A caller that cancels ctx during the Preflight gets an error that wraps
+// ctx.Err(), never a *[procexec.PreflightError]. The START record carries catalog_size and model, and [Result.Preflight]
 // holds the snapshot. A run whose stream reports the assistant error
 // authentication_failed returns an error that also wraps
 // [procexec.ErrAuthFailed], and Run logs one Error record that names it.
@@ -315,7 +316,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	// costs no run process.
 	// DHF-REQ: keel/requirement-235
 	pf, facts, pfErr := preflightRun(ctx, procexec.PreflightRequest{
-		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflightTimeout, Logger: req.Logger,
+		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflight.RunTimeout, Logger: req.Logger,
 	})
 	gate := preflight.Gate{Prefix: "keel/exec/claude", VerifiedVersion: VerifiedVersion, AllowInconclusive: req.AllowInconclusivePreflight, Logger: req.Logger}
 	if err := gate.Decide(pf, facts, pfErr); err != nil {
@@ -460,7 +461,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 			// A login failure the run itself reports: the error names it
 			// and one Error record after the process END record does too.
 			// DHF-REQ: keel/requirement-235 (keel/ac-1138)
-			err = fmt.Errorf("%w — claude: %s: %s — %w", err, claudeAuthFailedError, proc.RedactString(trimProgressDetail(ev.Result)), procexec.ErrAuthFailed)
+			err = fmt.Errorf("%w — claude: %s: %s — %w", err, claudeAuthFailedError, preflight.ScrubEmail(proc.RedactString(trimProgressDetail(ev.Result))), procexec.ErrAuthFailed)
 			logger.Error("claude authentication failed", "detail", claudeAuthFailedError)
 		}
 		return res, attributeQuota(err, res.Limit)
