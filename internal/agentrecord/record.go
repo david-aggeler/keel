@@ -19,6 +19,7 @@ import (
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
+	logging "github.com/david-aggeler/keel/log"
 )
 
 // RecordedDir is the fixture root relative to the module root.
@@ -180,7 +181,7 @@ func (r *Recorder) logger() *slog.Logger {
 	if r.Logger != nil {
 		return r.Logger
 	}
-	return slog.New(slog.DiscardHandler)
+	return logging.Discard()
 }
 
 func (r *Recorder) operatorHome() (string, error) {
