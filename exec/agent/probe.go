@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -177,17 +178,41 @@ func (a *cliAgent) ProbeInference(ctx context.Context) (InferenceProbeResult, er
 	return a.probe(ctx, probePrompt, dir)
 }
 
-// gitWorkTreeOf reports the nearest directory at or above dir that holds a
-// .git entry.
+// gitWorkTreeOf reports the nearest directory at or above dir whose .git
+// entry git itself would accept (see [isGitEntry]). A .git entry git rejects,
+// such as an empty directory, does not make a work tree.
 func gitWorkTreeOf(dir string) (string, bool) {
 	for d := dir; ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+		if isGitEntry(filepath.Join(d, ".git")) {
 			return d, true
 		}
 		if filepath.Dir(d) == d {
 			return "", false
 		}
 	}
+}
+
+// isGitEntry reports whether path is a .git entry that git discovery
+// accepts: a gitfile whose content starts with "gitdir: ", or a directory
+// holding HEAD, objects and refs.
+func isGitEntry(path string) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	if fi.Mode().IsRegular() {
+		b, err := os.ReadFile(path)
+		return err == nil && strings.HasPrefix(string(b), "gitdir: ")
+	}
+	if !fi.IsDir() {
+		return false
+	}
+	for _, name := range []string{"HEAD", "objects", "refs"} {
+		if _, err := os.Stat(filepath.Join(path, name)); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // probe runs the recipe of the agent with prompt in dir. ProbeInference
