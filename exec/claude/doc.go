@@ -19,7 +19,12 @@
 // another; the output ceiling outranks them.
 //
 // [Run] is the primary entry point; [Version] reports the claude binary's
-// version. The zero value of [Request] is not usable — Prompt is required; Dir
+// version. The zero value of [Request] is not usable — Prompt, MaxTurns,
+// Timeout and PermissionMode are required and have no default, and Run refuses
+// a Request that lacks one before spawning. PermissionMode is always passed as
+// --permission-mode, so a host or user claude setting cannot turn a denial into
+// an approval; [PermissionModeAuto] is refused with
+// [ErrPermissionModeNotVerified] until its denial signal is verified. Dir
 // selects which project's .claude/ tree the headless session discovers, and Bin
 // points at the claude binary (empty resolves "claude" on PATH, and tests point
 // it at a stub so the package stays hermetic).

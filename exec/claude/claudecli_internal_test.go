@@ -83,9 +83,10 @@ func TestRun_LiveSmoke(t *testing.T) {
 	t.Logf("adapter profile Version: %s; nil Env uses profile configuration, no provider key explicitly supplied", version)
 
 	res, err := Run(context.Background(), Request{
-		Prompt:          "Reply with exactly the word: PONG",
-		Timeout:         3 * time.Minute,
-		SkipPermissions: true,
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Prompt:         "Reply with exactly the word: PONG",
+		Timeout:        3 * time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("Run against real claude: %v", err)

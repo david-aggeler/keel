@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/david-aggeler/keel/exec/claude"
 	logging "github.com/david-aggeler/keel/log"
@@ -20,9 +21,12 @@ func ExampleRun() {
 	defer func() { _ = os.Remove(stub) }()
 
 	res, err := claude.Run(context.Background(), claude.Request{
-		Prompt: "reply with PONG",
-		Bin:    stub,
-		Logger: logging.Discard(),
+		Prompt:         "reply with PONG",
+		PermissionMode: claude.PermissionModeDontAsk,
+		MaxTurns:       4,
+		Timeout:        time.Minute,
+		Bin:            stub,
+		Logger:         logging.Discard(),
 	})
 	if err != nil {
 		panic(err)

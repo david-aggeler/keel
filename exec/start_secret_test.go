@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/claude"
@@ -51,7 +52,7 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 							t.Fatal("failed start returned process")
 						}
 					case "claude":
-						_, err = claude.Run(context.Background(), claude.Request{Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
+						_, err = claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
 					case "codex":
 						_, err = codex.Run(context.Background(), codex.Request{Bin: program, Dir: dir, Prompt: "x", Env: env, Logger: logger})
 					}

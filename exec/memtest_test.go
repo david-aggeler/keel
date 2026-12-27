@@ -276,7 +276,7 @@ func TestExecMemtestAdapters(t *testing.T) {
 		run  func(context.Context, []string) (bool, error)
 	}{
 		{"claude", func(ctx context.Context, env []string) (bool, error) {
-			r, err := claude.Run(ctx, claude.Request{Prompt: "heap diagnostic", Bin: bin, OutputBudgetBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
+			r, err := claude.Run(ctx, claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "heap diagnostic", Bin: bin, OutputBudgetBytes: budget, Env: procexec.NewEnv().SetEntries(env...)})
 			return r == nil, err
 		}},
 		{"codex", func(ctx context.Context, env []string) (bool, error) {

@@ -57,7 +57,7 @@ func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
 		run          func(string, int) (int, bool, error)
 	}{
 		{"claude", `{"type":"result","result":"ok","permission_denials":[` + denials + `]}`, func(bin string, limit int) (int, bool, error) {
-			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
+			r, err := claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: bin, OutputBudgetBytes: limit})
 			if r == nil {
 				return 0, false, err
 			}
@@ -118,7 +118,7 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 		run  func(string, int) (bool, error)
 	}{
 		{"claude", func(bin string, limit int) (bool, error) {
-			r, err := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: limit, Timeout: 5 * time.Second})
+			r, err := claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Prompt: "x", Bin: bin, OutputBudgetBytes: limit, Timeout: 5 * time.Second})
 			return r == nil, err
 		}},
 		{"codex", func(bin string, limit int) (bool, error) {
@@ -154,7 +154,7 @@ func TestAdaptersRetainedOutputBudget(t *testing.T) {
 // DHF-TEST: keel/requirement-81, keel/ac-494
 func TestAdaptersBudgetAfterTerminalEvent(t *testing.T) {
 	bin := retentionStub(t, "printf '%s\\n' '{\"type\":\"result\",\"is_error\":false,\"result\":\"ok\"}'\nhead -c 4096 /dev/zero >&2\n")
-	c, ce := claude.Run(context.Background(), claude.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
+	c, ce := claude.Run(context.Background(), claude.Request{PermissionMode: claude.PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
 	x, xe := codex.Run(context.Background(), codex.Request{Prompt: "x", Bin: bin, OutputBudgetBytes: 1024})
 	if c != nil || !errors.Is(ce, procexec.ErrOutputLimitExceeded) {
 		t.Fatalf("claude: Result = %v, err = %v", c, ce)

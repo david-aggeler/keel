@@ -23,7 +23,7 @@ func TestRun_InvokesClaudeWithPromptAndStreamingJSONMode(t *testing.T) {
 	argvFile := filepath.Join(dir, "argv.txt")
 	stub := writeArgvStub(t, fixtureResult, 0, argvFile)
 
-	if _, err := Run(context.Background(), Request{Prompt: "greet me", Bin: stub}); err != nil {
+	if _, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "greet me", Bin: stub}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -67,7 +67,7 @@ func TestRun_EmptyPromptRejectsBeforeSpawningProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Run(context.Background(), Request{Prompt: "", Bin: stubPath})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "", Bin: stubPath})
 	if err == nil {
 		t.Fatal("Run returned nil err for an empty prompt; want a non-nil error")
 	}
@@ -111,10 +111,12 @@ func TestRun_DeliversEventsBeforeProcessExit(t *testing.T) {
 	}
 
 	res, err := Run(context.Background(), Request{
-		Prompt:  "x",
-		Bin:     stubPath,
-		Timeout: 30 * time.Second,
-		Logger:  &sentinelLogger{sentinel: sentinel},
+		PermissionMode: PermissionModeDontAsk,
+		MaxTurns:       4,
+		Prompt:         "x",
+		Bin:            stubPath,
+		Timeout:        30 * time.Second,
+		Logger:         &sentinelLogger{sentinel: sentinel},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v (the stub never saw the sentinel — the adapter buffered instead of streaming)", err)
@@ -160,7 +162,7 @@ func TestRun_ResultSurfacesTerminalEventFieldsAndVerbatimEvent(t *testing.T) {
 		`"cache_creation_input_tokens":1000,"cache_read_input_tokens":9000}}`
 	stub := writeStub(t, terminal, 0)
 
-	res, err := Run(context.Background(), Request{Prompt: "x", Bin: stub})
+	res, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -201,7 +203,7 @@ func TestRun_ProgressDetailIsTrimmedAtOneHundredSixtyCharacters(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if _, err := Run(context.Background(), Request{Prompt: "x", Bin: stub, Logger: logger}); err != nil {
+	if _, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Bin: stub, Logger: logger}); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 

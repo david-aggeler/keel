@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/codex"
@@ -42,7 +43,7 @@ func TestAdapterEnvironmentBoundary(t *testing.T) {
 			}
 			var err error
 			if adapter == "claude" {
-				_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env})
+				_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 			} else {
 				_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env})
 			}
@@ -79,7 +80,7 @@ func TestAdapterSecretErrors(t *testing.T) {
 		env := procexec.NewEnv().SetSecret("DB_PW", secret.New(canary))
 		var err error
 		if adapter == "claude" {
-			_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env})
+			_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env})
 		} else {
 			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x", Env: env})
 		}
@@ -117,7 +118,7 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		var err error
 		var exit int
 		if adapter == "claude" {
-			result, e := Run(context.Background(), Request{Bin: stub, Prompt: "x", Env: env, Logger: logger})
+			result, e := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x", Env: env, Logger: logger})
 			err = e
 			if result != nil {
 				exit = result.Process.ExitCode
@@ -179,7 +180,7 @@ func TestAdapterNilEnvironmentRejectsProxy(t *testing.T) {
 		}
 		var err error
 		if adapter == "claude" {
-			_, err = Run(context.Background(), Request{Bin: stub, Prompt: "x"})
+			_, err = Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Bin: stub, Prompt: "x"})
 		} else {
 			_, err = codex.Run(context.Background(), codex.Request{Bin: stub, Prompt: "x"})
 		}

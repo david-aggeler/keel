@@ -15,11 +15,63 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/exec/internal/permgate"
 	"github.com/david-aggeler/keel/exec/internal/retention"
 	logging "github.com/david-aggeler/keel/log"
 )
 
-// Request describes one headless claude -p invocation.
+// PermissionMode is the claude permission mode of one run. The set is closed:
+// [PermissionModeDontAsk], [PermissionModeBypassPermissions] and
+// [PermissionModeAuto]. Run refuses any other value, the empty value included,
+// before spawning.
+//
+// DHF-REQ: keel/requirement-135
+type PermissionMode string
+
+const (
+	// PermissionModeDontAsk refuses every action that is not allowed up front.
+	// Run passes --permission-mode dontAsk --permission-prompts none.
+	PermissionModeDontAsk PermissionMode = "dontAsk"
+	// PermissionModeBypassPermissions is claude's native bypass mode. Deny
+	// rules that claude enforces still apply. Run passes
+	// --permission-mode bypassPermissions.
+	PermissionModeBypassPermissions PermissionMode = "bypassPermissions"
+	// PermissionModeAuto lets claude's automatic review decide each action.
+	// Run refuses it with [ErrPermissionModeNotVerified] until a headless probe
+	// shows how a rejection by that review is reported, so the adapter can
+	// count it as a denial. When enabled, Run passes --permission-mode auto.
+	PermissionModeAuto PermissionMode = "auto"
+)
+
+// ErrPermissionModeNotVerified is returned, before any process starts, for
+// [PermissionModeAuto] while its mapping is not enabled.
+//
+// DHF-REQ: keel/requirement-135, keel/requirement-232
+var ErrPermissionModeNotVerified = errors.New("keel/exec/claude: permission mode auto is not verified: no probe has shown how claude reports a rejection by its automatic review")
+
+// permissionArgs returns the argv for mode, or an error when Run must refuse
+// it before spawning.
+//
+// DHF-REQ: keel/requirement-135, keel/requirement-232
+func permissionArgs(mode PermissionMode) ([]string, error) {
+	switch mode {
+	case PermissionModeDontAsk:
+		return []string{"--permission-mode", string(mode), "--permission-prompts", "none"}, nil
+	case PermissionModeBypassPermissions:
+		return []string{"--permission-mode", string(mode)}, nil
+	case PermissionModeAuto:
+		if !permgate.Enabled(permgate.ClaudeAuto) {
+			return nil, ErrPermissionModeNotVerified
+		}
+		return []string{"--permission-mode", string(mode)}, nil
+	}
+	return nil, fmt.Errorf("keel/exec/claude: PermissionMode %q is not one of %q, %q, %q",
+		string(mode), PermissionModeDontAsk, PermissionModeAuto, PermissionModeBypassPermissions)
+}
+
+// Request describes one headless claude -p invocation. Prompt, MaxTurns,
+// Timeout and PermissionMode are required; Run refuses a Request that lacks
+// one before spawning.
 //
 // DHF-REQ: keel/requirement-135
 type Request struct {
@@ -31,13 +83,18 @@ type Request struct {
 	Dir string
 	// Model optionally overrides the session model (--model).
 	Model string
-	// MaxTurns bounds the agentic loop (--max-turns). 0 → 10.
+	// MaxTurns bounds the agentic loop and is passed as --max-turns. It is
+	// required: Run refuses 0 or less before spawning. There is no default.
 	MaxTurns int
-	// Timeout bounds the whole invocation. 0 → 3 minutes.
+	// Timeout bounds the whole invocation. It is required: Run refuses 0 or
+	// less before spawning. There is no default.
 	Timeout time.Duration
-	// SkipPermissions passes --dangerously-skip-permissions and suppresses
-	// AllowedTools. It is intended for runner-owned non-interactive sessions.
-	SkipPermissions bool
+	// PermissionMode is required and always passed as --permission-mode, so a
+	// host or user claude setting can never turn a denial into an approval.
+	// See [PermissionMode] for the closed set of values.
+	//
+	// DHF-REQ: keel/requirement-135
+	PermissionMode PermissionMode
 	// AllowedTools entries are passed via --allowedTools (one flag per entry).
 	AllowedTools []string
 	// Bin is the claude binary to execute. Empty → "claude" (resolved via PATH).
@@ -159,8 +216,7 @@ type resultEvent struct {
 // metrics, permission denials, usage-limit state, and the decoded event stream.
 //
 // Run blocks until the child exits and its output drains. It bounds the run
-// with a child context derived from ctx using req.Timeout (3 minutes when
-// non-positive). Canceling ctx or exceeding the timeout sends SIGINT to the
+// with a child context derived from ctx using req.Timeout. Canceling ctx or exceeding the timeout sends SIGINT to the
 // child's process group, then SIGKILL after [procexec.DefaultCancelGrace]
 // (see [procexec.CancelPolicy]).
 //
@@ -171,8 +227,12 @@ type resultEvent struct {
 // returned errors. Concurrent calls are safe when each call uses a
 // concurrency-safe req.Logger and an unmodified req.Env.
 //
-// Every returned error carries the "keel/exec/claude:" prefix. An empty
-// req.Prompt returns an error before spawning a child. Once the child starts,
+// Every returned error carries the "keel/exec/claude:" prefix. Run returns an
+// error before spawning a child for an empty req.Prompt, a req.MaxTurns or
+// req.Timeout of 0 or less (the error names the field), and a req.PermissionMode
+// outside the closed set (the error names the mode). For [PermissionModeAuto]
+// while its mapping is not enabled, the error matches
+// [ErrPermissionModeNotVerified]. Once the child starts,
 // any returned error attaches the child's [procexec.Result] for
 // [procexec.ResultOf].
 //
@@ -194,38 +254,41 @@ type resultEvent struct {
 // DHF-REQ: keel/requirement-135, keel/requirement-134, keel/requirement-2, openbrain/requirement-615, keel/requirement-81
 // DHF-REQ: keel/requirement-156
 func Run(ctx context.Context, req Request) (result *Result, runError error) {
-	if req.Env == nil {
-		req.Env = NewEnv()
-	}
+	// Every refusal below happens before any process starts. There are no
+	// defaults: an optional field with a silent default is how a host setting
+	// or a forgotten value changed what a run was allowed to do.
+	// DHF-REQ: keel/requirement-135
 	if req.Prompt == "" {
 		return nil, fmt.Errorf("keel/exec/claude: empty prompt")
+	}
+	if req.MaxTurns <= 0 {
+		return nil, fmt.Errorf("keel/exec/claude: MaxTurns is %d, want greater than 0 (required, no default)", req.MaxTurns)
+	}
+	if req.Timeout <= 0 {
+		return nil, fmt.Errorf("keel/exec/claude: Timeout is %s, want greater than 0 (required, no default)", req.Timeout)
+	}
+	permArgs, permErr := permissionArgs(req.PermissionMode)
+	if permErr != nil {
+		return nil, permErr
+	}
+	if req.Env == nil {
+		req.Env = NewEnv()
 	}
 	bin := req.Bin
 	if bin == "" {
 		bin = "claude"
 	}
-	maxTurns := req.MaxTurns
-	if maxTurns <= 0 {
-		maxTurns = 10
-	}
-	timeout := req.Timeout
-	if timeout <= 0 {
-		timeout = 3 * time.Minute
-	}
 
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
-	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--verbose", "--max-turns", strconv.Itoa(maxTurns)}
+	args := []string{"-p", req.Prompt, "--output-format", "stream-json", "--verbose", "--max-turns", strconv.Itoa(req.MaxTurns)}
+	args = append(args, permArgs...)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
 	}
-	if req.SkipPermissions {
-		args = append(args, "--dangerously-skip-permissions")
-	} else {
-		for _, t := range req.AllowedTools {
-			args = append(args, "--allowedTools", t)
-		}
+	for _, t := range req.AllowedTools {
+		args = append(args, "--allowedTools", t)
 	}
 
 	budget := retention.New(req.OutputBudgetBytes)

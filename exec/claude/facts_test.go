@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // DHF-TEST: keel/requirement-218, keel/ac-1030
@@ -69,7 +70,7 @@ func TestAdapterFactsPaths(t *testing.T) {
 			_ = dir
 			text := tc.text
 			bin := writeStub(t, text, 0)
-			r, err := Run(context.Background(), Request{Prompt: "x", Dir: dir, Bin: bin, OutputBudgetBytes: tc.limit})
+			r, err := Run(context.Background(), Request{PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute, Prompt: "x", Dir: dir, Bin: bin, OutputBudgetBytes: tc.limit})
 			f, ok := procexec.ResultOf(err)
 			if err == nil || !ok {
 				t.Fatal(r, err, f, ok)
@@ -79,7 +80,7 @@ func TestAdapterFactsPaths(t *testing.T) {
 			}
 		})
 	}
-	for _, req := range []Request{{Prompt: ""}, {Prompt: "x", Bin: filepath.Join(t.TempDir(), "missing")}} {
+	for _, req := range []Request{{Prompt: ""}, {Prompt: "x", Bin: filepath.Join(t.TempDir(), "missing"), PermissionMode: PermissionModeDontAsk, MaxTurns: 4, Timeout: time.Minute}} {
 		_, err := Run(context.Background(), req)
 		if f, ok := procexec.ResultOf(err); err == nil || ok || f != (procexec.Result{}) {
 			t.Fatal(err, f, ok)
