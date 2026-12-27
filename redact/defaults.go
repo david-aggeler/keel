@@ -3,6 +3,7 @@ package redact
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/david-aggeler/keel/internal/redaction"
 )
@@ -73,6 +74,7 @@ var defaultRules = []compiledRule{
 	{id: "private_key", trigger: "private key-----", find: privateKeySpans, shape: true},
 	// DHF-REQ: keel/requirement-213 (keel/issue-312)
 	{id: "api_key_param", maskedValue: true, trigger: "api", window: windowLine, re: apiKeyParamRegex, capture: true},
+	{id: "email", trigger: "@", find: emailSpans, shape: true},
 }
 
 const upperDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
@@ -115,4 +117,49 @@ func tokenShape(id, trigger, pattern, exact string) compiledRule {
 
 func tokenWord(b byte) bool {
 	return b == '_' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+}
+
+var emailRegex = regexp.MustCompile(`[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,24}`)
+
+// emailSpans excludes URL authorities before returning address spans.
+// DHF-REQ: keel/requirement-213
+func emailSpans(s string) [][]int {
+	var authorities [][2]int
+	for from := 0; from < len(s); {
+		i := strings.Index(s[from:], "://")
+		if i < 0 {
+			break
+		}
+		start := from + i + 3
+		end := len(s)
+		for j, r := range s[start:] {
+			if r == '/' || r == '?' || r == '#' || unicode.IsSpace(r) {
+				end = start + j
+				break
+			}
+		}
+		authorities = append(authorities, [2]int{start, end})
+		from = start
+	}
+	var spans [][]int
+	for _, m := range emailRegex.FindAllStringIndex(s, -1) {
+		if m[0] > 0 && strings.ContainsRune(alphaDigits+"._%+-", rune(s[m[0]-1])) {
+			continue
+		}
+		if m[1] < len(s) && strings.ContainsRune(tokenAlphabet, rune(s[m[1]])) {
+			continue
+		}
+		at := m[0] + strings.IndexByte(s[m[0]:m[1]], '@')
+		authority := false
+		for _, a := range authorities {
+			if at >= a[0] && at < a[1] {
+				authority = true
+				break
+			}
+		}
+		if !authority {
+			spans = append(spans, m)
+		}
+	}
+	return spans
 }
