@@ -3,6 +3,7 @@ package claude_test
 import (
 	"context"
 	"fmt"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"time"
 
@@ -42,7 +43,7 @@ func writeClaudeStub(stdout string) string {
 	if err != nil {
 		panic(err)
 	}
-	if _, err := f.WriteString("#!/bin/sh\ncat <<'STUBEOF'\n" + stdout + "\nSTUBEOF\n"); err != nil {
+	if _, err := f.WriteString(preflightstub.ClaudePrelude() + "cat <<'STUBEOF'\n" + stdout + "\nSTUBEOF\n"); err != nil {
 		panic(err)
 	}
 	if err := f.Close(); err != nil {

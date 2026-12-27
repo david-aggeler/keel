@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	procexec "github.com/david-aggeler/keel/exec"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -91,7 +92,7 @@ func TestAdapterFactsCancellation(t *testing.T) {
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	bin := filepath.Join(dir, "stub")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+ready+"'\nexec sleep 30\n"), 0700); err != nil {
+	if err := os.WriteFile(bin, []byte(preflightstub.CodexPrelude()+"touch '"+ready+"'\nexec sleep 30\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

@@ -3,6 +3,7 @@ package codex_test
 import (
 	"context"
 	"fmt"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"strings"
 	"time"
@@ -48,7 +49,7 @@ func writeCodexStub(lines ...string) string {
 		panic(err)
 	}
 	var b strings.Builder
-	b.WriteString("#!/bin/sh\n")
+	b.WriteString(preflightstub.CodexPrelude())
 	for _, ln := range lines {
 		b.WriteString("printf '%s\\n' '" + strings.ReplaceAll(ln, "'", `'\''`) + "'\n")
 	}

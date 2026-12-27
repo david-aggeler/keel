@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -41,7 +42,8 @@ func Write(dir, signal string, cooperative bool, stdout string) (*Stub, error) {
 	if cooperative {
 		trap = "trap 'kill \"$(cat \"$dir/pid\")\"; exit 0' " + signal
 	}
-	script := "#!/bin/sh\n" +
+	// The prelude answers the Preflight every adapter Run performs first.
+	script := preflightstub.Both().Prelude() +
 		"dir=" + quote(dir) + "\n" +
 		trap + "\n" +
 		"setsid sh -c 'echo $$ > \"$1/pid.tmp\"; mv \"$1/pid.tmp\" \"$1/pid\"; exec sleep 60' sh \"$dir\" </dev/null >/dev/null 2>&1 &\n" +
@@ -174,7 +176,11 @@ func CheckNoDescendant(t *testing.T, a Adapter) {
 				}
 				switch rec["event_type"] {
 				case "process_end":
-					ends = append(ends, rec)
+					// Only the run's END carries the Preflight snapshot;
+					// the Preflight processes end before it starts.
+					if _, run := rec["catalog_size"]; run {
+						ends = append(ends, rec)
+					}
 				case "process_possible_orphan":
 					warns = append(warns, rec)
 				}

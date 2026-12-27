@@ -16,6 +16,7 @@ import (
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
 	"github.com/david-aggeler/keel/exec/internal/permgate"
+	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/retention"
 	logging "github.com/david-aggeler/keel/log"
 )
@@ -124,6 +125,13 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-122
 	Logger procexec.Logger
+	// AllowInconclusivePreflight lets Run start after a Preflight that gave
+	// no verdict (a *[procexec.PreflightError]); Run then logs one Warn with
+	// the reason. It never lets Run start after a failed login, an exhausted
+	// limit window or an unlisted model.
+	//
+	// DHF-REQ: keel/requirement-235
+	AllowInconclusivePreflight bool
 }
 
 // Usage mirrors the usage block of the claude -p result event. See
@@ -202,6 +210,11 @@ type Result struct {
 	//
 	// DHF-REQ: keel/requirement-161
 	Limit procexec.LimitState
+	// Preflight is the snapshot of the Preflight Run performed before it
+	// spawned the run.
+	//
+	// DHF-REQ: keel/requirement-235
+	Preflight procexec.PreflightResult
 }
 
 // resultEvent is the wire shape of the final JSON object emitted by
@@ -241,6 +254,20 @@ type resultEvent struct {
 // [ErrPermissionModeNotVerified]. Once the child starts,
 // any returned error attaches the child's [procexec.Result] for
 // [procexec.ResultOf].
+//
+// Before it spawns the run, Run calls [Preflight] with req.Bin, req.Dir,
+// req.Env, req.Model, req.Logger and [procexec.DefaultPreflightTimeout]. It
+// refuses, with no run process started and a nil [Result], a failed login
+// ([procexec.ErrAuthFailed]), an applicable exhausted limit window
+// ([procexec.ErrLimitReached], naming the window), a model that is not in
+// the catalog ([procexec.ErrModelNotListed], only when claude prints
+// [VerifiedVersion]) and a Preflight with no verdict (a
+// *[procexec.PreflightError]) unless req.AllowInconclusivePreflight is set.
+// A caller that cancels ctx during the Preflight gets an error that wraps
+// ctx.Err(), never a *[procexec.PreflightError]. The START record carries catalog_size and model, and [Result.Preflight]
+// holds the snapshot. A run whose stream reports the assistant error
+// authentication_failed returns an error that also wraps
+// [procexec.ErrAuthFailed], and Run logs one Error record that names it.
 //
 // Run passes the child exit code, the terminal result event's is_error flag,
 // and its denied-action count to [procexec.DecideCLIOutcome]. Any failing fact
@@ -285,6 +312,17 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		bin = "claude"
 	}
 
+	// The Preflight runs before the run's own timeout starts: a refusal
+	// costs no run process.
+	// DHF-REQ: keel/requirement-235
+	pf, facts, pfErr := preflightRun(ctx, procexec.PreflightRequest{
+		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflight.RunTimeout, Logger: req.Logger,
+	})
+	gate := preflight.Gate{Prefix: "keel/exec/claude", VerifiedVersion: VerifiedVersion, AllowInconclusive: req.AllowInconclusivePreflight, Logger: req.Logger}
+	if err := gate.Decide(pf, facts, pfErr); err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
@@ -327,6 +365,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
+		// DHF-REQ: keel/requirement-235 (keel/ac-1137)
+		StartAttrs: []any{"catalog_size", pf.CatalogSize, "model", pf.Model},
 		// SIGINT first: claude then reaps its Bash tool child, which runs in
 		// its own session where a group SIGKILL cannot reach it.
 		// DHF-REQ: keel/requirement-237
@@ -394,6 +434,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Process: procResult,
 		Events:  stdout.Events(),
 		Limit:   limit,
+
+		Preflight: pf,
 	}
 	res.Final = terminalEvent(res.Events)
 
@@ -413,8 +455,16 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	//
 	// DHF-REQ: keel/requirement-134
 	if outcome := procexec.DecideCLIOutcome(exitCode, ev.IsError, len(ev.PermissionDenials)); outcome.Failed {
-		return res, attributeQuota(fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
-			bin, outcome.Reason, string(bytes.TrimSpace(stderr.Bytes()))), res.Limit)
+		err := fmt.Errorf("keel/exec/claude: %s %s — stderr: %s",
+			bin, outcome.Reason, string(bytes.TrimSpace(stderr.Bytes())))
+		if stdout.authFailed {
+			// A login failure the run itself reports: the error names it
+			// and one Error record after the process END record does too.
+			// DHF-REQ: keel/requirement-235 (keel/ac-1138)
+			err = fmt.Errorf("%w — claude: %s: %s — %w", err, claudeAuthFailedError, preflight.ScrubEmail(proc.RedactString(trimProgressDetail(ev.Result))), procexec.ErrAuthFailed)
+			logger.Error("claude authentication failed", "detail", claudeAuthFailedError)
+		}
+		return res, attributeQuota(err, res.Limit)
 	}
 
 	// A wait error the exit code did not express (an I/O failure while reaping,
@@ -588,8 +638,13 @@ type claudeStreamWriter struct {
 	resultRaw   []byte
 	events      []Event
 	limit       procexec.LimitState
+	authFailed  bool
 	err         error
 }
+
+// claudeAuthFailedError is the assistant event error claude 2.1.352 reports
+// for a login it cannot use.
+const claudeAuthFailedError = "authentication_failed"
 
 func (w *claudeStreamWriter) Write(p []byte) (int, error) {
 	if w.err != nil {
@@ -658,6 +713,10 @@ func (w *claudeStreamWriter) consumeLine(line []byte) error {
 	// DHF-REQ: keel/requirement-161
 	if state, ok := decodeLimitState(line); ok {
 		w.limit = state
+	}
+	// DHF-REQ: keel/requirement-235 (keel/ac-1138)
+	if eventType == "assistant" && stringValue(ev["error"]) == claudeAuthFailedError {
+		w.authFailed = true
 	}
 	if eventType == "result" {
 		var result resultEvent

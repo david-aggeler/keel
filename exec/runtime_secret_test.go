@@ -3,6 +3,7 @@ package exec_test
 import (
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	osexec "os/exec"
@@ -42,7 +43,7 @@ func TestAdapterRuntimeErrorsMaskRunSecrets(t *testing.T) {
 					body = "exec /bin/sleep 3\n"
 				}
 				bin := filepath.Join(t.TempDir(), raw)
-				if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body), 0700); err != nil {
+				if err := os.WriteFile(bin, []byte(preflightstub.Both().Prelude()+body), 0700); err != nil {
 					t.Fatal(err)
 				}
 				var records strings.Builder

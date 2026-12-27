@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -41,7 +42,7 @@ func writeStreamStub(t *testing.T, argvFile, stdinLenFile string, lines []string
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex-stub")
 
-	script := "#!/bin/sh\n"
+	script := preflightstub.CodexPrelude()
 	// Record argv, one entry per line. "$@" is exactly the args the adapter
 	// passed to exec.CommandContext — the binary path is $0 and is NOT in
 	// "$@", so this list has no leading binary-path token to skip.
@@ -205,9 +206,10 @@ func TestRun_UsesSharedProcessLifecycleLogging(t *testing.T) {
 	}
 
 	records := parseJSONLogRecords(t, logBuf.String())
-	start := findLogRecord(t, records, "event_type", "process_start")
-	end := findLogRecord(t, records, "event_type", "process_end")
-	output := findLogRecordWithFields(t, records, map[string]string{
+	run := runRecords(t, records)
+	start := findLogRecord(t, run, "event_type", "process_start")
+	end := findLogRecord(t, run, "event_type", "process_end")
+	output := findLogRecordWithFields(t, run, map[string]string{
 		"event_type": "process_output",
 		"stream":     "stdout",
 	})
@@ -338,6 +340,30 @@ func parseJSONLogRecords(t *testing.T, logs string) []map[string]any {
 		records = append(records, record)
 	}
 	return records
+}
+
+// runRecords returns the records of the run process only: the process_id of
+// the START record that carries the Preflight snapshot (catalog_size), so
+// the Preflight processes that start before it are left out.
+func runRecords(t *testing.T, records []map[string]any) []map[string]any {
+	t.Helper()
+	var id any
+	for _, record := range records {
+		if _, ok := record["catalog_size"]; ok && record["event_type"] == "process_start" {
+			id = record["process_id"]
+			break
+		}
+	}
+	if id == nil {
+		t.Fatalf("no run process_start with catalog_size in %#v", records)
+	}
+	var out []map[string]any
+	for _, record := range records {
+		if record["process_id"] == id {
+			out = append(out, record)
+		}
+	}
+	return out
 }
 
 func findLogRecord(t *testing.T, records []map[string]any, key string, value string) map[string]any {
@@ -517,7 +543,7 @@ func writeBlockingStub(t *testing.T, first string, rest []string) string {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex-blocking-stub")
 
-	script := "#!/bin/sh\n"
+	script := preflightstub.CodexPrelude()
 	// Emit and flush the first line immediately.
 	script += "printf '%s\\n' " + shquote(first) + "\n"
 	// Poll for the sentinel. ~4s cap at 0.05s per iteration => 80 iterations.
@@ -552,7 +578,7 @@ func writeStderrStub(t *testing.T, lines []string, stderrText, markerFile string
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex-stderr-stub")
 
-	script := "#!/bin/sh\n"
+	script := preflightstub.CodexPrelude()
 	if markerFile != "" {
 		script += "echo ran > " + shquote(markerFile) + "\n"
 	}
@@ -728,7 +754,7 @@ func writeRawStub(t *testing.T, body string) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "codex-raw-stub")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte(preflightstub.CodexPrelude()+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return path

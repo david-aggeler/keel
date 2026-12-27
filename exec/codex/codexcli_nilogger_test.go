@@ -3,6 +3,7 @@ package codex_test
 import (
 	"bytes"
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ func writeProgressStub(t *testing.T) string {
 	path := filepath.Join(dir, "codex-stub")
 	const progress = `{"type":"item.completed","text":"working on it"}`
 	const result = `{"type":"result","text":"done"}`
-	script := "#!/bin/sh\n" +
+	script := preflightstub.CodexPrelude() +
 		"printf '%s\\n' '" + progress + "'\n" +
 		"printf '%s\\n' '" + result + "'\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {

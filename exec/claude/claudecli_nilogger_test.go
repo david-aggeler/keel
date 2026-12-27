@@ -3,6 +3,7 @@ package claude_test
 import (
 	"bytes"
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -22,7 +23,7 @@ func writeProgressStub(t *testing.T) string {
 	path := filepath.Join(dir, "claude-stub")
 	const progress = `{"type":"assistant","message":{"text":"working on it"}}`
 	const result = `{"type":"result","is_error":false,"result":"done","num_turns":1}`
-	script := "#!/bin/sh\n" +
+	script := preflightstub.ClaudePrelude() +
 		"printf '%s\\n' '" + progress + "'\n" +
 		"printf '%s\\n' '" + result + "'\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {

@@ -3,6 +3,7 @@ package codex
 import (
 	"bytes"
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 func writeStdinRecordingStub(t *testing.T, argvFile, stdinFile string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "codex-stub")
-	script := "#!/bin/sh\n" +
+	script := preflightstub.CodexPrelude() +
 		"for a in \"$@\"; do printf '%s\\n' \"$a\" >> " + shquote(argvFile) + "; done\n" +
 		"cat > " + shquote(stdinFile) + "\n" +
 		"printf '%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"t\"}'\n" +
@@ -100,7 +101,7 @@ func TestRun_RefusesNonPositiveTimeoutBeforeSpawn(t *testing.T) {
 			dir := t.TempDir()
 			starts := filepath.Join(dir, "starts.txt")
 			stub := filepath.Join(dir, "codex-stub")
-			script := "#!/bin/sh\necho start >> " + shquote(starts) + "\nexit 0\n"
+			script := preflightstub.CodexPrelude() + "echo start >> " + shquote(starts) + "\nexit 0\n"
 			if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}

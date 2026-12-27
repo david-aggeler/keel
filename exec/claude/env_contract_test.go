@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,14 @@ func TestAdapterEnvironmentContract(t *testing.T) {
 				fresh = codex.NewEnv
 			}
 			// The shell creates PWD itself; remove it before observing the supplied environment.
-			body := "#!/bin/sh\nunset PWD\n/usr/bin/env > '" + file + "'\nif [ \"$1\" = --version ]; then printf 'stub 1.0\\n'; else printf '%s\\n' '" + protocol + "'; fi\n"
+			// The prelude answers the Preflight; its --version branch records
+			// the environment like the run does, so Version is observed too.
+			prelude := preflightstub.Claude()
+			if adapter == "codex" {
+				prelude = preflightstub.Codex()
+			}
+			prelude.VersionSteps = []string{"unset PWD", "/usr/bin/env > '" + file + "'", preflightstub.Write("stub 1.0")}
+			body := prelude.Prelude() + "unset PWD\n/usr/bin/env > '" + file + "'\nprintf '%s\\n' '" + protocol + "'\n"
 			if err := os.WriteFile(stub, []byte(body), 0700); err != nil {
 				t.Fatal(err)
 			}

@@ -13,6 +13,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/retention"
 	logging "github.com/david-aggeler/keel/log"
 )
@@ -81,6 +82,12 @@ type Result struct {
 	//
 	// DHF-REQ: keel/requirement-7
 	Denials []Denial
+	// Preflight is the snapshot of the Preflight Run performed before it
+	// spawned the run. Limit above is the post-run read; Preflight.Limit is
+	// the pre-run read.
+	//
+	// DHF-REQ: keel/requirement-235
+	Preflight procexec.PreflightResult
 }
 
 // Denial is one command codex's sandbox refused: a completed
@@ -145,6 +152,13 @@ type Request struct {
 	//
 	// DHF-REQ: keel/requirement-122
 	Logger procexec.Logger
+	// AllowInconclusivePreflight lets Run start after a Preflight that gave
+	// no verdict (a *[procexec.PreflightError]); Run then logs one Warn with
+	// the reason. It never lets Run start after a failed login, an exhausted
+	// limit window or an unlisted model.
+	//
+	// DHF-REQ: keel/requirement-235
+	AllowInconclusivePreflight bool
 }
 
 // Run executes one headless `codex exec --json -` process, streaming stdout
@@ -169,6 +183,25 @@ type Request struct {
 // the event or its item), and the number of [Result.Denials]. A failure error
 // carries the terminal event's failure message, and wraps
 // [procexec.ErrAuthFailed] when that message or stderr names a login failure.
+//
+// Before it spawns the run, Run calls [Preflight] with [Request.Bin],
+// [Request.Dir], [Request.Env], [Request.Model], [Request.Logger] and
+// [procexec.DefaultPreflightTimeout]. It refuses, with no run process
+// started and a nil [Result], a failed login ([procexec.ErrAuthFailed]), an
+// exhausted limit window ([procexec.ErrLimitReached], naming the window), a
+// model that is not in the catalog ([procexec.ErrModelNotListed], only when
+// codex prints [VerifiedVersion]) and a Preflight with no verdict (a
+// *[procexec.PreflightError]) unless [Request.AllowInconclusivePreflight] is
+// set. The START record carries catalog_size and model, and
+// [Result.Preflight] holds the snapshot. After the run, on success and on
+// failure, Run reads the account limits once through the app-server and sets
+// [Result.Limit] from that read; a failed read logs one Warn, a read with
+// no window logs nothing, both keep the limit state the event stream
+// reported, and neither changes the verdict. A caller that cancels the
+// Preflight gets an error that wraps its context error, never a
+// *[procexec.PreflightError]. The post-run read also runs after the run
+// hit [Request.Timeout] while the caller's context is live; it is bounded
+// by [procexec.DefaultPreflightTimeout].
 //
 // All errors use the "keel/exec/codex:" prefix. An empty [Request.Prompt], a
 // [Request.Timeout] of 0 or less, or a failure to start the child returns a
@@ -204,7 +237,24 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	if bin == "" {
 		bin = "codex"
 	}
+	logger := req.Logger
+	if logsink.Absent(logger) {
+		// DHF-REQ: keel/requirement-122
+		logger = logging.Discard()
+	}
 
+	// The Preflight runs before the run's own timeout starts: a refusal
+	// costs no run process.
+	// DHF-REQ: keel/requirement-235
+	pf, facts, pfErr := preflightRun(ctx, procexec.PreflightRequest{
+		Bin: bin, Dir: req.Dir, Env: req.Env, Model: req.Model, Timeout: preflight.RunTimeout, Logger: req.Logger,
+	})
+	gate := preflight.Gate{Prefix: "keel/exec/codex", VerifiedVersion: VerifiedVersion, AllowInconclusive: req.AllowInconclusivePreflight, Logger: req.Logger}
+	if err := gate.Decide(pf, facts, pfErr); err != nil {
+		return nil, err
+	}
+
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 
@@ -222,7 +272,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)
-	res := &Result{}
+	res := &Result{Preflight: pf}
 	stdout := &eventStreamWriter{res: res, onEvent: req.OnEvent, logger: req.Logger, budget: budget}
 
 	ready := make(chan struct{})
@@ -250,6 +300,8 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
 		MaxOutputBytes: budget.Limit(),
 		Logger:         req.Logger,
+		// DHF-REQ: keel/requirement-235 (keel/ac-1137)
+		StartAttrs: []any{"catalog_size", pf.CatalogSize, "model", pf.Model},
 		// The child runs in its own process group; a cancel or timeout sends
 		// SIGTERM to the group, then SIGKILL after the grace period, so the
 		// signal reaches codex's whole subprocess tree.
@@ -288,6 +340,19 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 			bin, waitErr, strings.TrimSpace(stderr.String()))
 	}
 
+	// codex 0.179 no longer reports its limits on the event stream; one
+	// app-server read after the run restores the attribution. A failed read
+	// is logged and changes nothing. A canceled caller gets no extra process.
+	// DHF-REQ: keel/requirement-7 (keel/ac-1153, keel/ac-1154)
+	if parent.Err() == nil {
+		if state, err := postRunLimit(parent, bin, req.Dir, req.Env, req.Logger); err != nil {
+			logger.Warn("codex post-run limit read failed", "error", proc.RedactString(err.Error()))
+		} else if state.Reported {
+			// A read with no window keeps what the stream reported.
+			res.Limit = state
+		}
+	}
+
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return res, fmt.Errorf("keel/exec/codex: %s: %w — stderr: %s",
 			bin, ctxErr, strings.TrimSpace(stderr.String()))
@@ -312,7 +377,13 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		} else {
 			err = fmt.Errorf("keel/exec/codex: %s %s — stderr: %s", bin, outcome.Reason, stderrText)
 		}
-		err = attributeAuth(err, message, stderrText)
+		if text := authFailureText(message, stderrText); text != "" {
+			err = fmt.Errorf("%w — %w", err, procexec.ErrAuthFailed)
+			// One Error record after the process END record names the
+			// login failure, so an operator does not have to read stderr.
+			// DHF-REQ: keel/requirement-235 (keel/ac-1138)
+			logger.Error("codex authentication failed", "detail", text)
+		}
 		err = attributeQuota(err, res.Limit)
 		if len(res.Events) == 0 {
 			return nil, err
@@ -354,18 +425,17 @@ func attributeQuota(err error, limit procexec.LimitState) error {
 // message).
 var authFailureTexts = []string{"Not logged in", "access token could not be refreshed"}
 
-// attributeAuth wraps err with [procexec.ErrAuthFailed] when codex's terminal
-// failure message or its stderr names a login failure. Like attributeQuota it
-// keeps the original message whole and only adds the sentinel.
+// authFailureText returns the login-failure text that message or stderr
+// carries, or "".
 //
 // DHF-REQ: keel/requirement-7
-func attributeAuth(err error, message, stderr string) error {
+func authFailureText(message, stderr string) string {
 	for _, text := range authFailureTexts {
 		if strings.Contains(message, text) || strings.Contains(stderr, text) {
-			return fmt.Errorf("%w — %w", err, procexec.ErrAuthFailed)
+			return text
 		}
 	}
-	return err
+	return ""
 }
 
 // terminalFailureMessage returns codex's own failure text from the terminal

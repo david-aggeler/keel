@@ -3,6 +3,7 @@ package claude
 import (
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,7 @@ import (
 func writeStartStub(t *testing.T, stdout, startsFile, argvFile string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude-stub")
-	script := "#!/bin/sh\n" +
+	script := preflightstub.ClaudePrelude() +
 		"echo start >> " + shellQuote(startsFile) + "\n" +
 		"printf '%s\\n' \"$@\" > " + shellQuote(argvFile) + "\n"
 	if stdout != "" {

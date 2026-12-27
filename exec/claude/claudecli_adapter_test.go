@@ -3,6 +3,7 @@ package claude
 import (
 	"bytes"
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ func TestRun_EmptyPromptRejectsBeforeSpawningProcess(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran.marker")
 	stubPath := filepath.Join(dir, "claude-marker-stub")
-	script := "#!/bin/sh\ntouch '" + marker + "'\nexit 0\n"
+	script := preflightstub.ClaudePrelude() + "touch '" + marker + "'\nexit 0\n"
 	if err := os.WriteFile(stubPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestRun_DeliversEventsBeforeProcessExit(t *testing.T) {
 	dir := t.TempDir()
 	sentinel := filepath.Join(dir, "release.sentinel")
 	stubPath := filepath.Join(dir, "claude-blocking-stub")
-	script := "#!/bin/sh\n" +
+	script := preflightstub.ClaudePrelude() +
 		"printf '%s\\n' '{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"mid-flight\"}]}}'\n" +
 		"i=0\n" +
 		"while [ ! -f '" + sentinel + "' ]; do\n" +
