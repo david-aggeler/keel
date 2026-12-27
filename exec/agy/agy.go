@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
@@ -447,3 +448,36 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 //
 // DHF-REQ: keel/requirement-156, keel/requirement-233
 func NewEnv() *procexec.Env { return procexec.NewEnv().InheritProfiles() }
+
+// Version returns agy's reported version by running `<bin> --version`. An
+// empty bin resolves "agy" on PATH. Output is trimmed; a spawn failure or
+// non-zero exit returns the error.
+//
+// DHF-REQ: keel/requirement-233
+func Version(ctx context.Context, bin string) (string, error) {
+	if bin == "" {
+		bin = "agy"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// Version output shares a 64 KiB budget across stdout and stderr.
+	// DHF-REQ: keel/requirement-204
+	const versionLimit = 64 * 1024
+	budget := retention.New(versionLimit)
+	out, stderr := procexec.NewCapture(versionLimit), procexec.NewCapture(versionLimit)
+	proc, err := procexec.Start(ctx, procexec.Request{
+		Program: bin,
+		Args:    []string{"--version"},
+		Env:     NewEnv(),
+		Stdout:  &retention.CaptureWriter{Budget: budget, Capture: out},
+		Stderr:  &retention.CaptureWriter{Budget: budget, Capture: stderr},
+		Logger:  logging.Discard(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("keel/exec/agy: %s --version: %w", bin, err)
+	}
+	if _, err := proc.Wait(); err != nil {
+		return "", fmt.Errorf("keel/exec/agy: %s --version: %w", bin, err)
+	}
+	return strings.TrimSpace(out.String()), nil
+}
