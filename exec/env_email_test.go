@@ -55,7 +55,7 @@ func TestGitEmailInheritance(t *testing.T) {
 	req.Logger = nil
 	req.Stdout = io.Discard
 	if p, err = procexec.Start(context.Background(), req); err == nil {
-		p.Wait()
+		_, _ = p.Wait()
 		t.Fatal("credential accepted")
 	} else if !strings.Contains(err.Error(), "holds a credential") {
 		t.Fatal(err)
