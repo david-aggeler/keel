@@ -76,8 +76,8 @@ func TestSessionSendWritesOneLinePerTurn(t *testing.T) {
 func TestSessionSendRefusesEmptyPrompt(t *testing.T) {
 	stub := writeSessionStub(t, sessionScript{})
 	s := startSession(t, stub.bin)
-	if _, err := send(t, s, ""); err == nil || !strings.HasPrefix(err.Error(), "keel/exec/agy:") {
-		t.Fatalf("err = %v, want a keel/exec/agy: refusal", err)
+	if _, err := send(t, s, ""); err == nil || !strings.Contains(err.Error(), "prompt is empty") || errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("err = %v, want the keel/exec/agy: prompt is empty refusal on an open session", err)
 	}
 	if _, err := s.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
@@ -710,5 +710,54 @@ func TestSessionEOFErrorRedactsStderr(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), token) {
 		t.Fatalf("Send err leaks the token: %v", err)
+	}
+}
+
+// Close while a turn is outstanding: Close ends the session and closes
+// stdin, and the queued turn finishes first. The stub signals readiness,
+// blocks on stdin until Close's EOF, then answers SUCCESS. The turn keeps
+// its outcome (nil error, its Text) and carries SessionEnded true, since
+// the session ended during the turn.
+//
+// DHF-TEST: keel/requirement-234 (keel/ac-1131)
+func TestSessionCloseDuringTurnMarksSessionEnded(t *testing.T) {
+	stub := writeSessionStub(t, sessionScript{
+		turns: []string{readyStep + "\n    read -r _ || true\n    " + emit(sessionResult("SUCCESS", "drained", 4, 1, 1, ""))},
+	})
+	ready := stub.makeReady(t)
+	s := startSession(t, stub.bin)
+	type outcome struct {
+		tr  agy.TurnResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		tr, err := send(t, s, "one")
+		done <- outcome{tr, err}
+	}()
+	waitReady(t, ready)
+	closed := make(chan error, 1)
+	go func() {
+		_, err := s.Close()
+		closed <- err
+	}()
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("Send err = %v, want nil for the drained SUCCESS turn", got.err)
+	}
+	if got.tr.Text != "drained" || got.tr.Status != agy.StatusSuccess {
+		t.Fatalf("TurnResult = %+v, want the drained SUCCESS response", got.tr)
+	}
+	if !got.tr.SessionEnded {
+		t.Fatal("TurnResult.SessionEnded = false, want true: Close ended the session during the turn")
+	}
+	if err := <-closed; err != nil {
+		t.Fatalf("Close err = %v, want nil", err)
+	}
+	if _, err := send(t, s, "two"); !errors.Is(err, agy.ErrSessionClosed) {
+		t.Fatalf("later Send err = %v, want agy.ErrSessionClosed", err)
+	}
+	if n := len(stub.lines(t)); n != 1 {
+		t.Fatalf("stub read %d lines, want 1", n)
 	}
 }

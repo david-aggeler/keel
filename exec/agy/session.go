@@ -69,7 +69,9 @@ type SessionRequest struct {
 	// order, on the goroutine that reads agy's stdout; a trailing line with
 	// no newline is decoded on the goroutine that reaps agy. For a result
 	// event it runs after the turn the result closes was handed to its Send.
-	// OnEvent must not call [Session.Close]: Close waits for that reap.
+	// OnEvent must not call [Session.Send] or [Session.Close]: Send waits
+	// for a result only that reader goroutine decodes, and Close waits for
+	// that reap.
 	OnEvent func(Event)
 	// AllowInconclusivePreflight lets StartSession start after a Preflight
 	// that gave no verdict, as [Request.AllowInconclusivePreflight] does.
@@ -310,8 +312,8 @@ func (s *Session) wait() {
 		})
 		s.logger.Warn("agy session ended before the turn's result", "exit_code", res.ExitCode)
 	} else if decodeErr != nil {
-		// No turn to carry it: record the trailing-line failure.
-		s.logger.Warn("agy session stdout: trailing line not decoded", "error", s.proc.RedactString(decodeErr.Error()))
+		// No turn to carry it: record the stream's first decode failure.
+		s.logger.Warn("agy session stdout decode failed", "error", s.proc.RedactString(decodeErr.Error()))
 	}
 	s.endLocked(reason)
 	close(s.exited)
@@ -641,6 +643,12 @@ func (w *sessionWriter) result(ev Event, headID string, body resultBody) {
 		// agy exits after an ERROR result; EOF lets it.
 		s.closeStdinLocked()
 		attrs = append(attrs, "session_ended", true)
+	} else if s.ended != nil {
+		// Close ended the session while this turn was queued: the turn
+		// finishes with its own outcome, and the caller learns that no
+		// later Send is accepted.
+		turn.SessionEnded = true
+		attrs = append(attrs, "session_ended", true, "end_reason", s.ended.Error())
 	}
 	if err != nil {
 		s.logger.Warn("agy turn", attrs...)
