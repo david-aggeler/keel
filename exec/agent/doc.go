@@ -21,4 +21,13 @@
 // The native adapter decides the outcome through exec.DecideCLIOutcome. The
 // [Result] carries the Preflight snapshot, a normalized [Usage] and the
 // native result in Result.Native.
+//
+// [InferenceProber] is the one model call that proves the inference path
+// answers; it spends model tokens. Agent does not embed it: a consumer asks
+// for it by type assertion or takes it as a parameter. ProbeInference refuses
+// with [ErrUnsupported] unless the agent declares [CapabilityInferenceProbe],
+// lets Preflight refuse with no model call, and runs a fixed recipe and model
+// per CLI in a new empty temporary directory, bounded by
+// [InferenceProbeTimeout] (keel/requirement-236). No keel code calls it; the
+// keel-dev lint no-probe-inference-call enforces that.
 package agent

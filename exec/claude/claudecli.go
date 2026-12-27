@@ -15,6 +15,7 @@ import (
 
 	procexec "github.com/david-aggeler/keel/exec"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
+	"github.com/david-aggeler/keel/exec/internal/nativeargs"
 	"github.com/david-aggeler/keel/exec/internal/permgate"
 	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/retention"
@@ -348,6 +349,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	for _, t := range req.AllowedTools {
 		args = append(args, "--allowedTools", t)
 	}
+	// Flags no Request field models, set only by exec/agent's inference
+	// probe recipe. The prompt follows -p above, so a flag with an empty
+	// value (--tools "") cannot consume it.
+	// DHF-REQ: keel/requirement-236 (keel/ac-1143)
+	args = append(args, nativeargs.From(ctx)...)
 
 	budget := retention.New(req.OutputBudgetBytes)
 	stderr := procexec.NewCapture(req.OutputBudgetBytes)

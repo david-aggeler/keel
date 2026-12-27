@@ -71,6 +71,12 @@ import (
 //     scratch; keel's tests call NoCleartextAccessIn with the tracked package set
 //     (keel/requirement-85, keel/ac-1065).
 //
+//   - no-probe-inference-call: no non-test keel Go file outside testdata/ may
+//     call or take the value of a method named ProbeInference — the model call
+//     of exec/agent.InferenceProber is the consumer's alone
+//     (keel/requirement-236, keel/ac-1145).
+//
+// DHF-REQ: keel/requirement-236 (keel/ac-1145)
 // DHF-REQ: keel/requirement-164 (keel/ac-698)
 // DHF-REQ: keel/requirement-10, keel/requirement-11, keel/requirement-85 (keel/ac-453, keel/ac-454, keel/ac-455, keel/ac-501, keel/ac-1065), keel/requirement-118 (keel/ac-450), keel/requirement-126 (keel/ac-479), keel/requirement-33 (keel/ac-497), keel/requirement-122 (keel/ac-493)
 func runLint(dir string, files []string) error {
@@ -143,6 +149,12 @@ func runLint(dir string, files []string) error {
 	violations = append(violations, v...)
 
 	v, err = scanNoModuleWideRawAccessCheck(dir, files)
+	if err != nil {
+		return err
+	}
+	violations = append(violations, v...)
+
+	v, err = scanNoProbeInferenceCall(dir, files)
 	if err != nil {
 		return err
 	}
