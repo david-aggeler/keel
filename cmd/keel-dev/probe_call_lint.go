@@ -72,9 +72,9 @@ func scanNoProbeInferenceCall(root string, files []string) ([]string, error) {
 	sort.Strings(keys)
 	var violations []string
 	for _, key := range keys {
-		srcs := byKey[key]
-		parsed := make([]*ast.File, len(srcs))
-		for i, s := range srcs {
+		pkgSources := byKey[key]
+		parsed := make([]*ast.File, len(pkgSources))
+		for i, s := range pkgSources {
 			parsed[i] = s.file
 		}
 		info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}, Uses: map[*ast.Ident]types.Object{}}
@@ -82,7 +82,7 @@ func scanNoProbeInferenceCall(root string, files []string) ([]string, error) {
 		// below is reported as a violation instead of being dropped.
 		config := types.Config{Importer: loader, Error: func(error) {}}
 		_, _ = config.Check(key, fset, parsed, info)
-		for _, s := range srcs {
+		for _, s := range pkgSources {
 			ast.Inspect(s.file, func(n ast.Node) bool {
 				se, ok := n.(*ast.SelectorExpr)
 				if !ok || se.Sel.Name != probeMethodName {
