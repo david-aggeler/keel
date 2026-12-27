@@ -36,7 +36,7 @@ var allowLists = map[string][]string{
 	"agy": {
 		"event", "status", "response", "error", "finished_reason", "state", "step_type", "text_delta",
 		"model", "permission_mode", "tool_name", "tool_info.name", "denied_actions[].action",
-		"denied_actions[].display_name", "command.name", "groups[].name", "buckets[].id",
+		"denied_actions[].display_name", "command.name", "groups[].name", "groups[].description", "buckets[].id",
 		"buckets[].name", "buckets[].window", "buckets[].reset_time",
 	},
 }

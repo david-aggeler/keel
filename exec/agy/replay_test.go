@@ -2,6 +2,7 @@ package agy_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -162,4 +163,96 @@ func TestReplay_AuthFailureRun(t *testing.T) {
 		t.Fatalf("err carries a login URL parameter: %v", err)
 	}
 	checkAuthErrorAfterEnd(t, buf)
+}
+
+// commandsStub returns an agy Preflight stub that answers usage --json and
+// models from a recorded commands.jsonl case verbatim.
+func commandsStub(t *testing.T, name string) preflightstub.Stub {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(recordedCase(t, name), "commands.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pre := preflightstub.Agy()
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var c struct {
+			Argv           []string
+			Stdout, Stderr string
+			Exit           int
+		}
+		if err := json.Unmarshal([]byte(line), &c); err != nil {
+			t.Fatal(err)
+		}
+		steps := []string{"printf '%s' " + preflightstub.Quote(c.Stdout), "printf '%s' " + preflightstub.Quote(c.Stderr) + " >&2", preflightstub.Exit(c.Exit)}
+		switch strings.Join(c.Argv[1:], " ") {
+		case "usage --json":
+			pre.AgyUsage = steps
+		case "models":
+			pre.AgyModels = steps
+		default:
+			t.Fatalf("unexpected recorded argv %q", c.Argv)
+		}
+	}
+	return pre
+}
+
+// The recorded preflight of a valid login: Auth ok, four windows scoped to
+// the two groups, the full catalog, and the Gemini windows apply to a Gemini
+// model. Expected values are read off the recording by hand.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1133)
+func TestReplay_Preflight(t *testing.T) {
+	s := writeStubWith(t, commandsStub(t, "preflight"), emit(resultSuccess))
+	pf, err := agy.Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: time.Minute, Model: "gemini-4-hydrogen-low"})
+	if err != nil {
+		t.Fatalf("Preflight: %v", err)
+	}
+	if pf.Auth != procexec.AuthStateOK || pf.CatalogSize != 23 || !pf.ModelListed || len(pf.Windows) != 4 {
+		t.Fatalf("PreflightResult = %+v", pf)
+	}
+	scopes := map[string]int{}
+	for _, w := range pf.Windows {
+		scopes[w.Scope]++
+	}
+	if scopes["Gemini Models"] != 2 || scopes["Claude and GPT models"] != 2 {
+		t.Fatalf("window scopes = %v", scopes)
+	}
+	if !pf.Limit.Reported || pf.Limit.Reached() {
+		t.Fatalf("Limit = %+v, want a reported Gemini window below the limit", pf.Limit)
+	}
+}
+
+// The derived quota_exhausted preflight: every bucket at 0. A Gemini model
+// is refused with exec.ErrLimitReached naming a Gemini window; with no model
+// the run starts (applicability undecided).
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1135, keel/ac-1168)
+func TestReplay_QuotaExhausted(t *testing.T) {
+	s := writeStubWith(t, commandsStub(t, "quota_exhausted"), emit(resultSuccess))
+	_, err := agy.Run(context.Background(), agy.Request{Prompt: "p", Mode: agy.ModeAuto, Timeout: time.Minute, Bin: s.bin, Model: "gemini-4-hydrogen-low"})
+	if !errors.Is(err, procexec.ErrLimitReached) || !strings.Contains(err.Error(), "Gemini Models") {
+		t.Fatalf("err = %v, want exec.ErrLimitReached naming a Gemini window", err)
+	}
+	if s.starts(t) != 0 {
+		t.Fatalf("run started %d times, want 0", s.starts(t))
+	}
+	res, err := agy.Run(context.Background(), agy.Request{Prompt: "p", Mode: agy.ModeAuto, Timeout: time.Minute, Bin: s.bin})
+	if err != nil || s.starts(t) != 1 || len(res.Preflight.Windows) != 4 {
+		t.Fatalf("no-model Run = %v, %v, starts %d; want a started run with 4 windows", res, err, s.starts(t))
+	}
+}
+
+// The recorded signed-out preflight: Auth failed, and Run refuses with
+// exec.ErrAuthFailed before the run starts.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1134)
+func TestReplay_AuthFailurePreflight(t *testing.T) {
+	s := writeStubWith(t, commandsStub(t, "auth_failure"), emit(resultSuccess))
+	_, err := agy.Run(context.Background(), agy.Request{Prompt: "p", Mode: agy.ModeAuto, Timeout: time.Minute, Bin: s.bin})
+	if !errors.Is(err, procexec.ErrAuthFailed) || !strings.Contains(err.Error(), "Please sign in") {
+		t.Fatalf("err = %v, want exec.ErrAuthFailed naming the sign-in", err)
+	}
+	if s.starts(t) != 0 {
+		t.Fatalf("run started %d times, want 0", s.starts(t))
+	}
 }
