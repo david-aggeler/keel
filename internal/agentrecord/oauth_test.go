@@ -10,7 +10,7 @@ import (
 // state and code challenge. The values here are made up.
 const signedOutAgyStderr = "Authentication required. Please visit the URL to log in:\n" +
 	"  https://accounts.example.com/o/oauth2/auth?access_type=offline&client_id=1234-abcd.apps.example.com" +
-	"&code_challenge=Zz9Yy8Xx7Ww6&code_challenge_method=S256&redirect_uri=https%3A%2F%2Fexample.com%2Fcb" +
+	"&code_challenge=Zz9Yy8Xx7Ww6&code_challenge_method=S256&redirect_uri=local" +
 	"&response_type=code&state=Qq1Rr2Ss3\nerror: authentication failed or timed out\n"
 
 // A recorded OAuth login URL keeps its shape, but no per-login parameter
