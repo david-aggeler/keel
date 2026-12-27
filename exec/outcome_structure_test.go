@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -74,11 +75,12 @@ func TestAdaptersReachTheirVerdictThroughTheSharedOutcomeContract(t *testing.T) 
 	}
 }
 
-// TestCodexSuppliesZeroDeniedActions pins the boundary for a CLI with no
-// verified denial signal: codex passes a literal zero as the third fact.
+// TestCodexSuppliesDenialCount pins the boundary: codex passes the number of
+// sandbox-denied commands it carries on Result.Denials as the third fact, so
+// the count the outcome sees and the denials the caller reads are one value.
 //
-// DHF-TEST: keel/requirement-134
-func TestCodexSuppliesZeroDeniedActions(t *testing.T) {
+// DHF-TEST: keel/requirement-134, keel/requirement-7
+func TestCodexSuppliesDenialCount(t *testing.T) {
 	file, fset := parseAdapterSource(t, filepath.Join("codex", "codexcli.go"))
 	found := false
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -95,9 +97,8 @@ func TestCodexSuppliesZeroDeniedActions(t *testing.T) {
 			t.Errorf("%s: DecideCLIOutcome has %d arguments, want 3", fset.Position(call.Pos()), len(call.Args))
 			return true
 		}
-		zero, ok := call.Args[2].(*ast.BasicLit)
-		if !ok || zero.Value != "0" {
-			t.Errorf("%s: denied-action argument is not literal zero", fset.Position(call.Args[2].Pos()))
+		if got := types.ExprString(call.Args[2]); got != "len(res.Denials)" {
+			t.Errorf("%s: denied-action argument is %s, want len(res.Denials)", fset.Position(call.Args[2].Pos()), got)
 		}
 		return true
 	})
