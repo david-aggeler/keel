@@ -27,6 +27,19 @@
 // the run process starts. A canceled run gets SIGTERM, on which agy writes
 // its terminal result event, then SIGKILL after the grace period.
 //
+// [StartSession] runs one long-lived `agy --input-format stream-json
+// --output-format stream-json --disable-slash-commands --mode <mode>` with no
+// -p and stdin as a pipe the [Session] owns. [Session.Send] writes one user
+// line per turn and returns the [TurnResult] of the result event that closes
+// it; one turn is outstanding at a time. A turn fails on a status other than
+// SUCCESS, on new denied actions or on a finished_reason. agy reports usage,
+// turns, duration and denials cumulatively; a TurnResult carries the deltas.
+// An ERROR result, stdout EOF before a result, [Session.Cancel] or the end of
+// a Send's ctx ends the session, and later Sends return [ErrSessionClosed].
+// [Session.Close] closes stdin and returns the process exit code in
+// [SessionResult]; the exit code decides only the session outcome, never a
+// turn's.
+//
 // Tests point [Request.Bin] at a stub agy, so the package stays hermetic. The
 // live smoke runs only under AGYCLI_LIVE_SMOKE=1.
 package agy
