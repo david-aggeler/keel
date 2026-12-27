@@ -66,7 +66,7 @@ func TestCheckFilesAcceptsCompleteTree(t *testing.T) {
 
 // DHF-TEST: keel/requirement-238 (keel/ac-1159)
 func TestPlantedCaseCounts(t *testing.T) {
-	want := map[string]int{"claude": 7, "codex": 8, "agy": 9}
+	want := map[string]int{"claude": 7, "codex": 7, "agy": 9}
 	got := map[string]int{}
 	for _, c := range Cases() {
 		got[c.CLI]++

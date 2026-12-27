@@ -69,9 +69,6 @@ type Case struct {
 	// DerivedFrom names the source case of a derived case; the recorder edits
 	// the committed source files instead of running the CLI.
 	DerivedFrom string
-	// Unavailable names why this box cannot produce the case. The recorder
-	// refuses it and never shapes the files by hand.
-	Unavailable string
 }
 
 // Models used by the recordings: the cheapest model of each CLI.
@@ -109,15 +106,9 @@ func agyRun(prompt, model string, extra ...string) []string {
 
 var agyPreflight = [][]string{{"usage", "--json"}, {"models"}}
 
-// legacyModelsUnavailable is why codex/auth_failure_legacy_models cannot be
-// recorded on a box with a working codex login: the state is a login whose
-// catalog lists only legacy models (keel/exploration-4 Round 6 and Round 7).
-// No credential-only home reproduces it; a home without credentials or with
-// dead tokens lists the bundled catalog instead.
-const legacyModelsUnavailable = "needs a codex login whose model/list holds only legacy models; " +
-	"keel/exploration-4 Round 7 found no way to produce that state from a credential-only home"
-
-// cases is the planted-case table of keel/requirement-238.
+// cases is the planted-case table of keel/requirement-238. Deferred cases
+// (agy dead token, codex legacy-models auth failure) are not listed until
+// their state can be reproduced; no case is ever shaped by hand.
 var cases = []Case{
 	{CLI: "claude", Name: "success", Kind: KindRun, Prompt: promptOK, Args: claudeRun(promptOK, "--max-turns", "1")},
 	{CLI: "claude", Name: "denied_action", Kind: KindRun, Prompt: promptTouch,
@@ -140,7 +131,6 @@ var cases = []Case{
 	{CLI: "codex", Name: "success", Kind: KindRun, Prompt: promptOK, Args: codexRun(promptOK, codexModel)},
 	{CLI: "codex", Name: "denied_action", Kind: KindRun, Prompt: promptTouch, Args: codexRun(promptTouch, codexModel, "-s", "read-only")},
 	{CLI: "codex", Name: "auth_failure", Kind: KindRun, Prompt: promptOK, Args: codexRun(promptOK, codexModel), SignedOut: true},
-	{CLI: "codex", Name: "auth_failure_legacy_models", Kind: KindExchange, Unavailable: legacyModelsUnavailable},
 	{CLI: "codex", Name: "quota_exhausted", Kind: KindExchange, DerivedFrom: "preflight"},
 	{CLI: "codex", Name: "model_not_listed", Kind: KindRun, Prompt: promptOK, Args: codexRun(promptOK, unlistedModel)},
 	{CLI: "codex", Name: "interrupt", Kind: KindRun, Prompt: promptSleep, Args: codexRun(promptSleep, codexModel, "-s", "workspace-write"),

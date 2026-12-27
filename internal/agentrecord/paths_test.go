@@ -220,7 +220,6 @@ func TestRecordRefusals(t *testing.T) {
 	rec := &Recorder{Root: root, Bin: writeFake(t, ""), CredentialHome: opHome(t), ReviewedBy: "agent:test"}
 	cases := map[string][2]string{
 		"unknown case":       {"claude", "no_such_case"},
-		"unavailable case":   {"codex", "auth_failure_legacy_models"},
 		"derive w/o source":  {"agy", "upstream_http_400"},
 		"signed-in no creds": {"claude", "success"},
 	}

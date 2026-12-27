@@ -97,9 +97,6 @@ func (r *Recorder) Record(ctx context.Context, cli, name string) error {
 	if !ok {
 		return fmt.Errorf("keel/agentrecord: unknown case %s/%s", cli, name)
 	}
-	if c.Unavailable != "" {
-		return fmt.Errorf("keel/agentrecord: %s/%s cannot be recorded on this box: %s", cli, name, c.Unavailable)
-	}
 	if strings.TrimSpace(r.ReviewedBy) == "" {
 		return errors.New("keel/agentrecord: reviewed_by is required")
 	}
