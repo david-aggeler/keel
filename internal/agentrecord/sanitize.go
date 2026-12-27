@@ -54,6 +54,55 @@ var uuidPattern = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-
 type Literal struct {
 	Value       string
 	Placeholder string
+	// Word matches Value only as a whole token: the bytes beside it are not
+	// letters, digits, '_' or '-'. A user or host name is a word; a path is
+	// not.
+	Word bool
+}
+
+// wordByte reports whether b continues a token.
+func wordByte(b byte) bool {
+	return b == '_' || b == '-' || (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+// literalSpans returns the [start, end) offsets of each match of l in data.
+func literalSpans(data []byte, l Literal) [][2]int {
+	var spans [][2]int
+	v := []byte(l.Value)
+	for off := 0; off+len(v) <= len(data); {
+		i := bytes.Index(data[off:], v)
+		if i < 0 {
+			break
+		}
+		start, end := off+i, off+i+len(v)
+		if !l.Word || ((start == 0 || !wordByte(data[start-1])) && (end == len(data) || !wordByte(data[end]))) {
+			spans = append(spans, [2]int{start, end})
+			off = end
+			continue
+		}
+		off = start + 1
+	}
+	return spans
+}
+
+// replaceLiteral replaces each match of l in t by its placeholder.
+func replaceLiteral(t string, l Literal) string {
+	if !l.Word {
+		return strings.ReplaceAll(t, l.Value, l.Placeholder)
+	}
+	spans := literalSpans([]byte(t), l)
+	if len(spans) == 0 {
+		return t
+	}
+	var b strings.Builder
+	prev := 0
+	for _, sp := range spans {
+		b.WriteString(t[prev:sp[0]])
+		b.WriteString(l.Placeholder)
+		prev = sp[1]
+	}
+	b.WriteString(t[prev:])
+	return b.String()
 }
 
 // Sanitizer holds the allow-list of one CLI and the host-identity literals of
@@ -101,7 +150,7 @@ func (s *Sanitizer) Sanitize(data []byte) []byte {
 // default rules to free text.
 func (s *Sanitizer) Text(t string) string {
 	for _, l := range s.literals {
-		t = strings.ReplaceAll(t, l.Value, l.Placeholder)
+		t = replaceLiteral(t, l)
 	}
 	t = uuidPattern.ReplaceAllString(t, phID)
 	return redact.Default().RedactString(t)
@@ -177,9 +226,10 @@ var recorderPlaceholders = []string{
 	phString, phPath, phID, "<workdir>", "<config_home>", "<home>", "<host>", "<user>", "<tmp>",
 }
 
-// Findings is the second pass: the keel/redact default rule ids and
-// host_identity for each literal found in data. A literal inside a
-// placeholder the recorder writes is not a finding. It never returns a value.
+// Findings is the second pass: the keel/redact default rule ids, and
+// host_identity for each literal found in data or for a home path of any box
+// (homePathPattern). A literal inside a placeholder the recorder writes is
+// not a finding. It never returns a value.
 func Findings(data []byte, literals []Literal) []string {
 	kinds := map[string]bool{}
 	for _, f := range redact.Default().Find(data) {
@@ -187,9 +237,12 @@ func Findings(data []byte, literals []Literal) []string {
 	}
 	masked := maskPlaceholders(data, literals)
 	for _, l := range literals {
-		if strings.TrimSpace(l.Value) != "" && bytes.Contains(masked, []byte(l.Value)) {
+		if strings.TrimSpace(l.Value) != "" && len(literalSpans(masked, l)) > 0 {
 			kinds[hostIdentityKind] = true
 		}
+	}
+	if homePathPattern.Match(masked) {
+		kinds[hostIdentityKind] = true
 	}
 	out := make([]string, 0, len(kinds))
 	for k := range kinds {

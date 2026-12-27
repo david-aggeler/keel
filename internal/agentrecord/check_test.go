@@ -24,12 +24,12 @@ func writeTree(t *testing.T, root string, files map[string]string) []string {
 	return paths
 }
 
-const readme = "# Recorded adapter fixtures\n\nSource: real runs\nRegeneration command: go run ./cmd/keel-dev testdata agent-record <cli> <case>\nReviewed-by: agent:test\n"
+var readme = "# Recorded adapter fixtures\n\nSource: real runs\nRegeneration command: " + RegenerationCommand("<cli>", "<case>") + "\nReviewed-by: agent:test\n"
 
 func manifestJSON(cli, name string, kind Kind) string {
 	return `{"cli":"` + cli + `","cli_version":"1.0.0","case":"` + name + `","kind":"` + string(kind) +
-		`","recorded_at":"2026-12-27T00:00:00Z","argv":["x"],"env_profile":"base","source":"real run","regeneration_command":"go run ./cmd/keel-dev testdata agent-record ` +
-		cli + ` ` + name + `","reviewed_by":"agent:test"}`
+		`","recorded_at":"2026-12-27T00:00:00Z","argv":["x"],"env_profile":"base","source":"real run","regeneration_command":"` +
+		RegenerationCommand(cli, name) + `","reviewed_by":"agent:test"}`
 }
 
 // completeTree returns a fixture tree holding every planted case.
@@ -78,23 +78,157 @@ func TestPlantedCaseCounts(t *testing.T) {
 	}
 }
 
+// plantedCaseNames is the planted-case table of keel/ac-1159 (claude 7,
+// codex 7, agy 9), written out by hand: it is the oracle the recorder's
+// table is checked against, never derived from it.
+var plantedCaseNames = []string{
+	"claude/success", "claude/denied_action", "claude/auth_failure", "claude/quota_exhausted",
+	"claude/model_not_listed", "claude/interrupt", "claude/preflight",
+	"codex/success", "codex/denied_action", "codex/auth_failure", "codex/quota_exhausted",
+	"codex/model_not_listed", "codex/interrupt", "codex/preflight",
+	"agy/success", "agy/denied_action", "agy/auth_failure", "agy/quota_exhausted", "agy/model_not_listed",
+	"agy/upstream_http_400", "agy/interrupt", "agy/preflight", "agy/session",
+}
+
+// DHF-TEST: keel/requirement-238 (keel/ac-1159)
+func TestPlantedCaseNames(t *testing.T) {
+	want := map[string]bool{}
+	for _, n := range plantedCaseNames {
+		want[n] = true
+	}
+	got := map[string]bool{}
+	for _, c := range Cases() {
+		got[c.CLI+"/"+c.Name] = true
+		if !want[c.CLI+"/"+c.Name] {
+			t.Errorf("planted-case table has %s/%s, which keel/ac-1159 does not list", c.CLI, c.Name)
+		}
+	}
+	for _, n := range plantedCaseNames {
+		if !got[n] {
+			t.Errorf("planted-case table lacks %s", n)
+		}
+	}
+	if len(Cases()) != len(plantedCaseNames) {
+		t.Errorf("planted-case table has %d entries, want %d", len(Cases()), len(plantedCaseNames))
+	}
+}
+
+// Each planted case of the ac-1159 table that has no directory is named.
+//
 // DHF-TEST: keel/requirement-238 (keel/ac-1159)
 func TestCheckFilesNamesEachMissingCase(t *testing.T) {
-	tree := completeTree()
-	for rel := range tree {
-		if strings.HasPrefix(rel, "testdata/recorded/codex/interrupt/") || strings.HasPrefix(rel, "testdata/recorded/agy/session/") {
-			delete(tree, rel)
+	for _, name := range plantedCaseNames {
+		t.Run(name, func(t *testing.T) {
+			tree := completeTree()
+			for rel := range tree {
+				if strings.HasPrefix(rel, "testdata/recorded/"+name+"/") {
+					delete(tree, rel)
+				}
+			}
+			root := t.TempDir()
+			err := CheckFiles(root, writeTree(t, root, tree))
+			if err == nil || !strings.Contains(err.Error(), name+": planted case has no directory") {
+				t.Fatalf("missing %s not named: %v", name, err)
+			}
+		})
+	}
+}
+
+// A manifest whose kind or regeneration command differs from the table is
+// refused.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1158)
+func TestCheckFilesComparesManifestWithTable(t *testing.T) {
+	for name, edit := range map[string]func(string) string{
+		"kind": func(m string) string { return strings.Replace(m, `"kind":"run"`, `"kind":"exchange"`, 1) },
+		"regeneration_command": func(m string) string {
+			return strings.Replace(m, RegenerationCommand("claude", "success"), "go run ./cmd/keel-dev testdata agent-record claude success", 1)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tree := completeTree()
+			dir := "testdata/recorded/claude/success/"
+			tree[dir+"manifest.json"] = edit(tree[dir+"manifest.json"])
+			if name == "kind" {
+				tree[dir+"rpc.jsonl"] = "{}\n"
+			}
+			root := t.TempDir()
+			err := CheckFiles(root, writeTree(t, root, tree))
+			if err == nil || !strings.Contains(err.Error(), "claude/success: manifest.json "+map[string]string{"kind": "kind", "regeneration_command": "regeneration_command"}[name]) {
+				t.Fatalf("manifest %s mismatch not refused: %v", name, err)
+			}
+		})
+	}
+}
+
+// The fixture check does not depend on HOME, the user name or the host name
+// of the box: HOME=/ and names such as claude, agent or codex that occur in
+// fixture text find nothing. A home path of any box is still found.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1158)
+func TestCheckFilesIndependentOfHomeUserAndHost(t *testing.T) {
+	for _, home := range []string{"/", "", "/root", t.TempDir()} {
+		t.Run("HOME="+home, func(t *testing.T) {
+			t.Setenv("HOME", home)
+			tree := completeTree()
+			dir := "testdata/recorded/agy/success/"
+			tree[dir+"stdout.jsonl"] = `{"event":"x","text":"claude agent codex wrote / and /root"}` + "\n"
+			root := t.TempDir()
+			if err := CheckFiles(root, writeTree(t, root, tree)); err != nil {
+				t.Fatalf("tree refused: %v", err)
+			}
+			for _, leak := range []string{"/home/alice/x", "/Users/bob/y", "/root/.codex/auth.json"} {
+				tree[dir+"stderr.txt"] = "at " + leak + "\n"
+				root = t.TempDir()
+				err := CheckFiles(root, writeTree(t, root, tree))
+				if err == nil || !strings.Contains(err.Error(), "agy/success/stderr.txt: redact.Default() finds host_identity") {
+					t.Fatalf("home path %s not found: %v", leak, err)
+				}
+			}
+		})
+	}
+}
+
+// A user or host name matches only as a whole token; a short name never
+// matches inside a longer word or inside placeholder text.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1160)
+func TestWordLiteralMatchesWholeTokens(t *testing.T) {
+	l := []Literal{{Value: "ab", Placeholder: "<user>", Word: true}}
+	for _, clean := range []string{"about the tab", "cab-ab1 ab_c", "<user> TMPDIR=<tmp>/x"} {
+		if got := Findings([]byte(clean), l); len(got) != 0 {
+			t.Errorf("Findings(%q) = %v, want none", clean, got)
 		}
 	}
-	root := t.TempDir()
-	err := CheckFiles(root, writeTree(t, root, tree))
-	if err == nil {
-		t.Fatal("tree with missing cases accepted")
-	}
-	for _, want := range []string{"codex/interrupt", "agy/session"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error does not name %s: %v", want, err)
+	for _, leak := range []string{"user ab here", "ab", "ab@box", "/srv/ab/x", `"ab"`} {
+		if got := Findings([]byte(leak), l); len(got) != 1 || got[0] != hostIdentityKind {
+			t.Errorf("Findings(%q) = %v, want [%s]", leak, got, hostIdentityKind)
 		}
+	}
+	s := NewSanitizer("agy", l)
+	if got := s.Text("ab wrote about ab/x"); got != "<user> wrote about <user>/x" {
+		t.Errorf("Text = %q", got)
+	}
+}
+
+// DHF-TEST: keel/requirement-238 (keel/ac-1158)
+func TestGateLiteralsSkipGenericHome(t *testing.T) {
+	for _, home := range []string{"/", "/root", "/nonexistent"} {
+		t.Setenv("HOME", home)
+		for _, l := range gateLiterals() {
+			if l.Placeholder == "<home>" {
+				t.Errorf("HOME %q: generic home %q kept as a literal", home, l.Value)
+			}
+		}
+	}
+	private := t.TempDir()
+	t.Setenv("HOME", private)
+	found := false
+	for _, l := range gateLiterals() {
+		found = found || (l.Placeholder == "<home>" && l.Value == private)
+	}
+	if !found {
+		t.Errorf("HOME %q not kept as a literal", private)
 	}
 }
 
@@ -166,7 +300,7 @@ func TestCheckFilesIndependentOfTMPDIR(t *testing.T) {
 
 // DHF-TEST: keel/requirement-238 (keel/ac-1160)
 func TestFindingsIgnorePlaceholderText(t *testing.T) {
-	literals := []Literal{{"tmp", "<user>"}, {"/srv/box", "<tmp>"}}
+	literals := []Literal{{Value: "tmp", Placeholder: "<user>", Word: true}, {Value: "/srv/box", Placeholder: "<tmp>"}}
 	if got := Findings([]byte("TMPDIR=<tmp>/x; HOME=<config_home>; <string> <path> <id> <user>\n"), literals); len(got) != 0 {
 		t.Fatalf("placeholder text reported as %v", got)
 	}

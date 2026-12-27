@@ -276,10 +276,77 @@ exit 0
 
 // DHF-TEST: keel/requirement-238
 func TestSanitizerTextAndNonJSONLines(t *testing.T) {
-	s := NewSanitizer("agy", []Literal{{"/srv/box", "<home>"}, {"", "<ignored>"}})
+	s := NewSanitizer("agy", []Literal{{Value: "/srv/box", Placeholder: "<home>"}, {Value: "", Placeholder: "<ignored>"}})
 	out := string(s.Sanitize([]byte("plain /srv/box/x 0123abcd-0000-1111-2222-333344445555\r\n[not json\n{\"event\":\"x\",\"n\":1.50,\"b\":true,\"z\":null,\"a\":[{\"id\":\"q\"}]}\n")))
 	want := "plain <home>/x <id>\r\n[not json\n{\"event\":\"x\",\"n\":1.50,\"b\":true,\"z\":null,\"a\":[{\"id\":\"<id>\"}]}\n"
 	if out != want {
 		t.Errorf("got  %q\nwant %q", out, want)
+	}
+}
+
+// The operator's own CLI refreshes the operator credential during the
+// recording: the newer operator file is kept, whether or not the CLI also
+// rotated the sandbox copy.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1181)
+func TestRecordKeepsNewerOperatorCredential(t *testing.T) {
+	for name, rotate := range map[string]string{
+		"sandbox unchanged": "",
+		"sandbox rotated":   `printf rotated > "$CLAUDE_CONFIG_DIR/.credentials.json"` + "\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := opHome(t)
+			opCred := filepath.Join(home, ".claude", ".credentials.json")
+			fake := writeFake(t, "printf newer > '"+opCred+"'\n"+rotate+`echo '{"type":"result"}'`+"\n")
+			rec := &Recorder{Root: t.TempDir(), Bin: fake, CredentialHome: home, ReviewedBy: "agent:test"}
+			if err := rec.Record(context.Background(), "claude", "success"); err != nil {
+				t.Fatalf("Record: %v", err)
+			}
+			if got, err := os.ReadFile(opCred); err != nil || string(got) != "newer" {
+				t.Errorf("operator credential = %q %v, want the newer operator file", got, err)
+			}
+		})
+	}
+}
+
+// A credential the CLI rotated is written back also when the recording
+// fails after the run.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1181)
+func TestRecordWritesBackRotatedCredentialOnError(t *testing.T) {
+	home := opHome(t)
+	fake := writeFake(t, `printf rotated > "$CLAUDE_CONFIG_DIR/.credentials.json"
+echo '{"type":"result"}'
+exit 0
+`)
+	rec := &Recorder{Root: t.TempDir(), Bin: fake, CredentialHome: home, ReviewedBy: "agent:test"}
+	// No tool is ever in flight, so the interrupt case fails after the run.
+	if err := rec.Record(context.Background(), "claude", "interrupt"); err == nil {
+		t.Fatal("interrupt case without a tool in flight succeeded")
+	}
+	if got, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json")); err != nil || string(got) != "rotated" {
+		t.Errorf("operator credential = %q %v, want the rotated credential", got, err)
+	}
+}
+
+// The child exits after its first response while steps remain: the recorder
+// fails instead of blocking on the next request write.
+//
+// DHF-TEST: keel/requirement-238
+func TestRecordExchangeChildExitsBetweenSteps(t *testing.T) {
+	fake := writeFake(t, `read line
+echo '{"id":1,"result":{}}'
+exit 0
+`)
+	rec := &Recorder{Root: t.TempDir(), Bin: fake, CredentialHome: opHome(t), ReviewedBy: "agent:test"}
+	errc := make(chan error, 1)
+	go func() { errc <- rec.Record(context.Background(), "codex", "preflight") }()
+	select {
+	case err := <-errc:
+		if err == nil {
+			t.Fatal("exchange with an exited child succeeded")
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("Record blocked after the child exited")
 	}
 }

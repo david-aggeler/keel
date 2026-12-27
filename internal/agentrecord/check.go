@@ -9,6 +9,7 @@ import (
 	"os/user"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -20,10 +21,11 @@ var readmeLines = []string{"Source:", "Regeneration command:", "Reviewed-by:"}
 // paths of the tracked tree, root the module root. Every case directory has a
 // complete manifest and the stream files of its kind, each JSONL line is
 // valid JSON, the README carries its provenance lines, the keel/redact
-// default rules and the home path, host name, user name and temporary
-// directory of this box find
-// nothing in any file, and every planted case of
-// keel/requirement-238 has a directory. The error names every defect.
+// default rules, a home path of any box and the box-specific home and
+// temporary directory of this box find nothing in any file, and every planted
+// case of keel/requirement-238 has a directory. The result does not depend on
+// the HOME, TMPDIR, user name or host name of the box. The error names every
+// defect.
 //
 // DHF-REQ: keel/requirement-238 (keel/ac-1158, keel/ac-1159)
 func CheckFiles(root string, files []string) error {
@@ -31,7 +33,7 @@ func CheckFiles(root string, files []string) error {
 	caseFiles := map[string]map[string]bool{}
 	var problems []string
 	readme := false
-	box := boxLiterals()
+	box := gateLiterals()
 	for _, f := range files {
 		if !strings.HasPrefix(f, prefix) {
 			continue
@@ -117,6 +119,14 @@ func checkCase(root, dir string, present map[string]bool) []string {
 	if m.CLI+"/"+m.Case != dir && m.CLI != "" && m.Case != "" {
 		problems = append(problems, dir+": manifest.json names "+m.CLI+"/"+m.Case)
 	}
+	if c, ok := Lookup(m.CLI, m.Case); ok {
+		if m.Kind != c.Kind {
+			problems = append(problems, fmt.Sprintf("%s: manifest.json kind %q, the planted-case table says %q", dir, m.Kind, c.Kind))
+		}
+		if want := RegenerationCommand(m.CLI, m.Case); m.RegenerationCommand != "" && m.RegenerationCommand != want {
+			problems = append(problems, fmt.Sprintf("%s: manifest.json regeneration_command is not %q", dir, want))
+		}
+	}
 	want, ok := streamFiles[m.Kind]
 	if !ok {
 		return append(problems, fmt.Sprintf("%s: manifest.json kind %q is not run, exchange or commands", dir, m.Kind))
@@ -138,35 +148,58 @@ func hasLinePrefix(data []byte, prefix string) bool {
 	return false
 }
 
-// genericTempDirs are system temporary directories every box has. They
+// genericDirs are system directories every box has: temporary directories,
+// the root and the home of the root user or of a service account. They
 // identify no host, so they are never a host-identity literal.
-var genericTempDirs = map[string]bool{"/": true, "/tmp": true, "/var/tmp": true, "/private/tmp": true, "/dev/shm": true}
+var genericDirs = map[string]bool{
+	"/": true, "/tmp": true, "/var/tmp": true, "/private/tmp": true, "/dev/shm": true,
+	"/root": true, "/nonexistent": true, "/var/empty": true,
+}
 
-// boxLiterals are the home path, host name, user name and temporary
-// directory of the running box. The temporary directory counts only when it
-// is specific to this box: with TMPDIR unset or set to a generic system path
-// such as /tmp, the fixture check and the second pass give the same result.
-func boxLiterals() []Literal {
+// homePathPattern finds a per-user home path of any box (/home/<name>,
+// /Users/<name>, /root/...). It needs no literal of the running box.
+var homePathPattern = regexp.MustCompile(`(^|[^A-Za-z0-9_.<>-])(/home/[A-Za-z0-9_.-]+|/Users/[A-Za-z0-9_.-]+|/root/)`)
+
+// gateLiterals are the host-identity literals of the fixture check. They are
+// the paths of this box that identify it (home path and temporary
+// directory), never a generic system directory. The user name and the host
+// name are not part of it: the box that runs the gate is not the box that
+// recorded, and a short or common name (claude, agent) occurs in fixture
+// text. The recording box's names are refused by the second pass of the
+// recorder (boxLiterals), and homePathPattern finds a home path of any box.
+func gateLiterals() []Literal {
 	tmp := os.TempDir()
-	l := appendTempLiteral(nil, tmp)
+	l := appendPathLiteral(nil, tmp, "<tmp>")
 	if resolved, err := filepath.EvalSymlinks(tmp); err == nil {
-		l = appendTempLiteral(l, resolved)
+		l = appendPathLiteral(l, resolved, "<tmp>")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		l = append(l, Literal{home, "<home>"})
-	}
-	if host, err := os.Hostname(); err == nil {
-		l = append(l, Literal{host, "<host>"})
-	}
-	if u, err := user.Current(); err == nil {
-		l = append(l, Literal{u.Username, "<user>"})
+		l = appendPathLiteral(l, home, "<home>")
 	}
 	return l
 }
 
-func appendTempLiteral(l []Literal, dir string) []Literal {
+// boxLiterals are the host-identity literals of the recording box: the
+// gate literals plus the user name and the host name, both matched only as
+// whole tokens. With TMPDIR or HOME unset or set to a generic system path,
+// the result does not depend on them.
+func boxLiterals() []Literal {
+	l := gateLiterals()
+	if host, err := os.Hostname(); err == nil {
+		l = append(l, Literal{Value: host, Placeholder: "<host>", Word: true})
+	}
+	if u, err := user.Current(); err == nil {
+		l = append(l, Literal{Value: u.Username, Placeholder: "<user>", Word: true})
+	}
+	return l
+}
+
+func appendPathLiteral(l []Literal, dir, placeholder string) []Literal {
+	if strings.TrimSpace(dir) == "" {
+		return l
+	}
 	dir = filepath.Clean(dir)
-	if genericTempDirs[dir] {
+	if genericDirs[dir] {
 		return l
 	}
 	for _, have := range l {
@@ -174,5 +207,5 @@ func appendTempLiteral(l []Literal, dir string) []Literal {
 			return l
 		}
 	}
-	return append(l, Literal{dir, "<tmp>"})
+	return append(l, Literal{Value: dir, Placeholder: placeholder})
 }

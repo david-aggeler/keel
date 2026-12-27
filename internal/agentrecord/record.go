@@ -71,9 +71,14 @@ var credentialFiles = map[string]struct{ file, configDir, envVar string }{
 	"agy":    {file: ".gemini/antigravity-cli/antigravity-oauth-token", configDir: "", envVar: ""},
 }
 
-// RegenerationCommand is the command that re-records cli/name.
+// hostIdentity returns the host-identity literals of the recording box. It
+// is a variable so the package tests run with fixed literals on any box.
+var hostIdentity = boxLiterals
+
+// RegenerationCommand is the command that re-records cli/name. The operator
+// replaces <identity> by the identity that reads the written files.
 func RegenerationCommand(cli, name string) string {
-	return "go run ./cmd/keel-dev testdata agent-record " + cli + " " + name
+	return "go run ./cmd/keel-dev testdata agent-record --reviewed-by <identity> " + cli + " " + name
 }
 
 // recording is the raw, unsanitized result of one case.
@@ -87,6 +92,9 @@ type env struct {
 	base, home, work, configHome string
 	profile                      string
 	vars                         *procexec.Env
+	// credential is the operator credential file as copied into home; nil
+	// for a signed-out case.
+	credential []byte
 }
 
 // Record records cli/name and writes its case directory, or writes nothing.
@@ -111,7 +119,12 @@ func (r *Recorder) Record(ctx context.Context, cli, name string) error {
 	if err != nil {
 		return err
 	}
-	defer cleanup()
+	// The credential write-back runs on every path after prepare, before the
+	// recording directory and its rotated credential are removed.
+	defer func() {
+		r.syncCredential(c, e)
+		cleanup()
+	}()
 
 	version, err := r.version(ctx, program, e)
 	if err != nil {
@@ -129,7 +142,6 @@ func (r *Recorder) Record(ctx context.Context, cli, name string) error {
 	if err != nil {
 		return fmt.Errorf("keel/agentrecord: %s/%s: %w", cli, name, err)
 	}
-	r.syncCredential(c, e)
 
 	literals := r.literals(e)
 	s := NewSanitizer(cli, literals)
@@ -245,28 +257,38 @@ func (r *Recorder) prepare(c Case) (env, func(), error) {
 		cleanup()
 		return env{}, nil, fmt.Errorf("keel/agentrecord: copy credential file: %w", err)
 	}
+	e.credential = data
 	return e, cleanup, nil
 }
 
 // syncCredential writes a credential the CLI rotated during the recording
 // back to the operator home, so a refresh-token rotation does not sign the
-// operator out. It writes only when the operator file is still the copy.
+// operator out. It writes only when the CLI changed the copy and the
+// operator file still holds the bytes that were copied: a newer operator
+// credential (refreshed by the operator's own CLI during the recording) is
+// never overwritten.
 func (r *Recorder) syncCredential(c Case, e env) {
-	if c.SignedOut {
+	if c.SignedOut || e.credential == nil {
 		return
 	}
 	cred := credentialFiles[c.CLI]
+	rotated, err := os.ReadFile(filepath.Join(e.home, cred.file))
+	if err != nil || bytes.Equal(rotated, e.credential) {
+		return
+	}
 	opHome, err := r.operatorHome()
 	if err != nil {
+		r.logger().Warn("rotated credential not written back: operator home unknown", "cli", c.CLI, "error", err)
 		return
 	}
 	src := filepath.Join(opHome, cred.file)
-	rotated, err := os.ReadFile(filepath.Join(e.home, cred.file))
+	current, err := os.ReadFile(src)
 	if err != nil {
+		r.logger().Warn("rotated credential not written back: operator credential unreadable", "cli", c.CLI, "error", err)
 		return
 	}
-	current, err := os.ReadFile(src)
-	if err != nil || bytes.Equal(current, rotated) {
+	if !bytes.Equal(current, e.credential) {
+		r.logger().Warn("rotated credential not written back: the operator credential changed during the recording; it is kept", "cli", c.CLI)
 		return
 	}
 	tmp := src + ".keel-agent-record"
@@ -275,6 +297,7 @@ func (r *Recorder) syncCredential(c Case, e env) {
 		return
 	}
 	if err := os.Rename(tmp, src); err != nil {
+		_ = os.Remove(tmp)
 		r.logger().Warn("rotated credential not written back", "cli", c.CLI, "error", err)
 		return
 	}
@@ -305,13 +328,15 @@ func gitWorkTree(dir string) string {
 
 // literals are the host-identity values of this recording.
 func (r *Recorder) literals(e env) []Literal {
-	l := []Literal{
-		{e.work, "<workdir>"}, {e.configHome, "<config_home>"}, {e.home, "<config_home>"}, {e.base, "<tmp>"},
+	var l []Literal
+	for _, p := range []Literal{
+		{Value: e.work, Placeholder: "<workdir>"}, {Value: e.configHome, Placeholder: "<config_home>"},
+		{Value: e.home, Placeholder: "<config_home>"}, {Value: e.base, Placeholder: "<tmp>"},
+		{Value: r.CredentialHome, Placeholder: "<home>"},
+	} {
+		l = appendPathLiteral(l, p.Value, p.Placeholder)
 	}
-	if r.CredentialHome != "" {
-		l = append(l, Literal{r.CredentialHome, "<home>"})
-	}
-	return append(l, boxLiterals()...)
+	return append(l, hostIdentity()...)
 }
 
 var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
@@ -438,28 +463,39 @@ func (r *Recorder) run(ctx context.Context, program string, c Case, e env) (reco
 	}, nil
 }
 
-// exchange drives one stdio JSON-RPC or control-protocol session.
+// exchange drives one stdio JSON-RPC or control-protocol session. When the
+// child exits, its stdin pipe is closed, so a write of a later step fails
+// instead of blocking.
 func (r *Recorder) exchange(ctx context.Context, program string, c Case, e env) (recording, error) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	var mu sync.Mutex
 	var transcript bytes.Buffer
 	responses := make(chan string, 64)
+	stepsDone := make(chan struct{})
 	stdout := &watchWriter{onLine: func(line []byte) {
 		mu.Lock()
 		transcript.Write(line)
 		transcript.WriteByte('\n')
 		mu.Unlock()
 		if id := responseID(line); id != "" {
-			responses <- id
+			select {
+			case responses <- id:
+			case <-stepsDone:
+			}
 		}
 	}}
 	inR, inW := io.Pipe()
-	var stop context.CancelFunc
 	done := make(chan struct{})
 	var res procexec.Result
 	var runErr error
 	go func() {
 		defer close(done)
-		res, runErr = r.start(ctx, procexec.Request{Program: program, Args: c.Args, Dir: e.work, Env: e.vars, Stdin: inR, Stdout: stdout, Stderr: io.Discard}, &stop)
+		res, runErr = r.start(ctx, procexec.Request{Program: program, Args: c.Args, Dir: e.work, Env: e.vars, Stdin: inR, Stdout: stdout, Stderr: io.Discard}, nil)
+	}()
+	go func() {
+		<-done
+		_ = inR.CloseWithError(errors.New("the CLI exited"))
 	}()
 	var stepErr error
 	for _, step := range c.Steps {
@@ -479,16 +515,14 @@ func (r *Recorder) exchange(ctx context.Context, program string, c Case, e env) 
 			break
 		}
 	}
+	close(stepsDone)
 	_ = inW.Close()
 	select {
 	case <-done:
 	case <-time.After(15 * time.Second):
-		if stop != nil {
-			stop()
-		}
+		stop()
 		<-done
 	}
-	_ = inR.Close()
 	if stepErr != nil {
 		return recording{}, stepErr
 	}

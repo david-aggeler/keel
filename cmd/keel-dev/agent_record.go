@@ -22,7 +22,7 @@ manifest.json. A derived case names its source recording and the edited fields
 in its manifest. Do not edit these files by hand.
 
 Source: real runs of the installed claude, codex and agy CLIs on the operator box, through the recorder
-Regeneration command: go run ./cmd/keel-dev testdata agent-record <cli> <case>
+Regeneration command: %s
 Reviewed-by: %s
 `
 
@@ -64,7 +64,7 @@ func handleAgentRecord(ctx context.Context, args []string, reviewedBy string) er
 		return err
 	}
 	path := filepath.Join(state.root, filepath.FromSlash(agentrecord.RecordedDir), "README.md")
-	if err := os.WriteFile(path, []byte(fmt.Sprintf(agentRecordReadme, reviewedBy)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(fmt.Sprintf(agentRecordReadme, agentrecord.RegenerationCommand("<cli>", "<case>"), reviewedBy)), 0o644); err != nil {
 		return fmt.Errorf("keel-dev: write %s: %w", path, err)
 	}
 	return nil

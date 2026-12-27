@@ -141,15 +141,12 @@ func TestRecordRunsInEmptyDirWithCredentialOnlyHomeAndAllowList(t *testing.T) {
 func TestRecordRefusesOutputWithFindingsAfterPassThroughSanitizer(t *testing.T) {
 	root := t.TempDir()
 	facts := filepath.Join(t.TempDir(), "facts.txt")
-	host, err := os.Hostname()
-	if err != nil || host == "" {
-		t.Skip("no host name on this box")
-	}
+	host := testHost
 	token := "ghp_" + strings.Repeat("A1b2C3d4E5", 3) + "F6g7H8"
 	body := `{"type":"result","result":"token ` + token + ` on ` + host + `"}`
 	rec := &Recorder{Root: root, Bin: fakeCLI(t, facts, body), CredentialHome: credentialHome(t), ReviewedBy: "agent:test",
 		Sanitize: func(_ *Sanitizer, b []byte) []byte { return b }}
-	err = rec.Record(context.Background(), "claude", "success")
+	err := rec.Record(context.Background(), "claude", "success")
 	if err == nil {
 		t.Fatal("Record succeeded with a token and the host name in its output")
 	}
