@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -25,7 +26,7 @@ func writeStub(t *testing.T, stdout string, exitCode int) string {
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude-stub")
-	script := "#!/bin/sh\n"
+	script := preflightstub.ClaudePrelude()
 	if stdout != "" {
 		script += "cat <<'STUBEOF'\n" + stdout + "\nSTUBEOF\n"
 	}
@@ -40,7 +41,7 @@ func writeArgvStub(t *testing.T, stdout string, exitCode int, argvFile string) s
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude-stub")
-	script := "#!/bin/sh\n"
+	script := preflightstub.ClaudePrelude()
 	script += "printf '%s\\n' \"$@\" > " + shellQuote(argvFile) + "\n"
 	if stdout != "" {
 		script += "cat <<'STUBEOF'\n" + stdout + "\nSTUBEOF\n"
@@ -56,7 +57,7 @@ func writeEnvStub(t *testing.T, stdout string, exitCode int, envFile string) str
 	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "claude-stub")
-	script := "#!/bin/sh\n"
+	script := preflightstub.ClaudePrelude()
 	script += "printf '%s\\n' \"$KEEL_CLAUDE_TEST_OVERRIDE\" \"$KEEL_CLAUDE_TEST_FRESH\" > " + shellQuote(envFile) + "\n"
 	if stdout != "" {
 		script += "cat <<'STUBEOF'\n" + stdout + "\nSTUBEOF\n"
@@ -389,7 +390,10 @@ func TestVersion_RunsBinVersionAndTrims(t *testing.T) {
 
 // DHF-TEST: keel/requirement-56
 func TestVersion_ReturnsErrorOnNonZeroExit(t *testing.T) {
-	stub := writeStub(t, "", 7)
+	stub := filepath.Join(t.TempDir(), "claude-ver")
+	if err := os.WriteFile(stub, []byte("#!/bin/sh\nexit 7\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 
 	got, err := Version(context.Background(), stub)
 	if err == nil {
@@ -468,8 +472,9 @@ func TestRun_UsesStartWithClaudeStreamAdapterAndPreservesResult(t *testing.T) {
 	}
 
 	records := parseJSONLogRecords(t, logBuf.String())
-	start := findLogRecord(t, records, "event_type", "process_start")
-	end := findLogRecord(t, records, "event_type", "process_end")
+	run := runRecords(t, records)
+	start := findLogRecord(t, run, "event_type", "process_start")
+	end := findLogRecord(t, run, "event_type", "process_end")
 	progress := findLogRecord(t, records, "msg", "claude progress")
 
 	commandLine, ok := start["command_line"].(string)
@@ -537,6 +542,30 @@ func parseJSONLogRecords(t *testing.T, logs string) []map[string]any {
 		records = append(records, record)
 	}
 	return records
+}
+
+// runRecords returns the records of the run process only: the process_id of
+// the START record that carries the Preflight snapshot (catalog_size), so
+// the Preflight processes that start before it are left out.
+func runRecords(t *testing.T, records []map[string]any) []map[string]any {
+	t.Helper()
+	var id any
+	for _, record := range records {
+		if _, ok := record["catalog_size"]; ok && record["event_type"] == "process_start" {
+			id = record["process_id"]
+			break
+		}
+	}
+	if id == nil {
+		t.Fatalf("no run process_start with catalog_size in %#v", records)
+	}
+	var out []map[string]any
+	for _, record := range records {
+		if record["process_id"] == id {
+			out = append(out, record)
+		}
+	}
+	return out
 }
 
 func findLogRecord(t *testing.T, records []map[string]any, key string, value string) map[string]any {

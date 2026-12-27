@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -34,7 +35,11 @@ func TestAdapterEnvironmentBoundary(t *testing.T) {
 			if adapter == "codex" {
 				protocol = `{"type":"turn.completed"}`
 			}
-			if err := os.WriteFile(stub, []byte("#!/bin/sh\n/usr/bin/env > '"+file+"'\nprintf '%s\\n' '"+protocol+"'\n"), 0700); err != nil {
+			prelude := preflightstub.ClaudePrelude()
+			if adapter == "codex" {
+				prelude = preflightstub.CodexPrelude()
+			}
+			if err := os.WriteFile(stub, []byte(prelude+"/usr/bin/env > '"+file+"'\nprintf '%s\\n' '"+protocol+"'\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			var env *procexec.Env
@@ -74,7 +79,7 @@ func TestAdapterSecretErrors(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
 		dir := t.TempDir()
 		stub := filepath.Join(dir, "stub")
-		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
+		if err := os.WriteFile(stub, []byte(preflightstub.Both().Prelude()+"printf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		env := procexec.NewEnv().SetSecret("DB_PW", secret.New(canary))
@@ -111,7 +116,11 @@ func TestAdapterProgressSecrets(t *testing.T) {
 		if adapter == "codex" {
 			event = `{"type":"item.completed","item":{"type":"agent_message","text":"` + detail + `"}}`
 		}
-		if err := os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' '"+event+"'\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
+		prelude := preflightstub.ClaudePrelude()
+		if adapter == "codex" {
+			prelude = preflightstub.CodexPrelude()
+		}
+		if err := os.WriteFile(stub, []byte(prelude+"printf '%s\\n' '"+event+"'\nprintf '%s\\n' \"$DB_PW\" >&2\nexit 3\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		env := procexec.NewEnv().SetSecret("DB_PW", secret.New(canary))
@@ -175,7 +184,7 @@ func TestAdapterNilEnvironmentRejectsProxy(t *testing.T) {
 	for _, adapter := range []string{"claude", "codex"} {
 		file := filepath.Join(t.TempDir(), "started")
 		stub := filepath.Join(t.TempDir(), "stub")
-		if err := os.WriteFile(stub, []byte("#!/bin/sh\ntouch '"+file+"'\n"), 0700); err != nil {
+		if err := os.WriteFile(stub, []byte(preflightstub.Both().Prelude()+"touch '"+file+"'\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		var err error

@@ -2,6 +2,7 @@ package claude
 
 import (
 	"context"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,7 +40,7 @@ func writeReplayStub(t *testing.T, caseDir string) string {
 		t.Fatalf("exit.txt: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "claude-replay")
-	script := "#!/bin/sh\n" +
+	script := preflightstub.ClaudePrelude() +
 		"cat " + shellQuote(filepath.Join(caseDir, "stdout.jsonl")) + "\n" +
 		"cat " + shellQuote(filepath.Join(caseDir, "stderr.txt")) + " >&2\n" +
 		"exit " + strconv.Itoa(code) + "\n"

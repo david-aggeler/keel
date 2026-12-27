@@ -3,6 +3,7 @@ package exec_test
 import (
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,7 +106,7 @@ func TestAdaptersAggregateRetainedCapacity(t *testing.T) {
 func retentionStub(t *testing.T, body string) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "adapter-stub")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+	if err := os.WriteFile(bin, []byte(preflightstub.Both().Prelude()+body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return bin
@@ -172,7 +173,10 @@ func TestAdapterVersionsBoundBothStreams(t *testing.T) {
 	}{{"claude", claude.Version}, {"codex", codex.Version}} {
 		for _, stream := range []string{"", " >&2"} {
 			t.Run(version.name+stream, func(t *testing.T) {
-				bin := retentionStub(t, "head -c 65537 /dev/zero"+stream+"\n")
+				bin := filepath.Join(t.TempDir(), "version-stub")
+				if err := os.WriteFile(bin, []byte("#!/bin/sh\nhead -c 65537 /dev/zero"+stream+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
 				out, err := version.call(context.Background(), bin)
 				if out != "" || !errors.Is(err, procexec.ErrOutputLimitExceeded) {
 					t.Fatalf("Version output length = %d, err = %v; want empty and output-limit error", len(out), err)

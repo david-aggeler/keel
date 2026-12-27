@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"errors"
+	"github.com/david-aggeler/keel/exec/internal/preflightstub"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -45,7 +46,7 @@ func writeReplayStub(t *testing.T, caseDir string, exitCode int) string {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "codex-replay")
-	script := "#!/bin/sh\n" +
+	script := preflightstub.CodexPrelude() +
 		"cat > /dev/null\n" +
 		"cat " + shquote(filepath.Join(caseDir, "stdout.jsonl")) + "\n" +
 		"cat " + shquote(filepath.Join(caseDir, "stderr.txt")) + " >&2\n" +
