@@ -214,9 +214,7 @@ func (a *cliAgent) runClaude(ctx context.Context, req Request, attrs []any) (*Re
 		PermissionMode: mode, AllowedTools: req.AllowedTools, Bin: a.cfg.Bin, OutputBudgetBytes: req.OutputBudgetBytes,
 		Env: req.Env, Logger: req.Logger, AllowInconclusivePreflight: req.AllowInconclusivePreflight, StartAttrs: attrs,
 	}
-	if req.OnEvent != nil {
-		nr.OnEvent = func(e claude.Event) { req.OnEvent(Event{Type: e.Type, Raw: e.Raw}) }
-	}
+	nr.OnEvent = forwardEvents(req.OnEvent, claudeEvent)
 	res, err := claude.Run(ctx, nr)
 	if res == nil {
 		return nil, err
@@ -230,9 +228,7 @@ func (a *cliAgent) runCodex(ctx context.Context, req Request, native string, att
 		ExtraArgs: []string{native}, OutputBudgetBytes: req.OutputBudgetBytes, Env: req.Env, Logger: req.Logger,
 		AllowInconclusivePreflight: req.AllowInconclusivePreflight, StartAttrs: attrs,
 	}
-	if req.OnEvent != nil {
-		nr.OnEvent = func(e codex.Event) { req.OnEvent(Event{Type: e.Type, Raw: e.Raw}) }
-	}
+	nr.OnEvent = forwardEvents(req.OnEvent, codexEvent)
 	res, err := codex.Run(ctx, nr)
 	if res == nil {
 		return nil, err
@@ -250,14 +246,34 @@ func (a *cliAgent) runAgy(ctx context.Context, req Request, attrs []any) (*Resul
 		Dir: req.Dir, Timeout: req.Timeout, Bin: a.cfg.Bin, OutputBudgetBytes: req.OutputBudgetBytes, Env: req.Env,
 		Logger: req.Logger, AllowInconclusivePreflight: req.AllowInconclusivePreflight, StartAttrs: attrs,
 	}
-	if req.OnEvent != nil {
-		nr.OnEvent = func(e agy.Event) { req.OnEvent(Event{Type: e.Type, Raw: e.Raw}) }
-	}
+	nr.OnEvent = forwardEvents(req.OnEvent, agyEvent)
 	res, err := agy.Run(ctx, nr)
 	if res == nil {
 		return nil, err
 	}
 	return fromAgy(res), err
+}
+
+func claudeEvent(e claude.Event) Event { return Event{Type: e.Type, Raw: e.Raw} }
+func codexEvent(e codex.Event) Event   { return Event{Type: e.Type, Raw: e.Raw} }
+func agyEvent(e agy.Event) Event       { return Event{Type: e.Type, Raw: e.Raw} }
+
+// toEvents converts the retained native events; nil stays nil.
+func toEvents[E any](es []E, conv func(E) Event) []Event {
+	var out []Event
+	for _, e := range es {
+		out = append(out, conv(e))
+	}
+	return out
+}
+
+// forwardEvents adapts the caller's OnEvent to a native callback; a nil
+// callback stays nil, so the native adapter sees no callback.
+func forwardEvents[E any](cb func(Event), conv func(E) Event) func(E) {
+	if cb == nil {
+		return nil
+	}
+	return func(e E) { cb(conv(e)) }
 }
 
 // limitOr returns the in-run or post-run state when the CLI reported one,
@@ -280,9 +296,7 @@ func fromClaude(r *claude.Result) *Result {
 		Limit: limitOr(r.Limit, r.Preflight),
 		Usage: Usage{Input: r.Usage.InputTokens, Output: r.Usage.OutputTokens, CacheRead: r.Usage.CacheReadInputTokens, CacheCreation: r.Usage.CacheCreationInputTokens},
 	}
-	for _, e := range r.Events {
-		out.Events = append(out.Events, Event{Type: e.Type, Raw: e.Raw})
-	}
+	out.Events = toEvents(r.Events, claudeEvent)
 	if r.Final == nil {
 		return out
 	}
@@ -316,8 +330,8 @@ func fromClaude(r *claude.Result) *Result {
 // DHF-REQ: keel/requirement-232 (keel/ac-1172)
 func fromCodex(r *codex.Result) *Result {
 	out := &Result{SessionID: r.ThreadID, Process: r.Process, Preflight: r.Preflight, Native: r, Limit: limitOr(r.Limit, r.Preflight)}
+	out.Events = toEvents(r.Events, codexEvent)
 	for _, e := range r.Events {
-		out.Events = append(out.Events, Event{Type: e.Type, Raw: e.Raw})
 		var line struct {
 			Type string `json:"type"`
 			Item struct {
@@ -366,9 +380,7 @@ func fromAgy(r *agy.Result) *Result {
 		Limit: r.Preflight.Limit, StructuredOutput: r.StructuredOutput,
 		Usage: Usage{Input: r.Usage.InputTokens, Output: r.Usage.OutputTokens, CacheRead: r.Usage.CacheReadTokens, Reasoning: r.Usage.ThinkingTokens},
 	}
-	for _, e := range r.Events {
-		out.Events = append(out.Events, Event{Type: e.Type, Raw: e.Raw})
-	}
+	out.Events = toEvents(r.Events, agyEvent)
 	if r.Final == nil {
 		return out
 	}
