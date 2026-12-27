@@ -43,3 +43,10 @@ func TestCallerStartAttributes(t *testing.T) {
 		t.Fatal("logger compatibility")
 	}
 }
+
+// Compile-time proof that both loggers satisfy exec.Logger, Warn included.
+// DHF-TEST: keel/requirement-239 (keel/ac-1180)
+var (
+	_ procexec.Logger = (*slog.Logger)(nil)
+	_ procexec.Logger = (*logging.Logger)(nil)
+)
