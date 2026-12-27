@@ -59,7 +59,10 @@ func TestStartupErrorsMaskRunSecrets(t *testing.T) {
 						t.Fatal("start succeeded")
 					}
 					marker := "[REDACTED:" + label + "]"
-					if strings.Contains(err.Error(), raw) || ((api != "codex" || location != "directory") && !strings.Contains(err.Error(), marker)) {
+					// An adapter starts its child in its own process group
+					// (keel/requirement-237); a failed chdir is then reported as
+					// fork/exec of the program, with no directory to mask.
+					if strings.Contains(err.Error(), raw) || ((api == "exec" || location != "directory") && !strings.Contains(err.Error(), marker)) {
 						t.Errorf("returned error is not masked: %s", err)
 					}
 					if strings.Contains(records.String(), raw) {

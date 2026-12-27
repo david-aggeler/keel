@@ -12,6 +12,7 @@ import (
 )
 
 type testProcessLogger interface {
+	Warn(string, ...any)
 	Debug(string, ...any)
 	Error(string, ...any)
 	Info(string, ...any)

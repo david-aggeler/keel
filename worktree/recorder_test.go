@@ -18,6 +18,7 @@ type commandRecorder struct {
 
 func (r *commandRecorder) Debug(string, ...any) {}
 func (r *commandRecorder) Error(string, ...any) {}
+func (r *commandRecorder) Warn(string, ...any)  {}
 
 func (r *commandRecorder) Info(msg string, args ...any) { r.record(msg, args) }
 

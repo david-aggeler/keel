@@ -16,6 +16,7 @@ type errorRecorder struct {
 
 func (r *errorRecorder) Debug(string, ...any) {}
 func (r *errorRecorder) Info(string, ...any)  {}
+func (r *errorRecorder) Warn(string, ...any)  {}
 func (r *errorRecorder) InfoContext(context.Context, string, ...any) {
 }
 func (r *errorRecorder) Error(msg string, _ ...any) {

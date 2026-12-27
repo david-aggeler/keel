@@ -251,3 +251,5 @@ func TestProcessIDStampingLeavesEveryRecordLevelUnchanged(t *testing.T) {
 		})
 	}
 }
+
+func (r *levelRecorder) Warn(msg string, args ...any) { r.record(slog.LevelWarn, msg, args) }

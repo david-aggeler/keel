@@ -348,3 +348,5 @@ func TestEndRecordKillReasonIsPlainString(t *testing.T) {
 		t.Fatalf("process end args %v carry no kill_reason", logger.ends[0])
 	}
 }
+
+func (l *argsLogger) Warn(msg string, args ...any) { l.record(msg, args) }

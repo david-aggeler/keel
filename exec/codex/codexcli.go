@@ -126,8 +126,9 @@ type Request struct {
 // [os.DevNull], the working directory [Request.Dir], and the environment
 // [Request.Env] (or [NewEnv] when nil). It applies a timeout of
 // [Request.Timeout], defaulting to 10 minutes when non-positive, and configures
-// the child in its own process group with [procexec.KillProcessGroupOnCancel]
-// so cancellation or timeout terminates the child process tree. When
+// the child in its own process group with a [procexec.CancelPolicy]: a
+// cancellation or timeout sends SIGTERM to the group and SIGKILL after
+// [procexec.DefaultCancelGrace], so it terminates the child process tree. When
 // [Request.Logger] is non-nil, Run logs process lifecycle records, raw output
 // records, and curated "codex progress" records for non-result events; a nil
 // logger produces no log output. Run holds no shared mutable state and is safe
@@ -218,10 +219,11 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
 		MaxOutputBytes: budget.Limit(),
 		Logger:         req.Logger,
-		// Put the child in its own process group so a cancel/timeout kill reaches
-		// codex's whole subprocess tree, not just the direct child.
-		// DHF-REQ: keel/requirement-190
-		Configure: procexec.KillProcessGroupOnCancel(5 * time.Second),
+		// The child runs in its own process group; a cancel or timeout sends
+		// SIGTERM to the group, then SIGKILL after the grace period, so the
+		// signal reaches codex's whole subprocess tree.
+		// DHF-REQ: keel/requirement-190, keel/requirement-237
+		Cancel: cancelPolicy(),
 	})
 	running = proc
 	close(ready)

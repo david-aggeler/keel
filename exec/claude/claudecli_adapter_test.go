@@ -145,6 +145,7 @@ func (l *sentinelLogger) Info(msg string, _ ...any) {
 
 func (l *sentinelLogger) Debug(string, ...any)                        {}
 func (l *sentinelLogger) Error(string, ...any)                        {}
+func (l *sentinelLogger) Warn(string, ...any)                         {}
 func (l *sentinelLogger) InfoContext(context.Context, string, ...any) {}
 
 // TestRun_ResultSurfacesTerminalEventFieldsAndVerbatimEvent proves the result

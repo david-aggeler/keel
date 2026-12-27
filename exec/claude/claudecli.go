@@ -160,7 +160,9 @@ type resultEvent struct {
 //
 // Run blocks until the child exits and its output drains. It bounds the run
 // with a child context derived from ctx using req.Timeout (3 minutes when
-// non-positive). Canceling ctx or exceeding the timeout ends the child.
+// non-positive). Canceling ctx or exceeding the timeout sends SIGINT to the
+// child's process group, then SIGKILL after [procexec.DefaultCancelGrace]
+// (see [procexec.CancelPolicy]).
 //
 // Run spawns a child process in req.Dir with req.Env (or [NewEnv] when nil)
 // and never modifies the caller environment. It writes process lifecycle and
@@ -256,6 +258,10 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		// DHF-REQ: keel/requirement-81 (keel/ac-494)
 		MaxOutputBytes: budget.Limit(),
 		Logger:         logger,
+		// SIGINT first: claude then reaps its Bash tool child, which runs in
+		// its own session where a group SIGKILL cannot reach it.
+		// DHF-REQ: keel/requirement-237
+		Cancel: cancelPolicy(),
 	})
 	running = proc
 	close(ready)
@@ -321,6 +327,16 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 		Limit:   limit,
 	}
 	res.Final = terminalEvent(res.Events)
+
+	// A canceled run returns the terminal event claude wrote in the grace
+	// period, and the error is still the cancellation. keel/exec decides that
+	// the run was canceled; a cancel that came after the child already exited
+	// does not turn a finished run into a canceled one.
+	// DHF-REQ: keel/requirement-237
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(runErr, ctxErr) {
+		return res, fmt.Errorf("keel/exec/claude: %s: %w — stderr: %s",
+			bin, ctxErr, string(bytes.TrimSpace(stderr.Bytes())))
+	}
 
 	// The success-or-failure decision belongs to keel/exec, not here: this
 	// adapter only supplies claude's per-CLI facts and reports the verdict.
