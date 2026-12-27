@@ -54,12 +54,12 @@ func writeReplayStub(t *testing.T, caseDir string) string {
 	return path
 }
 
-func replay(t *testing.T, name string) (*agy.Result, error, string) {
+func replay(t *testing.T, name string) (res *agy.Result, logs string, err error) {
 	t.Helper()
 	bin := writeReplayStub(t, recordedCase(t, name))
 	logger, buf := captureLogger(t)
-	res, err := agy.Run(context.Background(), agy.Request{Prompt: "replay " + name, Mode: agy.ModeAcceptEdits, Timeout: time.Minute, Bin: bin, Logger: logger})
-	return res, err, buf.String()
+	res, err = agy.Run(context.Background(), agy.Request{Prompt: "replay " + name, Mode: agy.ModeAcceptEdits, Timeout: time.Minute, Bin: bin, Logger: logger})
+	return res, buf.String(), err
 }
 
 // The recorded success run of agy 1.6.4. Expected values are read off the
@@ -67,7 +67,7 @@ func replay(t *testing.T, name string) (*agy.Result, error, string) {
 //
 // DHF-TEST: keel/requirement-233
 func TestReplay_Success(t *testing.T) {
-	res, err, _ := replay(t, "success")
+	res, _, err := replay(t, "success")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -90,7 +90,7 @@ func TestReplay_Success(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-233 (keel/ac-1122)
 func TestReplay_DeniedAction(t *testing.T) {
-	res, err, logs := replay(t, "denied_action")
+	res, logs, err := replay(t, "denied_action")
 	if err == nil || !strings.Contains(err.Error(), procexec.DecideCLIOutcome(0, false, 1).Reason) {
 		t.Fatalf("err = %v, want the denied-action reason", err)
 	}
@@ -108,7 +108,7 @@ func TestReplay_DeniedAction(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-233
 func TestReplay_Interrupt(t *testing.T) {
-	res, err, _ := replay(t, "interrupt")
+	res, _, err := replay(t, "interrupt")
 	if err == nil || !strings.Contains(err.Error(), "exited 1 and its terminal event reported failure") {
 		t.Fatalf("err = %v", err)
 	}
@@ -122,7 +122,7 @@ func TestReplay_Interrupt(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-233
 func TestReplay_ModelNotListed(t *testing.T) {
-	res, err, _ := replay(t, "model_not_listed")
+	res, _, err := replay(t, "model_not_listed")
 	if err == nil || !strings.Contains(err.Error(), "invalid model selection") {
 		t.Fatalf("err = %v, want agy's invalid model text", err)
 	}
@@ -136,7 +136,7 @@ func TestReplay_ModelNotListed(t *testing.T) {
 //
 // DHF-TEST: keel/requirement-233 (keel/ac-1124)
 func TestReplay_UpstreamHTTP400(t *testing.T) {
-	res, err, _ := replay(t, "upstream_http_400")
+	res, _, err := replay(t, "upstream_http_400")
 	if err == nil || !strings.Contains(err.Error(), "exited 3") {
 		t.Fatalf("err = %v, want exited 3", err)
 	}
