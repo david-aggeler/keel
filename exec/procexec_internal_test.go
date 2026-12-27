@@ -469,7 +469,7 @@ func TestLogAtFallsBackToNearestMethodAtOrBelowLevel(t *testing.T) {
 	logAt(logger, slog.LevelInfo, "i")
 	logAt(logger, slog.LevelWarn, "w")
 	logAt(logger, slog.LevelError, "e")
-	want := []string{"DEBUG d", "INFO i", "INFO w", "ERROR e"}
+	want := []string{"DEBUG d", "INFO i", "WARN w", "ERROR e"}
 	if strings.Join(logger.calls, "|") != strings.Join(want, "|") {
 		t.Fatalf("calls = %v, want %v", logger.calls, want)
 	}
@@ -548,3 +548,6 @@ func TestExpandedRedactionRuneBoundary(t *testing.T) {
 		t.Fatalf("invalid UTF-8 record: %+v", l.lines)
 	}
 }
+
+func (l *recordingProcessLogger) Warn(msg string, args ...any) { l.record("WARN", msg, args...) }
+func (l *levelsLogger) Warn(msg string, args ...any)           { l.calls = append(l.calls, "WARN "+msg) }

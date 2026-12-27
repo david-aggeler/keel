@@ -30,6 +30,7 @@ import (
 // Logger is the logging interface used by child processes and adapters.
 // DHF-REQ: keel/requirement-33
 type Logger interface {
+	Warn(msg string, args ...any)
 	Debug(msg string, args ...any)
 	Error(msg string, args ...any)
 	Info(msg string, args ...any)
@@ -49,6 +50,9 @@ var ErrOutputLimitExceeded = errors.New("keel/exec: output limit exceeded")
 // Request describes a plain external command launch. Only Program is required;
 // the zero value of every other field is a usable default.
 type Request struct {
+	// StartAttrs adds redacted caller attributes to START and END.
+	// DHF-REQ: keel/requirement-239
+	StartAttrs []any
 	// Program is the binary to run. When Program contains no path separators,
 	// os/exec resolves it through PATH; otherwise os/exec runs it directly.
 	// An empty Program causes [Start] to fail with an error prefixed with
@@ -219,6 +223,9 @@ type Process struct {
 //
 // DHF-REQ: openbrain/requirement-565, keel/requirement-1, keel/requirement-81, keel/requirement-171, keel/requirement-182, keel/requirement-183
 func Start(ctx context.Context, req Request) (*Process, error) {
+	if err := validateStartAttrs(req.StartAttrs); err != nil {
+		return nil, err
+	}
 	if req.Program == "" {
 		return nil, errors.New("keel/exec: program is required")
 	}
@@ -320,6 +327,9 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 	}, processID)
 	if req.MaxOutputBytes > 0 {
 		startAttrs = append(startAttrs, "max_output_bytes", req.MaxOutputBytes)
+	}
+	for i := 0; i < len(req.StartAttrs); i += 2 {
+		startAttrs = append(startAttrs, req.StartAttrs[i], loggerRedactor(logger).RedactString(fmt.Sprint(req.StartAttrs[i+1])))
 	}
 	logger.InfoContext(ctx, "process start", append([]any{"event_type", "process_start"}, startAttrs...)...)
 
@@ -966,6 +976,8 @@ func logAt(logger Logger, level slog.Level, msg string, args ...any) {
 	switch {
 	case level >= slog.LevelError:
 		logger.Error(msg, args...)
+	case level >= slog.LevelWarn:
+		logger.Warn(msg, args...)
 	case level >= slog.LevelInfo:
 		logger.Info(msg, args...)
 	default:
