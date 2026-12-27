@@ -74,6 +74,19 @@ func TestGateDecide_RefusalOrder(t *testing.T) {
 	}
 }
 
+// TestGateDecide_EmptyCatalogMessage: the refusal of a model against an
+// empty read catalog says the catalog is empty, not an empty list.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1136)
+func TestGateDecide_EmptyCatalogMessage(t *testing.T) {
+	g := Gate{Prefix: "keel/exec/test", VerifiedVersion: "1.0"}
+	res := procexec.PreflightResult{CLIVersion: "1.0", Auth: procexec.AuthStateOK, Model: "m"}
+	err := g.Decide(res, Facts{CatalogRead: true}, nil)
+	if !errors.Is(err, procexec.ErrModelNotListed) || !strings.Contains(err.Error(), "the catalog is empty") || strings.Contains(err.Error(), "listed models: :") {
+		t.Fatalf("Decide = %v; want ErrModelNotListed saying the catalog is empty", err)
+	}
+}
+
 // TestGateDecide_RefusalLogsOneError: every refusal writes one Error record
 // naming its reason; a start that may proceed writes none.
 //

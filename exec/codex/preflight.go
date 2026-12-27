@@ -39,9 +39,9 @@ const (
 )
 
 // unauthorizedStatus matches the backend status 401 as a token of its own
-// (`401 Unauthorized`, `status 401`), never inside a longer number or id
-// such as `4012ms` or `req-4011`.
-var unauthorizedStatus = regexp.MustCompile(`(?:^|[\s:(=])401(?:$|[\s;:,.)])`)
+// (`401 Unauthorized`, `status 401`, `{"status":401}`, `[401]`, `'401'`),
+// never inside a longer number or id such as `4012ms` or `req-4011`.
+var unauthorizedStatus = regexp.MustCompile(`(?:^|[\s:(=\[{"'])401(?:$|[\s;:,.)\]}"'])`)
 
 type rpcError struct {
 	Code    int    `json:"code"`

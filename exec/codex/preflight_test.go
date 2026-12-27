@@ -457,8 +457,8 @@ func TestRun_NonVerdictRefusesWithClosedReason(t *testing.T) {
 		s := newPFStub(t, codexStub(cases[3].steps...), runOK)
 		_, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
 		var pe *procexec.PreflightError
-		if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonUnknownShape || pe.CLIVersion != VerifiedVersion {
-			t.Fatalf("err = %v; want the unknown_shape PreflightError", err)
+		if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonUnknownShape || pe.CLIVersion != VerifiedVersion || pe.Duration <= 0 {
+			t.Fatalf("err = %v; want the unknown_shape PreflightError with version %s and a non-zero duration", err, VerifiedVersion)
 		}
 	})
 	t.Run("direct timeout 0", func(t *testing.T) {
@@ -707,15 +707,32 @@ func TestPreflight_UnauthorizedStatusIsAToken(t *testing.T) {
 	for msg, want := range map[string]procexec.AuthState{
 		"GET https://example.invalid/usage failed: 401 Unauthorized; body=x": procexec.AuthStateFailed,
 		"backend answered status 401":                                        procexec.AuthStateFailed,
+		"usage body [401]":                                                   procexec.AuthStateFailed,
+		"usage body {401}":                                                   procexec.AuthStateFailed,
+		"upstream status '401'":                                              procexec.AuthStateFailed,
 		"upstream timeout after 4012ms":                                      procexec.AuthStateUnknown,
 		"request req-4011 failed":                                            procexec.AuthStateUnknown,
 	} {
 		t.Run(msg, func(t *testing.T) {
 			answer := `{"id":2,"error":{"code":-32603,"message":"` + msg + `"}}`
 			s := newPFStub(t, codexStub(preflightstub.CodexSteps(answer, preflightstub.CodexModels)...), runOK)
-			res, _ := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
+			res, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Timeout: 10 * time.Second})
 			if res.Auth != want {
 				t.Errorf("Auth = %s, want %s", res.Auth, want)
+			}
+			// The answer was read: a failed login is a verdict (nil error);
+			// an unknown one is the auth_unknown non-verdict, not a timeout
+			// or a decode failure that would also leave Auth unknown.
+			var pe *procexec.PreflightError
+			switch want {
+			case procexec.AuthStateFailed:
+				if err != nil {
+					t.Errorf("err = %v; want nil for a failed-login verdict", err)
+				}
+			default:
+				if !errors.As(err, &pe) || pe.Reason != procexec.PreflightFailureReasonAuthUnknown {
+					t.Errorf("err = %v; want the auth_unknown PreflightError", err)
+				}
 			}
 		})
 	}

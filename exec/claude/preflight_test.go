@@ -498,6 +498,41 @@ func TestRun_OptOutStartsOnNonVerdictButNeverOnKnownRefusal(t *testing.T) {
 	}
 }
 
+// TestRun_DecodedCatalogRefusesDespiteUsageNonVerdict: the third Given of
+// keel/ac-1164. initialize answers a two-model catalog without fable;
+// get_usage then gives no verdict (an undecodable answer, or none before the
+// timeout). The decoded catalog is a known refusal input: Run refuses with
+// ErrModelNotListed under the opt-out, and a direct Preflight reports the
+// catalog size and ModelListed false.
+//
+// DHF-TEST: keel/requirement-235 (keel/ac-1164)
+func TestRun_DecodedCatalogRefusesDespiteUsageNonVerdict(t *testing.T) {
+	shortenPreflightTimeout(t, 500*time.Millisecond)
+	init := initAnswer(`{"models":[{"value":"haiku","resolvedModel":"claude-haiku-5-5","displayName":"Haiku"},{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus"}],"account":{"apiProvider":"firstParty"}}`)
+	for name, usageSteps := range map[string][]string{
+		"get_usage does not decode": {preflightstub.Read, preflightstub.Write("not json")},
+		"get_usage never answers":   {preflightstub.Read, preflightstub.Sleep("5")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := preflightstub.Claude()
+			st.Steps = append([]string{preflightstub.Read, preflightstub.Write(init)}, usageSteps...)
+			s := newPFStub(t, st, runOK)
+			_, err := run(t, s, Request{AllowInconclusivePreflight: true, Model: "fable"})
+			if !errors.Is(err, procexec.ErrModelNotListed) || errors.Is(err, procexec.ErrPreflightFailed) || s.runStarts(t) != 0 {
+				t.Fatalf("Run err = %v, run starts %d; want ErrModelNotListed only and 0", err, s.runStarts(t))
+			}
+			res, err := Preflight(context.Background(), procexec.PreflightRequest{Bin: s.bin, Model: "fable", Timeout: 500 * time.Millisecond})
+			var pe *procexec.PreflightError
+			if !errors.As(err, &pe) {
+				t.Fatalf("Preflight err = %v; want a *PreflightError for the get_usage non-verdict", err)
+			}
+			if res.CatalogSize != 2 || res.ModelListed {
+				t.Errorf("PreflightResult CatalogSize %d, ModelListed %v; want 2 and false", res.CatalogSize, res.ModelListed)
+			}
+		})
+	}
+}
+
 // TestRun_InapplicableFullWindowStarts: a Fable-scoped window at 100 with
 // model haiku, and an account window at 100 with extra usage enabled.
 //

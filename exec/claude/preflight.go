@@ -178,6 +178,18 @@ func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.
 	}
 	catalog := *init.Models
 
+	// The catalog and the model match (value or resolvedModel). A decoded
+	// catalog is a known refusal input, so it is recorded before get_usage:
+	// a get_usage without a verdict must not drop it (keel/ac-1164).
+	// DHF-REQ: keel/requirement-235
+	names := make([]string, 0, len(catalog))
+	for _, m := range catalog {
+		names = append(names, m.Value)
+	}
+	a.MarkCatalogRead(names)
+	listed, displayNames := modelDisplayNames(catalog, req.Model)
+	a.Res.ModelListed = req.Model == "" || listed
+
 	raw, err = c.request("get_usage")
 	if err != nil {
 		return fail(err)
@@ -190,16 +202,6 @@ func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.
 		return fail(preflight.NewFail(procexec.PreflightFailureReasonUnknownShape, "get_usage: response has no rate_limits_available"))
 	}
 	_, _ = s.Wait()
-
-	// The catalog and the model match (value or resolvedModel).
-	// DHF-REQ: keel/requirement-235
-	names := make([]string, 0, len(catalog))
-	for _, m := range catalog {
-		names = append(names, m.Value)
-	}
-	a.MarkCatalogRead(names)
-	listed, displayNames := modelDisplayNames(catalog, req.Model)
-	a.Res.ModelListed = req.Model == "" || listed
 
 	// The auth table (keel/requirement-235).
 	switch {

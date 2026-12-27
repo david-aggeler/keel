@@ -90,8 +90,12 @@ func (g Gate) Decide(res procexec.PreflightResult, facts Facts, pfErr error) err
 	}
 	if res.Model != "" && facts.CatalogRead && !res.ModelListed {
 		if res.CLIVersion == g.VerifiedVersion {
-			return refuse("model_not_listed", fmt.Errorf("%s: preflight: model %q is not in the catalog; listed models: %s: %w",
-				g.Prefix, res.Model, strings.Join(facts.Catalog, ", "), procexec.ErrModelNotListed))
+			listed := "the catalog is empty"
+			if len(facts.Catalog) > 0 {
+				listed = "listed models: " + strings.Join(facts.Catalog, ", ")
+			}
+			return refuse("model_not_listed", fmt.Errorf("%s: preflight: model %q is not in the catalog; %s: %w",
+				g.Prefix, res.Model, listed, procexec.ErrModelNotListed))
 		}
 	}
 	if res.CLIVersion != g.VerifiedVersion {
