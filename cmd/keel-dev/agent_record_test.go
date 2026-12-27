@@ -48,6 +48,22 @@ func TestRecordedFixtureSet(t *testing.T) {
 	}
 }
 
+// TestRecordedFixturesReplayed is the gate replay check over the committed
+// tree: every planted case directory is named by a test of its adapter
+// package.
+//
+// DHF-TEST: keel/requirement-238 (keel/ac-1187)
+func TestRecordedFixturesReplayed(t *testing.T) {
+	root := repoRootForTest(t)
+	files, err := listTrackedFiles(context.Background(), logging.Discard(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agentrecord.CheckReplayTests(root, files); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // DHF-TEST: keel/requirement-238
 func TestAgentRecordRefusesUnknownCase(t *testing.T) {
 	ctx := withRunState(context.Background(), logging.Discard(), nil, t.TempDir())
