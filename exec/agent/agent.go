@@ -34,9 +34,13 @@ type Permission string
 const (
 	// PermissionAuto: the CLI's own automatic review decides each action. An
 	// action the review rejects is a denial and fails the run.
+	//
+	// DHF-REQ: keel/requirement-232
 	PermissionAuto Permission = "auto"
 	// PermissionBypass: the CLI's native bypass mode. Deny rules the CLI
 	// enforces still apply, and a reported denial fails the run.
+	//
+	// DHF-REQ: keel/requirement-232
 	PermissionBypass Permission = "bypass"
 )
 
@@ -103,11 +107,16 @@ type Request struct {
 //
 // DHF-REQ: keel/requirement-232
 type Usage struct {
-	Input         int
-	Output        int
-	CacheRead     int
+	// Input is the input tokens not read from or written to the cache.
+	Input int
+	// Output is the generated output tokens.
+	Output int
+	// CacheRead is the input tokens read from the cache.
+	CacheRead int
+	// CacheCreation is the input tokens written to the cache.
 	CacheCreation int
-	Reasoning     int
+	// Reasoning is the reasoning (thinking) output tokens.
+	Reasoning int
 }
 
 // Event is one decoded event of the native stream.

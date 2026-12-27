@@ -19,38 +19,62 @@ type Capability string
 const (
 	// CapabilityTurnLimit: Request.MaxTurns is passed to the CLI and the CLI
 	// stops at that count.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityTurnLimit Capability = "turn_limit"
 	// CapabilityCostReport: Result.CostUSD carries the cost the CLI reports.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityCostReport Capability = "cost_report"
 	// CapabilityLimitTelemetry: the CLI reports its usage-limit state during
 	// the run, and Result.Limit carries the last observed state.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityLimitTelemetry Capability = "limit_telemetry"
 	// CapabilityQuotaPreflight: Preflight reads the account quota with no
 	// model call.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityQuotaPreflight Capability = "quota_preflight"
 	// CapabilityAuthPreflight: Preflight tells a working login from a missing
 	// one and from a login the backend refuses, with no model call.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityAuthPreflight Capability = "auth_preflight"
 	// CapabilityDenialReport: Result.Denials carries each action the CLI
 	// refused for lack of permission, and their count fails the run.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityDenialReport Capability = "denial_report"
 	// CapabilityToolAllowList: Request.AllowedTools is passed to the CLI as
 	// its allow list.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityToolAllowList Capability = "tool_allow_list"
 	// CapabilityResume: Request.Resume continues an existing session. No
 	// agent declares it; Run always refuses Request.Resume.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityResume Capability = "resume"
 	// CapabilityStructuredOutput: Request.JSONSchema is passed to the CLI and
 	// Result.StructuredOutput carries the parsed output.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityStructuredOutput Capability = "structured_output"
 	// CapabilityGracefulCancel: a context cancel first sends the adapter's
 	// cancel signal.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityGracefulCancel Capability = "graceful_cancel"
 	// CapabilityMultiTurn: the native adapter offers a multi-turn session.
 	// The facade itself has no session method.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityMultiTurn Capability = "multi_turn"
 	// CapabilityInferenceProbe: ProbeInference runs a recipe a live smoke
 	// verified. No agent declares it yet.
+	//
+	// DHF-REQ: keel/requirement-232
 	CapabilityInferenceProbe Capability = "inference_probe"
 )
 
