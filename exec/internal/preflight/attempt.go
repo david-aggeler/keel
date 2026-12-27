@@ -67,9 +67,9 @@ type Attempt struct {
 
 // Begin runs the shared prologue of a Preflight: it refuses a Timeout of 0
 // or less before any process starts, applies the default binary and env,
-// starts the Preflight deadline and reads `<bin> --version`. The caller
-// defers Close and returns Res, Facts and the error when the error is not
-// nil.
+// starts the Preflight deadline and reads `<bin> --version`. On an error
+// the deadline is already released and the caller returns Res, Facts and
+// the error; otherwise the caller defers Close.
 //
 // A --version that fails without a timeout leaves CLIVersion empty and logs
 // one Warn with the cause; Gate.Decide then treats the version as
@@ -96,7 +96,9 @@ func Begin(parent context.Context, prefix, defaultBin string, newEnv func() *pro
 	a.Res.CLIVersion = version
 	if err != nil {
 		if a.Ctx.Err() != nil {
-			return a, a.Fail(NewFail(procexec.PreflightFailureReasonTimeout, "--version: "+err.Error()))
+			ferr := a.Fail(NewFail(procexec.PreflightFailureReasonTimeout, "--version: "+err.Error()))
+			a.cancel()
+			return a, ferr
 		}
 		log := req.Logger
 		if logsink.Absent(log) {

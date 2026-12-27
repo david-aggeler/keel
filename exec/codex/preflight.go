@@ -248,10 +248,10 @@ func Preflight(ctx context.Context, req procexec.PreflightRequest) (procexec.Pre
 
 func preflightRun(ctx context.Context, req procexec.PreflightRequest) (procexec.PreflightResult, preflight.Facts, error) {
 	a, err := preflight.Begin(ctx, "keel/exec/codex", "codex", NewEnv, req)
-	defer a.Close()
 	if err != nil {
 		return a.Res, a.Facts, err
 	}
+	defer a.Close()
 
 	app, err := startAppServer(a.Ctx, a.Bin, req.Dir, a.Env, req.Logger)
 	if err != nil {

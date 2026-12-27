@@ -18,10 +18,10 @@ func TestBegin_FailedVersionWarnsOnce(t *testing.T) {
 	l, buf := capture(t)
 	a, err := Begin(context.Background(), "keel/exec/test", "cli", procexec.NewEnv,
 		procexec.PreflightRequest{Bin: script(t, "exit 3\n"), Timeout: 10 * time.Second, Logger: l})
-	defer a.Close()
 	if err != nil || a.Res.CLIVersion != "" {
 		t.Fatalf("Begin = %q, %v; want empty version and nil", a.Res.CLIVersion, err)
 	}
+	defer a.Close()
 	if n := strings.Count(buf.String(), "preflight --version failed"); n != 1 {
 		t.Errorf("--version Warn records = %d, want 1: %s", n, buf.String())
 	}
