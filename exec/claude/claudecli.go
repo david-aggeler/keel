@@ -31,15 +31,21 @@ type PermissionMode string
 const (
 	// PermissionModeDontAsk refuses every action that is not allowed up front.
 	// Run passes --permission-mode dontAsk --permission-prompts none.
+	//
+	// DHF-REQ: keel/requirement-135
 	PermissionModeDontAsk PermissionMode = "dontAsk"
 	// PermissionModeBypassPermissions is claude's native bypass mode. Deny
 	// rules that claude enforces still apply. Run passes
 	// --permission-mode bypassPermissions.
+	//
+	// DHF-REQ: keel/requirement-135
 	PermissionModeBypassPermissions PermissionMode = "bypassPermissions"
 	// PermissionModeAuto lets claude's automatic review decide each action.
 	// Run refuses it with [ErrPermissionModeNotVerified] until a headless probe
 	// shows how a rejection by that review is reported, so the adapter can
 	// count it as a denial. When enabled, Run passes --permission-mode auto.
+	//
+	// DHF-REQ: keel/requirement-135
 	PermissionModeAuto PermissionMode = "auto"
 )
 
