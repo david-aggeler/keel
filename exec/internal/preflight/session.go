@@ -95,19 +95,21 @@ func (w *sessionWriter) Write(p []byte) (int, error) {
 	if s.size > maxSessionBytes {
 		return 0, ErrSessionOverflow
 	}
-	data := append(s.tail, p...)
-	for {
-		i := bytes.IndexByte(data, '\n')
+	// Only the new chunk is scanned; the partial line grows by amortized
+	// append, so a long line costs linear time.
+	for rest := p; len(rest) > 0; {
+		i := bytes.IndexByte(rest, '\n')
 		if i < 0 {
+			s.tail = append(s.tail, rest...)
 			break
 		}
-		line := bytes.TrimSpace(data[:i])
-		if len(line) > 0 {
+		s.tail = append(s.tail, rest[:i]...)
+		if line := bytes.TrimSpace(s.tail); len(line) > 0 {
 			s.lines = append(s.lines, append([]byte(nil), line...))
 		}
-		data = data[i+1:]
+		s.tail = s.tail[:0]
+		rest = rest[i+1:]
 	}
-	s.tail = append([]byte(nil), data...)
 	s.signal()
 	return len(p), nil
 }
