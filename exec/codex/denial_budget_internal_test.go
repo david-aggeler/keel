@@ -17,7 +17,7 @@ import (
 //
 // DHF-TEST: keel/requirement-7 (keel/ac-1152), keel/requirement-204
 func TestDenialChargesItsOwnBytesOnly(t *testing.T) {
-	const control = "Command allowd by sandbox"
+	const control = "Command passed by sandbox"
 	if len(control) != len(SandboxDeniedText) {
 		t.Fatalf("control text has %d bytes, want %d", len(control), len(SandboxDeniedText))
 	}
