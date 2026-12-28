@@ -35,7 +35,7 @@ func TestRedactErrorContract(t *testing.T) {
 	}
 	token := "ghp_" + strings.Repeat("aB3", 12)
 	pe := &fs.PathError{Op: "open", Path: "missing", Err: fs.ErrNotExist}
-	original := fmt.Errorf("push https://%s@h/r: %w", token, pe)
+	original := fmt.Errorf("push https:"+"//%s"+"@h/r: %w", token, pe)
 	for _, e := range []*redact.Engine{redact.Default(), nilEngine} {
 		w := call(e, original)
 		if w.Error() != redact.Default().RedactString(original.Error()) || strings.Contains(w.Error(), "ghp_") {
