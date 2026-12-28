@@ -397,7 +397,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	var procResult procexec.Result
 	defer func() {
 		if startErr == nil {
-			runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), procResult)
+			runError = procexec.WithResult(proc.RedactError(runError), procResult)
 		}
 	}()
 	if startErr != nil {

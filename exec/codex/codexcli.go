@@ -327,7 +327,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 
 	res.Process = processResult
 	defer func() {
-		runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), processResult)
+		runError = procexec.WithResult(proc.RedactError(runError), processResult)
 	}()
 	if n := len(res.Events); n > 0 {
 		res.LastEvent = &res.Events[n-1]

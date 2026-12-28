@@ -12,7 +12,6 @@ import (
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
 	"github.com/david-aggeler/keel/exec/internal/preflight"
 	"github.com/david-aggeler/keel/exec/internal/retention"
@@ -308,7 +307,7 @@ func (s *Session) wait() {
 		s.deliverLocked(turnOutcome{
 			turn: TurnResult{SessionEnded: true},
 			// Redacted as Run and Close redact: stderr may carry a secret.
-			err: adapterenv.RedactError(err, s.proc.RedactString),
+			err: s.proc.RedactError(err),
 		})
 		s.logger.Warn("agy session ended before the turn's result", "exit_code", res.ExitCode)
 	} else if decodeErr != nil {
@@ -469,9 +468,8 @@ func (s *Session) Close() (SessionResult, error) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.waitErr != nil {
-			s.closeErr = procexec.WithResult(adapterenv.RedactError(
-				fmt.Errorf("keel/exec/agy: %s session: %w — stderr: %s", s.bin, s.waitErr, s.stderrText()),
-				s.proc.RedactString), s.procResult)
+			s.closeErr = procexec.WithResult(s.proc.RedactError(
+				fmt.Errorf("keel/exec/agy: %s session: %w — stderr: %s", s.bin, s.waitErr, s.stderrText())), s.procResult)
 		}
 	})
 	<-s.exited
