@@ -461,7 +461,7 @@ func Start(ctx context.Context, req Request) (*Process, error) {
 		logAt(logger, failure, "process end", endArgs(startAttrs, started, "error", err.Error())...)
 		// DHF-REQ: keel/requirement-211
 		cause := fmt.Errorf("keel/exec: start %s: %w", req.Program, err)
-		return nil, &maskedStartError{cause: cause, text: loggerRedactor(logger).RedactString(cause.Error())}
+		return nil, loggerRedactor(logger).RedactError(cause)
 	}
 
 	p := &Process{
@@ -1277,14 +1277,12 @@ func (w *captureWriter) byteCount() int64 {
 // DHF-REQ: keel/requirement-211
 func (p *Process) RedactString(s string) string { return loggerRedactor(p.logger).RedactString(s) }
 
-// maskedStartError protects the displayed text while retaining the original cause.
-type maskedStartError struct {
-	cause error
-	text  string
-}
-
-func (e *maskedStartError) Error() string { return e.text }
-func (e *maskedStartError) Unwrap() error { return e.cause }
+// RedactError masks error text with this run's current engine while preserving
+// its cause for errors.Is and errors.As. Nil and clean errors are unchanged.
+// Unwrapping the result exposes the original text.
+//
+// DHF-REQ: keel/requirement-242
+func (p *Process) RedactError(err error) error { return loggerRedactor(p.logger).RedactError(err) }
 
 // KillReason describes why keel ended a child.
 // DHF-REQ: keel/requirement-33

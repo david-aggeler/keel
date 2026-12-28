@@ -10,7 +10,6 @@ import (
 	"time"
 
 	procexec "github.com/david-aggeler/keel/exec"
-	"github.com/david-aggeler/keel/exec/internal/adapterenv"
 	"github.com/david-aggeler/keel/exec/internal/logsink"
 	"github.com/david-aggeler/keel/exec/internal/permgate"
 	"github.com/david-aggeler/keel/exec/internal/preflight"
@@ -400,7 +399,7 @@ func Run(ctx context.Context, req Request) (result *Result, runError error) {
 	var procResult procexec.Result
 	defer func() {
 		if startErr == nil {
-			runError = procexec.WithResult(adapterenv.RedactError(runError, proc.RedactString), procResult)
+			runError = procexec.WithResult(proc.RedactError(runError), procResult)
 		}
 	}()
 	if startErr != nil {

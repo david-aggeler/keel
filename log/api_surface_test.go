@@ -260,3 +260,90 @@ func TestOnlyOperationalErrorExported(t *testing.T) {
 		}
 	}
 }
+
+// DHF-TEST: keel/requirement-242, keel/ac-1201
+func TestRedactedErrorCanonical(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	root := filepath.Join(filepath.Dir(file), "..")
+	methods := map[string]map[string]bool{}
+	var functions []*ast.FuncDecl
+	for _, pkg := range []string{"redact", "exec", "exec/internal/adapterenv"} {
+		files, err := filepath.Glob(filepath.Join(root, pkg, "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("package %s: %v", pkg, err)
+		}
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(parsed, func(n ast.Node) bool {
+				if typ, ok := n.(*ast.TypeSpec); ok && ((pkg == "exec" && typ.Name.Name == "maskedStartError") || (pkg == "exec/internal/adapterenv" && typ.Name.Name == "maskedError")) {
+					t.Errorf("internal wrapper remains: %s", typ.Name)
+				}
+				return true
+			})
+			for _, decl := range parsed.Decls {
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				if pkg == "exec/internal/adapterenv" && fn.Recv == nil && fn.Name.Name == "RedactError" {
+					t.Error("adapterenv.RedactError remains")
+				}
+				if pkg != "redact" {
+					continue
+				}
+				functions = append(functions, fn)
+				if fn.Recv == nil || fn.Type.Params.NumFields() != 0 || fn.Type.Results.NumFields() != 1 {
+					continue
+				}
+				result, ok := fn.Type.Results.List[0].Type.(*ast.Ident)
+				if !ok || !((fn.Name.Name == "Error" && result.Name == "string") || (fn.Name.Name == "Unwrap" && result.Name == "error")) {
+					continue
+				}
+				name := receiverName(fn.Recv.List[0].Type)
+				if methods[name] == nil {
+					methods[name] = map[string]bool{}
+				}
+				methods[name][fn.Name.Name] = true
+			}
+		}
+	}
+	var wrappers []string
+	for name, m := range methods {
+		if m["Error"] && m["Unwrap"] {
+			wrappers = append(wrappers, name)
+		}
+	}
+	if len(wrappers) != 1 {
+		t.Fatalf("Error+Unwrap types = %v; want exactly one", wrappers)
+	}
+	name := wrappers[0]
+	if ast.IsExported(name) {
+		t.Errorf("wrapper %s is exported", name)
+	}
+	constructors := 0
+	for _, fn := range functions {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			id, ok := n.(*ast.Ident)
+			if !ok || id.Name != name {
+				return true
+			}
+			if fn.Recv == nil || receiverName(fn.Recv.List[0].Type) != "Engine" || fn.Name.Name != "RedactError" {
+				t.Errorf("%s references wrapper type outside Engine.RedactError", fn.Name)
+			}
+			constructors++
+			return true
+		})
+	}
+	if constructors == 0 {
+		t.Error("wrapper has no constructor")
+	}
+}
