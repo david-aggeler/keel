@@ -162,3 +162,31 @@ func (e *PreflightError) Error() string {
 
 // Unwrap returns [ErrPreflightFailed].
 func (e *PreflightError) Unwrap() error { return ErrPreflightFailed }
+
+// LimitReachedError is the Preflight refusal for an exhausted limit window.
+// It wraps [ErrLimitReached]. A limit that a started run reports itself is
+// not a LimitReachedError.
+//
+// DHF-REQ: keel/requirement-235
+type LimitReachedError struct {
+	// Windows is every exhausted window that applies to the run's model, in
+	// the order the CLI reported them.
+	Windows []LimitWindow
+}
+
+// Error names the first of Windows, its scope and its used percentage.
+// With no window it is the text of [ErrLimitReached].
+func (e *LimitReachedError) Error() string {
+	if len(e.Windows) == 0 {
+		return ErrLimitReached.Error()
+	}
+	w := e.Windows[0]
+	scope := ""
+	if w.Scope != "" {
+		scope = fmt.Sprintf(" (scope %q)", w.Scope)
+	}
+	return fmt.Sprintf("limit window %q%s is at %.0f%%: %s", w.Name, scope, w.UsedFraction*100, ErrLimitReached.Error())
+}
+
+// Unwrap returns [ErrLimitReached].
+func (e *LimitReachedError) Unwrap() error { return ErrLimitReached }

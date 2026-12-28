@@ -29,3 +29,21 @@ func TestPreflightError(t *testing.T) {
 		t.Errorf("DefaultPreflightTimeout = %s, want 30s", procexec.DefaultPreflightTimeout)
 	}
 }
+
+// TestLimitReachedErrorEmptyWindows: a LimitReachedError with no window
+// renders the ErrLimitReached text instead of panicking, and still wraps
+// ErrLimitReached only.
+//
+// DHF-TEST: keel/requirement-235
+func TestLimitReachedErrorEmptyWindows(t *testing.T) {
+	err := error(&procexec.LimitReachedError{})
+	if err.Error() != "keel/exec: executor usage limit reached" {
+		t.Errorf("Error() = %q", err.Error())
+	}
+	if !errors.Is(err, procexec.ErrLimitReached) {
+		t.Error("errors.Is ErrLimitReached = false")
+	}
+	if errors.Is(err, procexec.ErrPreflightFailed) {
+		t.Error("errors.Is ErrPreflightFailed = true")
+	}
+}
