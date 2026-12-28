@@ -80,13 +80,9 @@ func (g Gate) Decide(res procexec.PreflightResult, facts Facts, pfErr error) err
 		return refuse("auth_failed", fmt.Errorf("%s: preflight: %s: %w", g.Prefix, detail, procexec.ErrAuthFailed))
 	}
 	if len(facts.Exhausted) > 0 {
-		w := facts.Exhausted[0]
-		scope := ""
-		if w.Scope != "" {
-			scope = fmt.Sprintf(" (scope %q)", w.Scope)
-		}
-		return refuse("limit_reached", fmt.Errorf("%s: preflight: limit window %q%s is at %.0f%%: %w",
-			g.Prefix, w.Name, scope, w.UsedFraction*100, procexec.ErrLimitReached))
+		// DHF-REQ: keel/requirement-235 (keel/ac-1202)
+		le := &procexec.LimitReachedError{Windows: append([]procexec.LimitWindow(nil), facts.Exhausted...)}
+		return refuse("limit_reached", fmt.Errorf("%s: preflight: %w", g.Prefix, le))
 	}
 	if res.Model != "" && facts.CatalogRead && !res.ModelListed {
 		if res.CLIVersion == g.VerifiedVersion {
