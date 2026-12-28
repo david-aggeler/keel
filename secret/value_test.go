@@ -222,6 +222,7 @@ func methodNames(t reflect.Type) []string {
 func sorted(s ...string) []string { slices.Sort(s); return s }
 
 // DHF-TEST: keel/requirement-225, keel/requirement-230, keel/ac-956
+// DHF-TEST: keel/requirement-240
 func TestExportedSurfaceIsExact(t *testing.T) {
 	valueMethods := []string{"ApplyBasic", "ApplyBearer", "Cleartext", "Format", "IsSet", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "Matches", "String", "Use"}
 	urlMethods := []string{"Cleartext", "Format", "Host", "IsSet", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "Scheme", "String", "Use", "WithMaskedAuthority", "WithMaskedQuery", "WithSecretQueryKeys"}
@@ -236,7 +237,7 @@ func TestExportedSurfaceIsExact(t *testing.T) {
 		{reflect.TypeFor[secret.Cleartext](), sorted("Format", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "String")},
 		{reflect.TypeFor[*secret.Cleartext](), sorted("Format", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "String")},
 		{reflect.TypeFor[secret.URLBuilder](), nil},
-		{reflect.TypeFor[*secret.URLBuilder](), sorted("AddQuery", "AddSecretQuery", "Build", "Format", "LogValue", "MarshalJSON", "String", "WithMaskedQuery")},
+		{reflect.TypeFor[*secret.URLBuilder](), sorted("AddQuery", "AddSecretQuery", "Build", "Format", "LogValue", "MarshalJSON", "String", "WithMaskedQuery", "WithUserPassword")},
 	} {
 		if got := methodNames(tc.typ); !slices.Equal(got, tc.want) {
 			t.Errorf("%v methods = %v, want %v", tc.typ, got, tc.want)
