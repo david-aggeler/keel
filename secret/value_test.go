@@ -225,7 +225,7 @@ func sorted(s ...string) []string { slices.Sort(s); return s }
 // DHF-TEST: keel/requirement-240
 func TestExportedSurfaceIsExact(t *testing.T) {
 	valueMethods := []string{"ApplyBasic", "ApplyBearer", "Cleartext", "Format", "IsSet", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "Matches", "String", "Use"}
-	urlMethods := []string{"Cleartext", "Format", "Host", "IsSet", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "Scheme", "String", "Use", "WithMaskedAuthority", "WithMaskedQuery", "WithSecretQueryKeys"}
+	urlMethods := []string{"Address", "Cleartext", "Format", "Host", "IsSet", "IsZero", "LogValue", "MarshalJSON", "MarshalText", "Scheme", "String", "Use", "WithMaskedAuthority", "WithMaskedQuery", "WithSecretQueryKeys"}
 	for _, tc := range []struct {
 		typ  reflect.Type
 		want []string
