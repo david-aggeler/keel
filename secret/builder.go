@@ -16,6 +16,8 @@ import (
 var (
 	errCheckerNil   = errors.New("keel/secret: checker is nil")
 	errBaseFragment = errors.New("keel/secret: base URL has a fragment")
+	errUserTwice    = errors.New("keel/secret: user and password set twice")
+	errBaseUserinfo = errors.New("keel/secret: base URL already has userinfo")
 )
 
 // Checker reports a secret in b with a non-nil error. *redact.Engine
@@ -36,6 +38,10 @@ type builderState struct {
 	base        string
 	pairs       []builderPair
 	maskedQuery bool
+
+	user      string
+	password  Value
+	userCalls int
 }
 
 type builderPair struct {
@@ -77,6 +83,20 @@ func (b *URLBuilder) AddSecretQuery(key string, v Value) *URLBuilder {
 	return b
 }
 
+// WithUserPassword sets the userinfo of the built URL and returns the
+// receiver. The user is plain text; the builder reads the password through
+// Use only in Build. Build writes url.UserPassword(user, password).String()
+// and '@' directly after "<scheme>://" of the base. A second call makes Build
+// fail.
+//
+// DHF-REQ: keel/requirement-240
+func (b *URLBuilder) WithUserPassword(user string, password Value) *URLBuilder {
+	st := b.state()
+	st.user, st.password = user, password
+	st.userCalls++
+	return b
+}
+
 // WithMaskedQuery sets the masked-query property of the URL that Build
 // returns, and returns the receiver.
 func (b *URLBuilder) WithMaskedQuery() *URLBuilder {
@@ -97,16 +117,21 @@ type queryItem struct {
 // The result equals ParseURL of that text, then WithSecretQueryKeys with the
 // keys of AddSecretQuery, then WithMaskedQuery when the builder has it.
 //
-// The checks run in this order, each over all pairs before the next: nil
-// checker; base empty or refused by ParseURL; base with a fragment; a base
-// pair that does not decode; an empty appended key; a key that c flags; a key
-// that is both plain and secret; an unset secret; a key or value with a
-// redaction marker; a base value that c flags; an AddQuery value that c
-// flags. An error wraps the checker's error but holds none of its text and no
-// byte of a value. On an error Build returns the zero URL. Build does not
-// change the builder and registers nothing.
+// With WithUserPassword, the userinfo follows "<scheme>://" of the base.
 //
-// DHF-REQ: keel/requirement-230
+// The checks run in this order, each over all its inputs before the next:
+// nil checker; base empty or refused by ParseURL; base with a fragment; a
+// second WithUserPassword call; a base with userinfo when WithUserPassword
+// was called; a base pair that does not decode; an empty appended key; a user
+// that c flags; a key that c flags; a key that is both plain and secret; an
+// unset password; an unset query secret; a user or password with a redaction
+// marker; a key or value with a redaction marker; a base value that c flags;
+// an AddQuery value that c flags. An error wraps the checker's error but
+// holds none of its text and no byte of a value, user or password. On an
+// error Build returns the zero URL. Build does not change the builder and
+// registers nothing.
+//
+// DHF-REQ: keel/requirement-230, keel/requirement-240
 func (b *URLBuilder) Build(c Checker) (URL, error) {
 	if c == nil {
 		return URL{}, errCheckerNil
@@ -122,6 +147,13 @@ func (b *URLBuilder) Build(c Checker) (URL, error) {
 	if strings.IndexByte(st.base, '#') >= 0 {
 		return URL{}, errBaseFragment
 	}
+	if st.userCalls > 1 {
+		return URL{}, errUserTwice
+	}
+	authStart := len(base.scheme) + len("://")
+	if st.userCalls == 1 && strings.IndexByte(st.base[authStart:base.authEnd], '@') >= 0 {
+		return URL{}, errBaseUserinfo
+	}
 	var items []queryItem
 	for _, p := range redaction.QueryPairs(base.query()) {
 		if p.Err() != nil {
@@ -135,13 +167,19 @@ func (b *URLBuilder) Build(c Checker) (URL, error) {
 		}
 		items = append(items, queryItem{key: p.key, rawKey: p.key, value: p.value, rawValue: p.value, pair: p})
 	}
-	if err := checkBuildItems(c, items); err != nil {
+	if err := checkBuildItems(c, st, items); err != nil {
 		return URL{}, err
 	}
-	return assemble(st, items)
+	return assemble(st, authStart, items)
 }
 
-func checkBuildItems(c Checker, items []queryItem) error {
+func checkBuildItems(c Checker, st *builderState, items []queryItem) error {
+	hasUser := st.userCalls == 1
+	if hasUser {
+		if err := checkText(c, st.user, url.User(st.user).String()); err != nil {
+			return &wrapError{msg: "keel/secret: URL user holds a secret", cause: err}
+		}
+	}
 	for i, it := range items {
 		if err := checkText(c, it.key, it.rawKey); err != nil {
 			return &wrapError{msg: fmt.Sprintf("keel/secret: query key at position %d holds a secret", i+1), cause: err}
@@ -160,9 +198,25 @@ func checkBuildItems(c Checker, items []queryItem) error {
 			return fmt.Errorf("keel/secret: query parameter %s is both plain and secret", strconv.Quote(it.key))
 		}
 	}
+	if hasUser && !st.password.IsSet() {
+		return &wrapError{msg: "keel/secret: secret for URL password is not set", cause: ErrUnset}
+	}
 	for _, it := range items {
 		if it.pair.isSecret && !it.pair.secret.IsSet() {
 			return &wrapError{msg: fmt.Sprintf("keel/secret: secret for query parameter %s is not set", strconv.Quote(it.key)), cause: ErrUnset}
+		}
+	}
+	if hasUser {
+		if redaction.Contains(st.user) {
+			return errMarker
+		}
+		if err := st.password.Use(func(v []byte) error {
+			if redaction.Contains(string(v)) {
+				return errMarker
+			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	for _, it := range items {
@@ -212,9 +266,19 @@ func checkText(c Checker, decoded, raw string) error {
 	return nil
 }
 
-func assemble(st *builderState, items []queryItem) (URL, error) {
+func assemble(st *builderState, authStart int, items []queryItem) (URL, error) {
 	var text strings.Builder
-	text.WriteString(st.base)
+	if st.userCalls == 1 {
+		text.WriteString(st.base[:authStart])
+		_ = st.password.Use(func(v []byte) error {
+			text.WriteString(url.UserPassword(st.user, string(v)).String())
+			return nil
+		})
+		text.WriteByte('@')
+		text.WriteString(st.base[authStart:])
+	} else {
+		text.WriteString(st.base)
+	}
 	if len(st.pairs) > 0 {
 		switch q := strings.IndexByte(st.base, '?'); {
 		case q < 0:
