@@ -255,6 +255,35 @@ func (u URL) Host() string {
 	return ""
 }
 
+// Address returns the whole URL, not host and port, with the userinfo and
+// its terminating @ removed. Every other byte stays as held. It refuses an
+// unset URL, masked authority, masked non-empty query, or secret query value,
+// in that order. Errors contain no URL text.
+//
+// DHF-REQ: keel/requirement-241
+func (u URL) Address() (string, error) {
+	s := u.state()
+	if s == nil {
+		return "", ErrUnset
+	}
+	if s.masked {
+		return "", errors.New("keel/secret: URL authority is masked")
+	}
+	if s.maskedQuery && s.query() != "" {
+		return "", errors.New("keel/secret: URL query is masked")
+	}
+	for _, p := range redaction.QueryPairs(s.query()) {
+		if p.HasValue && p.RawValue != "" && s.declaredPair(p) {
+			return "", errors.New("keel/secret: URL query holds a secret")
+		}
+	}
+	start := len(s.scheme) + 3
+	if end := strings.LastIndexByte(s.raw[start:s.authEnd], '@'); end >= 0 {
+		return s.raw[:start] + s.raw[start+end+1:], nil
+	}
+	return s.raw, nil
+}
+
 // WithMaskedAuthority returns a copy that renders as
 // <scheme>://[REDACTED:<tag>][<alias>]<URL path>[?<query>]. The tag is the
 // first 8 lowercase hex characters of HMAC-SHA-256 under key over the
