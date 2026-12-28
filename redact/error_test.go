@@ -34,6 +34,20 @@ func TestRedactErrorContract(t *testing.T) {
 		}
 	}
 	token := "ghp_" + strings.Repeat("aB3", 12)
+	bare := fmt.Errorf("push with %s: %w", token, fs.ErrPermission)
+	defaultResult := call(redact.Default(), bare)
+	nilResult := call(nilEngine, bare)
+	if defaultResult.Error() != nilResult.Error() {
+		t.Fatal("nil and default engines mask differently")
+	}
+	for _, result := range []error{defaultResult, nilResult} {
+		if strings.Contains(result.Error(), "ghp_") {
+			t.Fatal("bare token not masked")
+		}
+		if !errors.Is(result, fs.ErrPermission) {
+			t.Fatal("bare token error lost permission cause")
+		}
+	}
 	pe := &fs.PathError{Op: "open", Path: "missing", Err: fs.ErrNotExist}
 	original := fmt.Errorf("push https:"+"//%s"+"@h/r: %w", token, pe)
 	for _, e := range []*redact.Engine{redact.Default(), nilEngine} {
